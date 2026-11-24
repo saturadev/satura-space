@@ -37,6 +37,7 @@ export async function openProjectOnMac(raw: string, rawRoot?: string): Promise<{
   if (!claim.ok) throw new Error('This project is open in another Satura window')
   const unity = await window.api.unity.isProject(path).catch(() => false)
   const agents = await firstAgent()
+  if (agents?.[0]) await window.api.agents.trust(path, [agents[0].agentId]).catch(() => undefined)
   const st = useAppStore.getState()
   const tree = worktree ? path : undefined
   const id = unity ? st.createWorkspaceWithDefaultView(root, tree, 1, 1, agents) : st.createWorkspaceWithGrid(root, tree, 1, 1, agents)

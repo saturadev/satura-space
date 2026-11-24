@@ -194,7 +194,8 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       set: (settings: Settings) => t.invoke('settings:set', settings)
     },
     agents: {
-      detect: () => t.invoke('agents:detect')
+      detect: () => t.invoke('agents:detect'),
+      trust: (folder: string, agentIds: string[]) => t.invoke('agents:trust', folder, agentIds)
     },
     session: {
       putWindowSync: (session: WindowSession) => t.sendSync('session:put-window', session),

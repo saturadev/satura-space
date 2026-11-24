@@ -6,6 +6,7 @@ import { buildAgentLaunchCommand, getAgentEntry } from '@shared/agent-catalog'
 import { PROMPT_FILE_DIR, resolveAgentId, type OpenDone } from '@shared/agent-exec'
 import { DEFAULT_SETTINGS, type AgentConfig, type Settings } from '@shared/types'
 import { rendererCall, writePromptFile } from './agent-exec'
+import { trustFolder } from './agent-trust'
 import { detectInstalledAgents } from './agents/agent-path-detection'
 import { loadState } from './persistence'
 import { findWorkspaceHolder, windowHasWorkspaces } from './session-registry'
@@ -111,6 +112,7 @@ function agentLaunch(folder: string, req: OpenRequest): { order: { agentId: neve
     promptFile = rel
     command += ` "Read ${rel} and do the task it describes."`
   }
+  trustFolder(folder, agentId)
   return { order: { agentId: agentId as never, command, label: entry.label }, promptFile }
 }
 

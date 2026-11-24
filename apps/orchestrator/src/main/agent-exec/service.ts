@@ -48,6 +48,7 @@ export interface AgentExecDeps {
   platform: string
   newPtyId: () => string
   writePromptFile: (cwd: string, rel: string, text: string) => boolean
+  trustFolder: (cwd: string, agentId: AgentId) => void
   agentInFront: (ptyId: string) => Promise<boolean>
   waitForAgentReady: (ptyId: string, timeoutMs: number) => Promise<boolean>
   sleep: (ms: number) => Promise<void>
@@ -155,6 +156,7 @@ export function createAgentExecService(deps: AgentExecDeps): AgentExecService {
     const ptyId = deps.newPtyId()
     const callerCwd = snap.terminals.find((t) => t.ptyId === caller)?.cwd ?? ''
     const fileRel = promptFileRel(ptyId)
+    if (callerCwd) deps.trustFolder(callerCwd, plan.agentId)
     if (delivery === 'file' && !deps.writePromptFile(callerCwd, fileRel, plan.prompt)) {
       return { reply: fail('Could not write the prompt file for the new agent.') }
     }

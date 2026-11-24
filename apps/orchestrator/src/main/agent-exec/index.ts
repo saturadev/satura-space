@@ -10,6 +10,7 @@ import { loadState } from '../persistence'
 import { detectInstalledAgents } from '../agents/agent-path-detection'
 import { getLocalPtyProvider, ptyOwnerWebContentsId } from '../ipc/pty'
 import { ensureSspaceDirSync } from '../sspace'
+import { trustFolder } from '../agent-trust'
 import { createAgentExecService, type AgentExecService } from './service'
 import { censusTrack } from '@shared/census'
 
@@ -159,6 +160,7 @@ export function registerAgentExecHandlers(): void {
     platform: process.platform,
     newPtyId: randomUUID,
     writePromptFile,
+    trustFolder,
     agentInFront,
     waitForAgentReady,
     sleep

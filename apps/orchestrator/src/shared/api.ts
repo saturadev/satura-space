@@ -709,6 +709,7 @@ export interface PreloadApi {
   }
   agents: {
     detect: () => Promise<AgentId[]>
+    trust: (folder: string, agentIds: AgentId[]) => Promise<void>
   }
   session: {
     putWindowSync: (session: WindowSession) => void

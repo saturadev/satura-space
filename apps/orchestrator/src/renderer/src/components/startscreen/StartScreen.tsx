@@ -549,6 +549,8 @@ export function StartScreen() {
     const unity = cwd ? await window.api.unity.isProject(cwd) : false
     if (unity && cwd) await window.api.unity.setMode(cwd, unityMode)
     const terminalAgents = buildTerminalAgents(prompt, single)
+    const agentIds = (terminalAgents ?? []).flatMap((a) => (a ? [a.agentId] : []))
+    if (cwd && agentIds.length) await window.api.agents.trust(cwd, agentIds).catch(() => undefined)
     const one = single ? 1 : terminalCount
     const gridNow = COUNT_GRID[one] ?? COUNT_GRID[2]
     const unityGridNow = UNITY_COUNT_GRID[one] ?? gridNow
