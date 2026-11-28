@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5.3 — 2026-11-29
+
+- **Hot reload no longer crashes the editor** — saving a file that adds a field to a class with live objects made the patched code read memory those objects don't have, and Unity died with SIGSEGV in the middle of Play. Such a save is now refused whole: nothing is patched, the game keeps the old code, and the console names the fields. Stop and refresh to load it.
+- **Hot reload patches methods that return or take structs** — a method whose signature uses a struct from the same assembly failed with `Invalid IL code … ret` and silently stayed on the old code, while other methods in the same file were patched. These methods patch now. A save is applied whole or not at all, a save that failed is tried again in full on the next one, and every save hot reload did not apply shows in the Notes of the `satura_exec` reply, not only in the Unity console.
+- **Unity Player after a crash** — when the editor crashed in Play and an agent relaunched it, the Player panel stayed black at 0 fps while Unity rendered and streamed. The new editor now takes over the panels of the one that exited.
+- **Unity Player** — the black area the panel shows when there is no picture (starting, Edit Mode, stopped) has the aspect ratio of the stream resolution you picked, not always 16:9.
+- **Fixes** — `unity.stop()` on a dead editor fails with the reason instead of reporting success. When Unity is stopped from the Player menu, a `unity.exec` already running ends with "Unity is stopped" right away instead of waiting for the editor to quit. `unity.capFps()` fails on a dead, stopped or frozen editor instead of returning as if the cap applied, and returns at once when the cap is already set. `unity.relaunch()` says when a crash left `Assets/_Recovery` or `mono_crash` files in the project. Editors that Satura Space starts no longer warn about Release code optimization when hot reload starts: they already run with inlining off.
+
 ## 3.5.2 — 2026-11-27
 
 - **Agents keep working across an app update** — an agent whose terminal stayed open while Satura Space updated could no longer run `satura_exec`: every call, even `return 1`, failed with `Error -3 while decompressing data: incorrect header check`. The MCP server read its own code from the app's files on demand, and the update had replaced them. It now loads everything into memory when it starts, and if the app it came with is replaced, the agent gets a plain message to restart instead of a cryptic error. Agents started on 3.5.1 or older still need one restart after this update.
