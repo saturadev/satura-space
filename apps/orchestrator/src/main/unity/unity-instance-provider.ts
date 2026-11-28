@@ -58,7 +58,7 @@ import { SocketChannel } from './transport/socket-channel'
 import { AssetRefreshWatcher, changedSince } from './asset-refresh-watch'
 import { ProjectDirtyTracker } from './project-dirty-tracker'
 import { unityLogTailers } from './unity-log-tailer'
-import { classifyHotReloadLine, STARTED_SUPPRESS_MS } from './hot-reload-log'
+import { classifyHotReloadLine, hotReloadNote, STARTED_SUPPRESS_MS } from './hot-reload-log'
 import { withMonoInlineDisabled } from './mono-env'
 import { syncTreeIncremental } from './engine-sync'
 import { enginePluginKeep, syncEnginePlugins } from '../plugins/engine'
@@ -692,6 +692,7 @@ class UnityInstanceProvider {
     (pp) => this.syncStoppedMarker(pp)
   )
   private stopping = censusTrack('unity-instance-provider.stopping', new Map<string, Promise<{ ok: boolean; error?: string }>>())
+  private readonly hotReloadIssues = new Map<string, Map<string, string>>()
   private videoOverrides = censusTrack('unity-instance-provider.videoOverrides', new Map<string, string>())
   private mcpControlServer: Server | null = null
   private startWaiting = censusTrack('unity-instance-provider.startWaiting', new Map<string, { ids: Map<string, number>; error: string }>())
@@ -982,6 +983,7 @@ class UnityInstanceProvider {
       throw new LaunchFailure({ ok: false, error: conflict, code: 'guard' })
     }
     requireInputSystem(projectPath, 'start')
+    const carry = this.carrySubscribers(projectPath)
     this.reclaimStale(projectPath)
     const envAttempt = (): Promise<Error | null> =>
       cut(
@@ -995,6 +997,7 @@ class UnityInstanceProvider {
     await cut(this.projectEnvPromises.get(comparablePath(projectPath))?.catch(() => undefined) ?? Promise.resolve(), signal)
     if (adopted) {
       this.instances.set(projectPath, adopted)
+      carry(adopted)
       const adoptedEnvError = await envAttempt()
       if (adoptedEnvError) console.log(`[unity] project env refresh after adoption failed: ${adoptedEnvError.message}`)
       return adopted
@@ -1037,7 +1040,26 @@ class UnityInstanceProvider {
     const editor = requireEditor(projectPath, 'start')
     const inst = await this.launch(projectPath, editor, readLastScene(projectPath) ?? SCENE, signal)
     this.instances.set(projectPath, inst)
+    carry(inst)
     return inst
+  }
+
+  private carrySubscribers(projectPath: string): (inst: Instance) => void {
+    const stale = this.instances.get(projectPath)
+    if (!stale || !stale.exited || stale.kind !== 'primary' || stale.subscribers.size === 0) return () => undefined
+    const subs = [...stale.subscribers]
+    const primaryId = stale.primaryId
+    return (inst) => {
+      for (const [id, wcId] of subs) {
+        if (inst.subscribers.has(id)) continue
+        inst.subscribers.set(id, wcId)
+        this.subIndex.set(id, projectPath)
+        resendSurface(inst.worldId, wcId, id)
+        worldStore.resyncSubscriber(projectPath, id, wcId)
+      }
+      if (!inst.primaryId) inst.primaryId = primaryId
+      console.log(`[unity] ${subs.length} Player panel(s) of the editor that exited now follow the new one project=${projectPath}`)
+    }
   }
 
   private handoffRecords: Map<string, HandoffInstance> | null = null
@@ -2048,6 +2070,7 @@ class UnityInstanceProvider {
     }
     const withLog = (s: Partial<EditorWaitState>): EditorWaitState => ({ ...base, ...s, log: relevantLogLines(logPath) })
     if (id === primaryWorldId(realProjectPath)) {
+      if (this.stops.isStopped(realProjectPath)) return { ...base, state: 'stopped' }
       const life = unityLifecycle.get(realProjectPath)
       const said = [life.error, life.next].filter((s) => !!s).join(' ')
       switch (life.phase) {
@@ -2129,6 +2152,7 @@ class UnityInstanceProvider {
           const hit = classifyHotReloadLine(l.message)
           if (!hit) continue
           inst.hotReloadTerminalAt = Date.now()
+          this.noteHotReload(inst.realProjectPath, hit.file, hit.phase === 'failed' ? hit.detail || 'See unity.logs({ grep: \'HotReload\' }).' : '')
           if (hit.phase === 'patched') {
             worldStore.emitProgress(inst.worldId, 'reload', 'patched', undefined, hit.methods)
           } else {
@@ -2144,6 +2168,26 @@ class UnityInstanceProvider {
         inst.hotReloadLogSub = remove
       })
       .catch((e) => console.log(`[unity] hot-reload log watch failed: ${(e as Error).message}`))
+  }
+
+  private noteHotReload(realProjectPath: string, file: string, detail: string): void {
+    const issues = this.hotReloadIssues.get(realProjectPath) ?? new Map<string, string>()
+    if (detail) issues.set(file, detail)
+    else issues.delete(file)
+    if (issues.size > 0) this.hotReloadIssues.set(realProjectPath, issues)
+    else this.hotReloadIssues.delete(realProjectPath)
+  }
+
+  hotReloadNotes(rawProjectPath: string): string[] {
+    const realProjectPath = this.canonicalProjectKey(rawProjectPath)
+    const issues = this.hotReloadIssues.get(realProjectPath)
+    if (!issues) return []
+    const obs = worldStore.getWorld(realProjectPath).observed.instances[primaryWorldId(realProjectPath)]
+    if (!obs?.hotReloadActive || obs.lifecycle !== 'playing') {
+      this.hotReloadIssues.delete(realProjectPath)
+      return []
+    }
+    return [...issues].map(([file, detail]) => hotReloadNote(file, detail))
   }
 
   private pushHotPatchToClones(realProjectPath: string, rels: string[]): void {

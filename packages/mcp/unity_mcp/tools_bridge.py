@@ -951,7 +951,9 @@ async def unity_stop_play(
 
     players = discover_players(str(root))
     if not players:
-        return "No editor running — nothing to stop (already in Edit Mode)."
+        from .editor_watch import unavailable_message
+        down = await unavailable_message(root)
+        return f"ERROR: {down}" if down else "No editor running — nothing to stop (already in Edit Mode)."
     targets = players
 
     count = len(players)

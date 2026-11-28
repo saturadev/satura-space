@@ -627,10 +627,15 @@ async def op_fps(args: dict, root: str) -> dict:
     real, player_dir = resolve_player_dir(root)
     if not orchestrator_present(str(real)):
         raise OpError("Frame-rate caps work on editors that Satura Space runs. Open the project in Satura Space and retry.")
+    if not discover_players(str(real)):
+        from .editor_watch import unavailable_message
+        down = await unavailable_message(Path(real))
+        raise OpError(down or no_editor_message(str(real)))
     extra: dict = {"target": str(args.get("player") or player_dir or "primary")}
     setting = "cap" in args
     if setting:
         extra["fpsCap"] = args["cap"]
+    asked = time.time()
     r = await request_player_command(str(real), "fps_cap", extra=extra, timeout=15.0)
     if r.get("error") == "no_orchestrator":
         raise OpError("Frame-rate caps work on editors that Satura Space runs. Open the project in Satura Space and retry.")
@@ -650,12 +655,24 @@ async def op_fps(args: dict, root: str) -> dict:
             written = _status_written(e)
             if i not in applied:
                 applied[i] = written
+                if written < asked:
+                    fresh.add(i)
             elif written >= applied[i] + FPS_WINDOW:
                 fresh.add(i)
         pending = [i for i, s in enumerate(states) if setting and s.get("isPlaying") and i not in fresh]
         if not pending or clock() >= until:
             break
         await asyncio.sleep(0.25)
+    stuck = [i for i, s in enumerate(states) if setting and s.get("isPlaying") and i not in applied]
+    if stuck:
+        health = await asyncio.to_thread(instances.editor_health, str(entries[stuck[0]].get("dir") or real))
+        if health.get("state") == "DOWN":
+            from .editor_watch import unavailable_message
+            down = await unavailable_message(Path(real))
+            raise OpError(down or no_editor_message(str(real)))
+        why = "its heartbeat stopped" if health.get("state") == "BUSY" else "the editor hasn't picked it up, so it is busy or frozen"
+        raise OpError(f"Unity didn't apply the frame-rate cap within {FPS_WAIT:.0f} s: {why}. Check unity.status() and "
+                      "unity.logs({ source: 'editor' }). If it stays stuck, call unity.relaunch(), or ask the user.", "UnityTimeout")
     rows = []
     for i, (e, st) in enumerate(zip(entries, states)):
         row = {"player": e.get("player"), "cap": int(e.get("cap") or 0) or None, "playing": bool(st.get("isPlaying"))}

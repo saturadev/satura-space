@@ -84,6 +84,7 @@ async function follow(deps: RelaunchDeps, project: string, timeoutMs: number, si
 
 export interface LifecycleCallDeps extends RelaunchDeps {
   manages(project: string): boolean
+  leftovers?(project: string): string
 }
 
 const DETAIL_PHASES: ReadonlySet<UnityPhase> = new Set<UnityPhase>(['idle', 'stopped', 'refused', 'failed'])
@@ -117,7 +118,8 @@ export function lifecycleCall(deps: LifecycleCallDeps): (params: Record<string, 
       const out = await relaunchAndWait(deps, path, secs * 1000, signal)
       if (!out.ok) throw named(out.message, out.name)
       const note = Number(params.timeout) > MAX_RELAUNCH_S ? `timeout is capped at ${MAX_RELAUNCH_S} s.` : ''
-      return { managed: true, text: out.message, up: out.life.booted, lifecycle: out.life, ...(note ? { note } : {}) }
+      const left = deps.leftovers?.(path) ?? ''
+      return { managed: true, text: left ? `${out.message}\n  ${left}` : out.message, up: out.life.booted, lifecycle: out.life, ...(note ? { note } : {}) }
     }
     throw named(`Unknown unity call ${op}.`, 'TypeError')
   }

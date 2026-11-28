@@ -499,6 +499,7 @@ export function registerSaturaExec(): void {
     pluginsApi: pluginsCall,
     plugin: (args, ctx) => callPluginExec(String(args.plugin ?? ''), String(args.fn ?? ''), Array.isArray(args.args) ? args.args : [], ctx),
     requireGraphics,
+    unityNotes: (projectRoot) => unityProvider.hotReloadNotes(projectRoot),
     log: (line) => debugLog(`[satura-exec] ${line}`),
     now: Date.now,
     exclusive: !app.isPackaged

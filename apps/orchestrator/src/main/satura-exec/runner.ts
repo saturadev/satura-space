@@ -95,6 +95,7 @@ interface RunnerDeps {
   pluginsApi?(args: Record<string, unknown>, ctx: { window: number; projectRoot: string; paneKey: string; workspace: string | null }): Promise<unknown>
   plugin?(args: Record<string, unknown>, ctx: { window: number | null; projectRoot: string; signal: AbortSignal }): Promise<unknown>
   requireGraphics?(call: string, path: string): void
+  unityNotes?(projectRoot: string): string[]
   log(line: string): void
   now(): number
   exclusive?: boolean
@@ -201,6 +202,7 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
     const shots: ScriptShot[] = []
     const steps: ScriptStep[] = []
     const notes: string[] = []
+    const unityProjects = new Set<string>()
     const inflight = new Map<number, { label: string; t0: number }>()
     let nextCall = 0
     const reply = (extra: Partial<SaturaExecReply>): SaturaExecReply => ({
@@ -458,6 +460,8 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
             deps.requireGraphics(params.graphics, typeof args.project === 'string' && args.project ? args.project : projectRoot)
           }
           if (!peer) throw named(NO_PEER, 'UnityError')
+          const mcpArgs = (params.args ?? {}) as Record<string, unknown>
+          unityProjects.add(typeof mcpArgs.project === 'string' && mcpArgs.project ? mcpArgs.project : projectRoot)
           const t0 = deps.now()
           const key = ++nextCall
           if (params.quiet !== true) inflight.set(key, { label, t0 })
@@ -604,6 +608,10 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
     } finally {
       releaseScopes(busyScopes, runId)
       deps.runEnded?.(runId)
+    }
+    for (const p of unityProjects) {
+      if (!p) continue
+      for (const n of deps.unityNotes?.(p) ?? []) if (!notes.includes(n) && notes.length < 50) notes.push(n)
     }
     const how = outcome.failure ? `${outcome.failure.name}: ${outcome.failure.message.split('\n')[0]}` : 'ok'
     deps.log(`run ${runId}: done in ${deps.now() - started}ms, ${how}, ${shots.length} shot(s), ${logs.length} log line(s)`)

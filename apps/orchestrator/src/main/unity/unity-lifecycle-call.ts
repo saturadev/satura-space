@@ -3,6 +3,7 @@ import { guardDialogs } from '../handles/dialogs'
 import { unityLifecycle } from './lifecycle'
 import { lifecycleCall, relaunchAndWait, type RelaunchDeps, type RelaunchOutcome } from './relaunch-wait'
 import { unityProvider } from './unity-instance-provider'
+import { crashLeftovers } from './crash-leftovers'
 
 export function relaunchDeps(log?: (line: string) => void): RelaunchDeps {
   return {
@@ -30,5 +31,5 @@ export function relaunchProjectAndWait(projectPath: string, timeoutMs: number, s
 
 export function unityLifecycleCall(params: Record<string, unknown>, projectRoot: string, signal?: AbortSignal): Promise<unknown> {
   const log = (line: string): void => console.log(`[unity-lifecycle] relaunch ${String(params.path || projectRoot)}: ${line}`)
-  return lifecycleCall({ ...relaunchDeps(log), manages: (p) => unityProvider.managesProject(p) })(params, projectRoot, signal)
+  return lifecycleCall({ ...relaunchDeps(log), manages: (p) => unityProvider.managesProject(p), leftovers: crashLeftovers })(params, projectRoot, signal)
 }
