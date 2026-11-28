@@ -70,7 +70,7 @@ A WARNING note after `play` means a player fell back to Edit Mode: call it again
 await unity.play('Assets/Scenes/Pond.unity', { hotReload: true })
 ```
 
-Save a .cs file and changed method bodies patch into the running game; call your handles again. New members, types, handles or signatures need `unity.stop()` and `unity.refresh()`. Errors show up in the console as `[HotReload] ...`.
+Save a .cs file and changed method bodies patch into the running game; call your handles again. New members, types, handles or signatures need `unity.stop()` and `unity.refresh()`. A save the running game can't take is refused whole: the game keeps the old code, and the reply's Notes say which file and why until a later save of it patches. The console has the same as `[HotReload] ...`.
 
 ## Frame rate
 

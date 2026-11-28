@@ -98,6 +98,8 @@ namespace HotReloadPrototype.Editor {
             public readonly List<string> changedStateMachineKeys = new List<string>();
             public readonly List<string> errors = new List<string>();
             public string note;
+            internal string rel;
+            internal SyntaxTree tree;
         }
 
         public Result CompilePatch(string changedFullPath) {
@@ -141,9 +143,15 @@ namespace HotReloadPrototype.Editor {
                 r.peBytes = pe.ToArray();
                 r.pdbBytes = pdb.ToArray();
                 r.ok = true;
-                lock (sync) treesByPath[rel] = newTree;
+                r.rel = rel;
+                r.tree = newTree;
                 return r;
             }
+        }
+
+        public void Accept(Result r) {
+            if (r == null || r.tree == null) return;
+            lock (sync) treesByPath[r.rel] = r.tree;
         }
 
         SyntaxTree Parse(string fullPath) {

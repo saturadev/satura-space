@@ -15,6 +15,7 @@ namespace HotReloadPrototype.Editor {
             public byte[] pdb;
             public readonly List<int> methodTokens = new List<int>();
             public readonly List<string> keptInPatch = new List<string>();
+            public readonly List<string> blocked = new List<string>();
             public int rebound;
             public string symbolsDropped;
         }
@@ -130,6 +131,7 @@ namespace HotReloadPrototype.Editor {
             readonly Dictionary<TypeReference, TypeReference> typeMemo = new Dictionary<TypeReference, TypeReference>(RefEq<TypeReference>.Instance);
             readonly Dictionary<MemberReference, MemberReference> memberMemo = new Dictionary<MemberReference, MemberReference>(RefEq<MemberReference>.Instance);
             readonly HashSet<string> kept = new HashSet<string>(StringComparer.Ordinal);
+            readonly HashSet<string> blocked = new HashSet<string>(StringComparer.Ordinal);
             public readonly List<MethodDefinition> flagged = new List<MethodDefinition>();
             int rebound;
 
@@ -180,12 +182,14 @@ namespace HotReloadPrototype.Editor {
                     var td = md.DeclaringType;
                     bool shadow = IsShadow(td);
                     if (shadow && md.IsConstructor && md.IsStatic) continue;
+                    if (shadow && !md.IsVirtual && !IsGeneratedName(md.Name)) RetargetSignature(md);
                     RetargetBody(md.Body);
                     if (!shadow || IsGeneratedName(md.Name) || !LiveHasMethod(td, md)) flagged.Add(md);
                 }
 
                 o.rebound = rebound;
                 o.keptInPatch.AddRange(kept);
+                o.blocked.AddRange(blocked);
             }
 
             bool collecting;
@@ -366,8 +370,12 @@ namespace HotReloadPrototype.Editor {
                     rebound++;
                     return new FieldReference(fd.Name, RT(fd.FieldType), RT(decl));
                 }
-                if (IsShadow(td)) Keep($"{TypeName(td)}.{fd.Name} (new {(fd.IsStatic ? "static field" : "instance field — unsafe on live objects")})");
-                else ReachKept(td);
+                if (IsShadow(td)) {
+                    if (fd.IsStatic) Keep($"{TypeName(td)}.{fd.Name} (new static field)");
+                    else Block($"{TypeName(td)}.{fd.Name} (new or retyped instance field)");
+                } else {
+                    ReachKept(td);
+                }
                 if (f is FieldDefinition) return f;
                 var nd2 = RTArgs(decl);
                 return nd2 == decl ? f : new FieldReference(fd.Name, fd.FieldType, nd2);
@@ -418,7 +426,9 @@ namespace HotReloadPrototype.Editor {
                     return Clone(m, md, RT(decl), RT(md.ReturnType), md.Parameters.Select(p => RT(p.ParameterType)).ToList());
                 }
                 if (IsShadow(td)) {
-                    if (!IsGeneratedName(md.Name) && !(md.IsConstructor && md.IsStatic))
+                    if (md.IsVirtual && md.IsNewSlot && !md.IsFinal)
+                        Block($"{TypeName(td)}.{md.Name}({string.Join(", ", md.Parameters.Select(p => p.ParameterType.Name))}) (new virtual method)");
+                    else if (!IsGeneratedName(md.Name) && !(md.IsConstructor && md.IsStatic))
                         Keep($"{TypeName(td)}.{md.Name}({string.Join(", ", md.Parameters.Select(p => p.ParameterType.Name))}) (new or changed signature)");
                     Reach(md);
                 } else {
@@ -468,6 +478,10 @@ namespace HotReloadPrototype.Editor {
 
             void Keep(string what) {
                 kept.Add(what);
+            }
+
+            void Block(string what) {
+                if (collecting) blocked.Add(what);
             }
 
             static string TypeName(TypeDefinition td) => td.FullName.Replace('/', '+');

@@ -104,7 +104,8 @@ namespace HotReloadPrototype.Editor {
                 Debug.LogWarning("[HotReload] 'Script Changes While Playing' is not 'Recompile After Finished Playing', so Unity may recompile and drop patches mid-play. Set it in Preferences > General.");
             }
 
-            if (UnityCompilation.codeOptimization == UnityEditor.Compilation.CodeOptimization.Release) {
+            if (UnityCompilation.codeOptimization == UnityEditor.Compilation.CodeOptimization.Release
+                && Environment.GetEnvironmentVariable("MONO_INLINELIMIT") != "0") {
                 Debug.LogWarning("[HotReload] editor code optimization is Release — Mono inlines small methods and patched helpers may not reach existing callers. "
                     + "Switch to Debug (Edit > Preferences or the bottom-right debug icon), or launch the editor with MONO_INLINELIMIT=0.");
             }
@@ -292,10 +293,12 @@ namespace HotReloadPrototype.Editor {
         }
 
         static void ProcessSave(string fullPath, AssemblyTarget t) {
+            string file = Path.GetFileName(fullPath);
             var res = t.compiler.CompilePatch(fullPath);
             if (!res.ok) {
                 if (res.errors.Count > 0)
-                    Debug.LogError($"[HotReload] compile errors in {Path.GetFileName(fullPath)}:\n  " + string.Join("\n  ", res.errors));
+                    Debug.LogError($"[HotReload] compile errors in {file}: {res.errors[0]}"
+                        + (res.errors.Count > 1 ? $" (+{res.errors.Count - 1} more)\n  " + string.Join("\n  ", res.errors.Skip(1)) : ""));
                 else if (res.note != null)
                     LogSkipped(fullPath);
                 return;
@@ -312,20 +315,35 @@ namespace HotReloadPrototype.Editor {
                     + $"patched code will see its own copies of statics and types: {e}");
             }
 
-            Assembly patchAsm = Assembly.Load(pe, pdb);
-            if (rebind != null) {
-                PatchRebinder.AfterLoad(patchAsm, rebind);
-                var fresh = rebind.keptInPatch.Where(k => reportedKept.Add(k)).ToList();
-                if (fresh.Count > 0)
-                    Debug.LogWarning($"[HotReload] {Path.GetFileName(fullPath)}: not in the running {t.name}, so patched code uses the patch's own copy "
-                        + "(values are not shared with live objects; stop and refresh to add them properly):\n  " + string.Join("\n  ", fresh));
+            if (rebind != null && rebind.blocked.Count > 0) {
+                Refuse(file, "It adds or retypes members that objects already alive in the game do not have", rebind.blocked);
+                return;
             }
+
+            Assembly patchAsm = Assembly.Load(pe, pdb);
+            if (rebind != null) PatchRebinder.AfterLoad(patchAsm, rebind);
 
             var skipped = new List<string>();
             var pairs = MethodMatcher.Match(patchAsm, t.live, res.changedTypeMetadataNames, skipped);
 
             var changed = new HashSet<string>(res.changedMethodKeys);
             pairs.RemoveAll(p => !changed.Contains(MethodKey(p.live)));
+
+            var broken = new List<string>();
+            foreach (var p in pairs) {
+                if (!Detourer.Prepare(p.patch, out var err)) broken.Add($"{p.patch.DeclaringType?.Name}.{p.patch.Name}: {err}");
+            }
+            if (broken.Count > 0) {
+                Refuse(file, "These methods do not compile against the running game", broken);
+                return;
+            }
+
+            if (rebind != null) {
+                var fresh = rebind.keptInPatch.Where(k => reportedKept.Add(k)).ToList();
+                if (fresh.Count > 0)
+                    Debug.LogWarning($"[HotReload] {file}: not in the running {t.name}, so patched code uses the patch's own copy "
+                        + "(values are not shared with live objects; stop and refresh to add them properly):\n  " + string.Join("\n  ", fresh));
+            }
 
             int applied = 0;
             int runOnce = 0;
@@ -338,21 +356,28 @@ namespace HotReloadPrototype.Editor {
                     failures.Add($"{p.patch.DeclaringType?.Name}.{p.patch.Name}: {err}");
                 }
             }
+            if (failures.Count == 0) t.compiler.Accept(res);
 
             string note = runOnce > 0
                 ? $" ({runOnce} run-once lifecycle method(s) patched — affects objects spawned after this patch.)"
                 : "";
-            if (applied > 0) {
-                HotReloadDispatcher.Dispatch();
-                Debug.Log($"[HotReload] {Path.GetFileName(fullPath)} → patched {applied} changed method(s).{note}");
+            if (applied > 0) HotReloadDispatcher.Dispatch();
+            if (failures.Count > 0) {
+                Debug.LogError($"[HotReload] {file} NOT applied in full — {applied} method(s) patched, {failures.Count} still run the old code: "
+                    + string.Join("; ", failures) + "\nStop Play and refresh to load this change.");
+            } else if (applied > 0) {
+                Debug.Log($"[HotReload] {file} → patched {applied} changed method(s).{note}");
             } else {
-                Debug.Log($"[HotReload] {Path.GetFileName(fullPath)} compiled — no method-body changes to patch.");
+                Debug.Log($"[HotReload] {file} compiled — no method-body changes to patch.");
             }
             if (res.changedStateMachineKeys.Count > 0) {
-                Debug.LogWarning($"[HotReload] {Path.GetFileName(fullPath)}: {res.changedStateMachineKeys.Count} coroutine/async body change(s) — a RUNNING coroutine keeps its old state machine and will NOT pick this up; only coroutines started after the patch use the new body.");
+                Debug.LogWarning($"[HotReload] {file}: {res.changedStateMachineKeys.Count} coroutine/async body change(s) — a RUNNING coroutine keeps its old state machine and will NOT pick this up; only coroutines started after the patch use the new body.");
             }
-            foreach (var f in failures) Debug.LogWarning("[HotReload] detour failed — " + f);
         }
+
+        static void Refuse(string file, string why, IEnumerable<string> items) =>
+            Debug.LogError($"[HotReload] {file} NOT applied — the game still runs the old code. {why}: "
+                + string.Join("; ", items) + "\nStop Play and refresh to load this change.");
 
         static string SafeName(Assembly a) { try { return a.GetName().Name; } catch { return null; } }
         static string SafeLocation(Assembly a) { try { return a.Location; } catch { return null; } }

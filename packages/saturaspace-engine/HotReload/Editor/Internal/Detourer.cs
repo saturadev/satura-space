@@ -32,6 +32,18 @@ namespace HotReloadPrototype.Editor {
             return null;
         }
 
+        public static bool Prepare(MethodInfo patch, out string error) {
+            error = null;
+            try {
+                MonoInterop.DisableVisibilityChecks(patch);
+                patch.MethodHandle.GetFunctionPointer();
+                return true;
+            } catch (Exception e) {
+                error = (e.InnerException ?? e).Message;
+                return false;
+            }
+        }
+
         public static bool Apply(MethodBase live, MethodInfo patch, out string error) {
             error = null;
             var detour = ResolveDetour();
