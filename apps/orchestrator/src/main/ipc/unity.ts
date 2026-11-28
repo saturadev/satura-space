@@ -19,8 +19,10 @@ import {
   readRemotePrefs,
   writeConsolePrefs,
   writeRemotePrefs,
+  readStreamPrefs,
   type ConsolePrefs
 } from '../unity/project-prefs'
+import { DEFAULT_STREAM_RES } from '@shared/unity/stream-size'
 import { readStreamResolutions, writeStreamResolutions } from '../unity/stream-resolutions-store'
 import { enterRevealSplitLayout, unityRevealBounds } from '../window/reveal-layout'
 import { onRendererReset } from '../window/renderer-reset'
@@ -226,6 +228,9 @@ export function registerUnityHandlers(): void {
     'unity:setRemotePrefs',
     (_event, { projectPath, prefs }: { projectPath: string; prefs: RemotePrefs }) =>
       writeRemotePrefs(String(projectPath ?? ''), prefs && typeof prefs === 'object' ? prefs : {})
+  )
+  ipcMain.handle('unity:getStreamRes', (_event, { projectPath }: { projectPath: string }) =>
+    readStreamPrefs(String(projectPath ?? ''))?.res ?? DEFAULT_STREAM_RES
   )
   ipcMain.handle('unity:getStreamResolutions', (_event, { projectPath }: { projectPath: string }) =>
     readStreamResolutions(projectPath)

@@ -511,6 +511,7 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
         t.send('unity:setConsolePrefs', { projectPath, prefs }),
       getRemotePrefs: (projectPath) => t.invoke('unity:getRemotePrefs', { projectPath }),
       setRemotePrefs: (projectPath, prefs) => t.invoke('unity:setRemotePrefs', { projectPath, prefs }),
+      getStreamRes: (projectPath) => t.invoke('unity:getStreamRes', { projectPath }),
       getStreamResolutions: (projectPath) => t.invoke('unity:getStreamResolutions', { projectPath }),
       setStreamResolutions: (projectPath, resolutions) =>
         t.invoke('unity:setStreamResolutions', { projectPath, resolutions }),

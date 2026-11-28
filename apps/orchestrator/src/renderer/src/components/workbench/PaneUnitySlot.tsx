@@ -61,7 +61,7 @@ import { AgentFeedbackOverlay } from './AgentFeedbackOverlay'
 import { ScenePicker, newSceneFolder } from './ScenePicker'
 import { panelActions, runAction, usePanelActions } from '../../lib/actions/action-tree'
 import { unityNodes } from '../../lib/actions/unity-actions'
-import type { SavedStreamResolution } from '@shared/unity/stream-size'
+import { streamSizeFor, type SavedStreamResolution } from '@shared/unity/stream-size'
 import { BarXScroll } from './BarXScroll'
 import { UnityHubBlockedView, UnityHubCard, UnityVersionView, useHubState } from './UnityHubGate'
 import { UnityStateCard, isUnityDown } from './UnityStateCard'
@@ -69,6 +69,7 @@ import { UnityDialogCard } from './UnityDialogCard'
 import { NoCameraCard } from './NoCameraCard'
 import { PerfGraph } from './PerfGraph'
 import { StreamResolutionPicker } from './StreamResolutionPicker'
+import { useSelectedStreamRes } from '../../lib/unity/stream-res'
 import { discardSceneChanges, editorDirtyScenes, resolveSceneSwitch, tunerUnsavedFor } from '../../lib/tuner/unsaved'
 import { anchorFromElement } from '../../lib/confirm/confirm-store'
 import { PaneUnityConsoleSlot } from './PaneUnityConsoleSlot'
@@ -254,7 +255,7 @@ export function useUnityPlayerController({
         ? DEFAULT_SCENE
         : (scenes[0] ?? '')
   const selectedScene = primaryDesired?.scene || primaryInst?.scene || preferredScene
-  const streamRes = primaryDesired?.streamRes ?? DEFAULT_STREAM_RES
+  const streamRes = useSelectedStreamRes(projectPath, primaryWid)
   const fpsCap = primaryDesired?.fpsCap ?? 0
 
   useEffect(() => {
@@ -1062,7 +1063,7 @@ export function PaneUnitySlot({
           </div>
         )}
         {stopped ? (
-          <StoppedView closing={stopping} />
+          <StoppedView closing={stopping} streamRes={streamRes} />
         ) : (
           <div
             className="absolute inset-0 grid gap-px bg-white/10"
@@ -1306,6 +1307,15 @@ function relaunchFrom(scope: string): void {
   void runAction(panelActions(scope), 'unity.relaunch').catch((e: Error) => console.log(`[unity] relaunch failed: ${e.message}`))
 }
 
+export function StreamBackdrop({ streamRes }: { streamRes?: string }): React.JSX.Element {
+  const { width, height } = streamSizeFor(streamRes ?? DEFAULT_STREAM_RES)
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" className="absolute inset-0 h-full w-full" data-unity-backdrop={`${width}x${height}`}>
+      <rect width={width} height={height} fill="#000" />
+    </svg>
+  )
+}
+
 export function UnityStateNote({
   quitting,
   pending,
@@ -1315,6 +1325,7 @@ export function UnityStateNote({
   scope,
   life = null,
   remote = false,
+  streamRes,
   onOpenProject
 }: {
   quitting: boolean
@@ -1325,6 +1336,7 @@ export function UnityStateNote({
   scope: string
   life?: UnityLifecycle | null
   remote?: boolean
+  streamRes?: string
   onOpenProject?: () => void
 }): React.JSX.Element {
   const primaryDown = isUnityDown(life) && (!inst || inst.role === 'primary')
@@ -1344,11 +1356,7 @@ export function UnityStateNote({
   ) : null
   return (
   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-canvas text-center" data-unity-note={inst?.fault || (primaryDown && life ? `state:${life.state}` : stall ? 'stall' : lifecycle ?? '')}>
-    {lifecycle !== 'restarting' && (
-      <svg viewBox="0 0 16 9" preserveAspectRatio="xMidYMid meet" className="absolute inset-0 h-full w-full">
-        <rect width="16" height="9" fill="#000" />
-      </svg>
-    )}
+    <StreamBackdrop streamRes={streamRes} />
     {quitting ? (
       <>
         <div className="relative h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
@@ -1486,6 +1494,7 @@ function UnityViewportCellImpl({
 
   const lifecycle = useEffectiveLifecycle(projectPath, pending ? '' : worldId)
   const cellLife = useUnityLifecycle(projectPath)
+  const streamRes = useSelectedStreamRes(projectPath, pending ? undefined : worldId)
   const framesLive = useWorldStore((s) => {
     const loc = pending ? undefined : s.framesLive[sessionId]
     return !!loc && loc.projectPath === projectPath && loc.worldId === worldId
@@ -1544,7 +1553,10 @@ function UnityViewportCellImpl({
       )}
       {!pending && !headlessLogs && lifecycle === 'playing' && inst?.noCamera && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-canvas" data-unity-no-camera={worldId}>
-          <NoCameraCard />
+          <StreamBackdrop streamRes={streamRes} />
+          <div className="relative">
+            <NoCameraCard />
+          </div>
         </div>
       )}
       {headlessLogs && (
@@ -1572,7 +1584,7 @@ function UnityViewportCellImpl({
           </div>
         </div>
       )}
-      {(!streaming || !!inst?.fault) && !headlessLogs && <UnityStateNote quitting={quitting} pending={pending} pendingHub={pendingHub} inst={inst} lifecycle={lifecycle} scope={primaryPtyId} life={pending ? null : cellLife} />}
+      {(!streaming || !!inst?.fault) && !headlessLogs && <UnityStateNote quitting={quitting} pending={pending} pendingHub={pendingHub} inst={inst} lifecycle={lifecycle} scope={primaryPtyId} life={pending ? null : cellLife} streamRes={streamRes} />}
       {streaming && !inst?.fault && !headlessLogs && <UnityStreamOverlay inst={inst} lifecycle={lifecycle} />}
       {!pending && streaming && <VideoRecBadge sessionId={sessionId} />}
       {primaryRevealedHere && (
@@ -2115,19 +2127,20 @@ export const UNITY_MODE_MENU: { id: UnityMode; label: string; desc: string }[] =
   }
 ]
 
-export function StoppedView({ closing }: { closing: boolean }) {
+export function StoppedView({ closing, streamRes }: { closing: boolean; streamRes?: string }) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-canvas text-center">
+      {streamRes && <StreamBackdrop streamRes={streamRes} />}
       {closing ? (
         <>
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
-          <p className="text-sm text-zinc-400">Closing Unity…</p>
+          <div className="relative h-6 w-6 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
+          <p className="relative text-sm text-zinc-400">Closing Unity…</p>
         </>
       ) : (
         <>
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-zinc-500" />
-          <p className="text-sm text-zinc-400">Unity stopped</p>
-          <p className="max-w-xs px-6 text-xs text-zinc-600">{STOPPED_HINT}</p>
+          <span className="relative h-2.5 w-2.5 shrink-0 rounded-full bg-zinc-500" />
+          <p className="relative text-sm text-zinc-400">Unity stopped</p>
+          <p className="relative max-w-xs px-6 text-xs text-zinc-600">{STOPPED_HINT}</p>
         </>
       )}
     </div>

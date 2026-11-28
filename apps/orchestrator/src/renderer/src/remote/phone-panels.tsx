@@ -39,7 +39,7 @@ import { keySequence } from './keys'
 import { RemoteVideo } from './video/RemoteVideo'
 import type { GamePlay } from './game-input/GameInput'
 import { StoppedView, UnityStateNote, editorBusyLabel } from '../components/workbench/PaneUnitySlot'
-import { useEffectiveLifecycle, useInstance } from '../lib/unity/world-store'
+import { useDesired, useEffectiveLifecycle, useInstance } from '../lib/unity/world-store'
 import { useUnityLifecycle } from '../lib/unity/lifecycle-store'
 import { stateLabel } from '@shared/unity/lifecycle'
 import { UnityStateCard } from '../components/workbench/UnityStateCard'
@@ -823,6 +823,7 @@ type PhoneUnityView = 'waiting' | 'dialog' | 'loading' | 'hub' | 'down' | 'stopp
 function UnityVideoPanel({ tab, projectPath, epoch, canStart }: { tab: Tab; projectPath: string; epoch: number; canStart: boolean }) {
   const { worldId, ids } = usePickedPlayer(tab.id, projectPath)
   const inst = useInstance(projectPath, worldId)
+  const streamRes = useDesired(projectPath, worldId)?.streamRes
   const lifecycle = useEffectiveLifecycle(projectPath, worldId)
   const life = useUnityLifecycle(projectPath)
   const player = Math.max(0, ids.indexOf(worldId)) + 1
@@ -916,7 +917,7 @@ function UnityVideoPanel({ tab, projectPath, epoch, canStart }: { tab: Tab; proj
           <UnityIdleCard life={life} canStart={canStart} />
         ) : view === 'note' ? (
           <div className="ws-swap pointer-events-none absolute inset-0">
-            <UnityStateNote quitting={false} pending={false} pendingHub={null} inst={inst} lifecycle={lifecycle} scope={tab.ptyId} life={life} remote />
+            <UnityStateNote quitting={false} pending={false} pendingHub={null} inst={inst} lifecycle={lifecycle} scope={tab.ptyId} life={life} streamRes={streamRes} remote />
           </div>
         ) : null}
         <Presence when={view === 'loading' && life}>{(l) => <UnityLoadingCard life={l} inst={inst} />}</Presence>

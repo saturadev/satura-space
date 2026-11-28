@@ -936,6 +936,7 @@ export interface PreloadApi {
     setConsolePrefs: (projectPath: string, prefs: UnityConsolePrefs) => void
     getRemotePrefs: (projectPath: string) => Promise<RemotePrefs>
     setRemotePrefs: (projectPath: string, prefs: RemotePrefs) => Promise<RemotePrefs>
+    getStreamRes: (projectPath: string) => Promise<string>
     getStreamResolutions: (projectPath: string) => Promise<SavedStreamResolution[]>
     setStreamResolutions: (
       projectPath: string,
