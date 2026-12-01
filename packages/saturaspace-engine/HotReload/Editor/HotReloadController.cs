@@ -343,6 +343,13 @@ namespace HotReloadPrototype.Editor {
             if (!res.ok) {
                 if (batch) return false;
                 if (res.errors.Count > 0) {
+                    if (!retry) {
+                        var group = compileFailed.Where(f => !string.Equals(f, paths[0], StringComparison.OrdinalIgnoreCase) && File.Exists(f) && RouteToAssembly(f) == t.name).ToList();
+                        if (group.Count > 0) {
+                            group.Insert(0, paths[0]);
+                            if (TryPatch(group, t, batch: true)) return true;
+                        }
+                    }
                     Debug.LogError($"[HotReload] compile errors in {file}: {res.errors[0]}"
                         + (res.errors.Count > 1 ? $" (+{res.errors.Count - 1} more)\n  " + string.Join("\n  ", res.errors.Skip(1)) : ""));
                     if (!retry) compileFailed.Add(paths[0]);
@@ -377,6 +384,9 @@ namespace HotReloadPrototype.Editor {
 
             var changed = new HashSet<string>(res.changedMethodKeys);
             pairs.RemoveAll(p => !changed.Contains(MethodKey(p.live)));
+            var stuck = Unpatchable(t.live, res.changedMethodKeys, pairs);
+            if (stuck.Count > 0)
+                Debug.LogWarning($"[HotReload] {file}: these changes can't patch into the running game and wait for unity.restart(): " + string.Join(", ", stuck));
 
             var broken = new List<string>();
             foreach (var p in pairs) {
@@ -449,6 +459,31 @@ namespace HotReloadPrototype.Editor {
                 compileFailed.Clear();
             }
             return true;
+        }
+
+        static List<string> Unpatchable(Assembly live, List<string> changedKeys, List<MethodMatcher.Pair> pairs) {
+            var applied = new HashSet<string>(pairs.Select(p => MethodKey(p.live)));
+            var stuck = new List<string>();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            foreach (var key in changedKeys) {
+                if (applied.Contains(key)) continue;
+                var parts = key.Split('|');
+                if (parts.Length != 3 || !int.TryParse(parts[2], out var arity)) continue;
+                Type type;
+                try { type = live.GetType(parts[0], false); } catch { type = null; }
+                if (type == null) continue;
+                var name = parts[1];
+                string kind = null;
+                if (name == ".ctor" || name == ".cctor") kind = "constructor or field initializer";
+                else if (type.ContainsGenericParameters) kind = "method of a generic type";
+                else {
+                    MethodInfo[] methods;
+                    try { methods = type.GetMethods(flags).Where(m => m.Name == name && m.GetParameters().Length == arity).ToArray(); } catch { methods = Array.Empty<MethodInfo>(); }
+                    if (methods.Length > 0 && methods.All(m => m.IsGenericMethodDefinition)) kind = "generic method";
+                }
+                if (kind != null) stuck.Add($"{type.Name}.{name} ({kind})");
+            }
+            return stuck;
         }
 
         static void RegisterSideFields(Assembly patchAsm, PatchRebinder.Output rebind) {
