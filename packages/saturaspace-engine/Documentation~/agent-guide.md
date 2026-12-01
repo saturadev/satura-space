@@ -33,6 +33,7 @@ Read the file for an API before you use it:
 | [staging](agent-guide/staging.md) | staging prefabs and scenes, `[SaturaScenario]`, `Check`, loops, run videos |
 | [debug](agent-guide/debug.md) | `unity.logs`, `unity.trace`, `unity.source`, `unity.docs` |
 | [video](agent-guide/video.md) | screenshots, `video.record`, `video.cameras` |
+| [fonts](agent-guide/fonts.md) | `TMP_Text` only, SDF and pixel font assets, outlines, `Fonts.Check()` |
 | [clips](agent-guide/clips.md) | SaturaClips keys, events, settings, muscles |
 | [scratchpads](agent-guide/scratchpads.md) | scratchpads, Unity modes, multiplayer clones |
 | [reports](agent-guide/reports.md) | report.tsx and the report kit |

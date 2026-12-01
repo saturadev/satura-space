@@ -56,7 +56,7 @@ Tell the user the plan in six short lines before you build: camera, what the pla
 
 ## 4. Build it small
 
-One scene, the clip's one core verb, a clear goal and a score, restart on fail. No menus and no level list. A viewer must understand it in two seconds of footage. Use primitives, simple shaders and particles; for real-looking props see the Free Assets plugin if it is listed in the guide. Follow the usual rules: Input System only, Satura code inside `#if UNITY_EDITOR && SATURA_SPACE`, don't save unless the user asks.
+One scene, the clip's one core verb, a clear goal and a score, restart on fail. Any text on screen (score, title, prompts) follows [fonts](fonts.md): `TMP_Text` only, a font asset from `Fonts.CreateSdf` or `Fonts.CreatePixel`, and `Fonts.Check()` clean before you film. No menus and no level list. A viewer must understand it in two seconds of footage. Use primitives, simple shaders and particles; for real-looking props see the Free Assets plugin if it is listed in the guide. Follow the usual rules: Input System only, Satura code inside `#if UNITY_EDITOR && SATURA_SPACE`, don't save unless the user asks.
 
 Make the footage easy to film. Add a `[SaturaHandle]` that starts a run and one that plays it by itself with a simple bot, so the gameplay looks good without a human at the controls. See [handles](handles.md).
 
