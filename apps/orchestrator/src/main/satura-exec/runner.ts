@@ -95,7 +95,7 @@ interface RunnerDeps {
   pluginsApi?(args: Record<string, unknown>, ctx: { window: number; projectRoot: string; paneKey: string; workspace: string | null }): Promise<unknown>
   plugin?(args: Record<string, unknown>, ctx: { window: number | null; projectRoot: string; signal: AbortSignal }): Promise<unknown>
   requireGraphics?(call: string, path: string): void
-  unityNotes?(projectRoot: string): string[]
+  unityNotes?(projectRoot: string, paneKey: string): string[]
   log(line: string): void
   now(): number
   exclusive?: boolean
@@ -611,7 +611,7 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
     }
     for (const p of unityProjects) {
       if (!p) continue
-      for (const n of deps.unityNotes?.(p) ?? []) if (!notes.includes(n) && notes.length < 50) notes.push(n)
+      for (const n of deps.unityNotes?.(p, paneKey) ?? []) if (!notes.includes(n) && notes.length < 50) notes.push(n)
     }
     const how = outcome.failure ? `${outcome.failure.name}: ${outcome.failure.message.split('\n')[0]}` : 'ok'
     deps.log(`run ${runId}: done in ${deps.now() - started}ms, ${how}, ${shots.length} shot(s), ${logs.length} log line(s)`)

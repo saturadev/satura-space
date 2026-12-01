@@ -59,6 +59,7 @@ import { AssetRefreshWatcher, changedSince } from './asset-refresh-watch'
 import { ProjectDirtyTracker } from './project-dirty-tracker'
 import { unityLogTailers } from './unity-log-tailer'
 import { classifyHotReloadLine, hotReloadNote, STARTED_SUPPRESS_MS } from './hot-reload-log'
+import { editedOnlyByOthers } from '../agent-hooks/edited-files'
 import { withMonoInlineDisabled } from './mono-env'
 import { syncTreeIncremental } from './engine-sync'
 import { enginePluginKeep, syncEnginePlugins } from '../plugins/engine'
@@ -2178,7 +2179,7 @@ class UnityInstanceProvider {
     else this.hotReloadIssues.delete(realProjectPath)
   }
 
-  hotReloadNotes(rawProjectPath: string): string[] {
+  hotReloadNotes(rawProjectPath: string, paneKey = ''): string[] {
     const realProjectPath = this.canonicalProjectKey(rawProjectPath)
     const issues = this.hotReloadIssues.get(realProjectPath)
     if (!issues) return []
@@ -2187,7 +2188,7 @@ class UnityInstanceProvider {
       this.hotReloadIssues.delete(realProjectPath)
       return []
     }
-    return [...issues].map(([file, detail]) => hotReloadNote(file, detail))
+    return [...issues].filter(([file]) => !editedOnlyByOthers(paneKey, file)).map(([file, detail]) => hotReloadNote(file, detail))
   }
 
   private pushHotPatchToClones(realProjectPath: string, rels: string[]): void {

@@ -6,6 +6,7 @@ import { censusTrack } from '@shared/census'
 import { notifyPtyOwner, ptyOwnerWebContentsId, tapPtyExit, tapPtyInput, tapPtyOutput } from '../ipc/pty'
 import { loadState } from '../persistence'
 import { normalizeHookEvent } from './agent-events'
+import { forgetAgentEdits, noteAgentEdit } from './edited-files'
 import { AgentStateMachine, type AgentState, type AgentTransition } from './agent-state'
 import { AgentNotifier, type AgentNotificationKind, type AgentPaneInfo } from './agent-notifier'
 import { TerminalTitleTracker } from './terminal-title'
@@ -119,6 +120,7 @@ function apply(pane: string, t: AgentTransition | null, via: string): void {
 
 export function onAgentHook(ptyId: string, agent: string, event: string, payload: string): void {
   const signal = normalizeHookEvent(agent, event, payload)
+  noteAgentEdit(ptyId, signal)
   if (!signal) return
   apply(ptyId, machine.hook(ptyId, agent, signal), `hook ${event || signal.type}`)
 }
@@ -157,6 +159,7 @@ export function registerAgentAttention(): void {
     sent.delete(id)
     titles.forget(id)
     notifier.forget(id)
+    forgetAgentEdits(id)
   })
   ipcMain.handle('pty:agentStates', (): AgentHookEvent[] =>
     machine
