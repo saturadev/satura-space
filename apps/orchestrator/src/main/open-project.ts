@@ -117,6 +117,11 @@ function agentLaunch(folder: string, req: OpenRequest): { order: { agentId: neve
 function windowFor(folder: string): { id: string; fresh: boolean } {
   const held = findWorkspaceHolder({ folderPath: folder, worktreePath: folder }, null, () => true)
   if (held && getManagedWindow(held)) return { id: held, fresh: false }
+  if (process.env.SATURA_SINGLE_WINDOW === '1') {
+    const main = listWindows().find((w) => w.role === 'primary')
+    if (main) return { id: main.id, fresh: false }
+    return { id: createAppWindow(undefined, { role: 'primary' }), fresh: true }
+  }
   const empty = listWindows().find((w) => w.role === 'primary' && !windowHasWorkspaces(w.id))
   if (empty) return { id: empty.id, fresh: false }
   return { id: createAppWindow(undefined, { role: 'secondary', label: basename(folder) }), fresh: true }
