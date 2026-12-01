@@ -116,6 +116,7 @@ public static partial class MCPTestBridge
         public long unixMs;
         public int run;
         public string filter = "";
+        public bool noVideo;
     }
 
     static object[] DirectArgs(DirectExecOp op)
@@ -147,14 +148,24 @@ public static partial class MCPTestBridge
             var op = JsonUtility.FromJson<DirectExecOp>(File.ReadAllText(path));
             var args = DirectArgs(op);
             string output;
-            switch (op.op)
+            _stagingNoVideo = op.noVideo;
+            try
             {
-                case "call": output = SaturaHandles.Call(op.name, args); break;
-                case "startAt": output = SaturaHandles.StartAt(op.unixMs, op.name, args); break;
-                case "result": output = SaturaHandles.Result(op.run); break;
-                case "stop": output = SaturaHandles.Stop(op.run); break;
-                case "list": output = SaturaHandles.List(op.filter ?? ""); break;
-                default: throw new ArgumentException("unknown exec op '" + op.op + "'");
+                switch (op.op)
+                {
+                    case "call": output = SaturaHandles.Call(op.name, args); break;
+                    case "startAt": output = SaturaHandles.StartAt(op.unixMs, op.name, args); break;
+                    case "result": output = SaturaHandles.Result(op.run); break;
+                    case "stop": output = SaturaHandles.Stop(op.run); break;
+                    case "list": output = SaturaHandles.List(op.filter ?? ""); break;
+                    default: throw new ArgumentException("unknown exec op '" + op.op + "'");
+                }
+            }
+            finally { _stagingNoVideo = false; }
+            if (op.noVideo && op.op == "startAt" && output != null)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(output, "\"run\":(\\d+)");
+                if (m.Success) _stagingNoVideoRuns.Add(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
             }
             r.output = (output ?? "null") + "\n";
             if (cleanBefore != null)

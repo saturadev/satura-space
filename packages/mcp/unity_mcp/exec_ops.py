@@ -362,16 +362,17 @@ async def op_handle_call(args: dict, root: str) -> dict:
     wait = args.get("wait") is not False
     timeout = num(args, "timeout", DEFAULT_HANDLE_WAIT)
     together = player in ("all", "clones") or args.get("at") is not None
+    quiet = {"noVideo": True} if args.get("video") is False else {}
     if not together:
         rows = await exec_each(root, "", "", player, 300.0,
-                               code_for=direct({"op": "call", "name": name, **typed}))
+                               code_for=direct({"op": "call", "name": name, **typed, **quiet}))
         r = parse_handle_json(rows[0][1])
         notes = rows[0][2]
         if r.get("status") == "error" and r.get("needsPlay"):
             await op_open_scene({"play": True}, root)
             notes = list(notes) + [f"{r.get('handle') or name} is a scenario, so Play Mode was started first."]
             rows = await exec_each(root, "", "", player, 300.0,
-                                   code_for=direct({"op": "call", "name": name, **typed}))
+                                   code_for=direct({"op": "call", "name": name, **typed, **quiet}))
             r = parse_handle_json(rows[0][1])
             notes += [n for n in rows[0][2] if n not in notes]
         if r.get("status") == "error" and not r.get("scenario"):
@@ -399,7 +400,7 @@ async def op_handle_call(args: dict, root: str) -> dict:
     delay = num(args, "at", (2.5 if fresh else 1.0) + 0.1 * len(players) if playing else 1.5 + 0.1 * len(players))
     start = int(time.time() * 1000) + int(delay * 1000)
     rows = await exec_each(root, "", "", player, 300.0,
-                           code_for=direct({"op": "startAt", "unixMs": start, "name": name, **typed}))
+                           code_for=direct({"op": "startAt", "unixMs": start, "name": name, **typed, **quiet}))
     results = []
     notes = []
     for p, out, ns in rows:

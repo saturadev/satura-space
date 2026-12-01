@@ -106,9 +106,9 @@ export function unityApis(rpc: Rpc, project = ''): { unity: Options; handles: Op
   const handles = {
     list: (filter?: unknown, o?: unknown) => value('handles.list', { filter: text(filter, 'handles.list() takes a filter string'), player: opts(o, 'handles.list()', ['player']).player }),
     call: (name: unknown, ...rest: unknown[]) => {
-      const o = rest.length && plain(rest[rest.length - 1]) ? known(rest.pop() as Options, 'handles.call()', ['player', 'wait', 'timeout', 'at']) : {}
+      const o = rest.length && plain(rest[rest.length - 1]) ? known(rest.pop() as Options, 'handles.call()', ['player', 'wait', 'timeout', 'at', 'video']) : {}
       const n = text(name, "handles.call() takes the handle's name as a string")
-      return value('handles.call', { name: n, args: rest, player: o.player, wait: o.wait, timeout: o.timeout, at: o.at }, `handles.call ${n}${o.player ? ` (${String(o.player)})` : ''}`)
+      return value('handles.call', { name: n, args: rest, player: o.player, wait: o.wait, timeout: o.timeout, at: o.at, video: o.video }, `handles.call ${n}${o.player ? ` (${String(o.player)})` : ''}`)
     },
     result: (run: unknown, o?: unknown) => {
       const id = runId(run, 'handles.result()')

@@ -80,6 +80,8 @@ public static partial class MCPTestBridge
     static List<string> _stagingPending;
     static int _stagingPlayFrame = -1;
     static bool _stagingFromPanel;
+    static bool _stagingNoVideo;
+    static readonly HashSet<int> _stagingNoVideoRuns = new HashSet<int>();
     static readonly HashSet<GameObject> _stagingCopies = new HashSet<GameObject>();
 
     [InitializeOnLoadMethod]
@@ -325,6 +327,7 @@ public static partial class MCPTestBridge
     {
         if (!SaturaHandles.ScenarioRun(run, out var root, out var path, out var loop)) return;
         Debug.Log("[Staging] scenario " + path + " started (run " + run + (loop ? ", loops until stopped" : "") + ")");
+        if (_stagingNoVideoRuns.Remove(run) | _stagingNoVideo) return;
         if (root == null || !EditorApplication.isPlaying || _stagingFromPanel) return;
         if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
         {

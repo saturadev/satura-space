@@ -107,6 +107,14 @@ await handles.call('SlowDoor/OpensWhenPlayerWalksIn')
 
 ## Runs
 
-A staging prefab runs one scenario at a time: starting another one of the same prefab fails until the running one ends or you stop it, and `SaturaStaging.RunningScenario` names the one that runs. A failed scenario returns its result instead of throwing. A scenario's `seconds` counts game time, like its charts, so a slow editor doesn't stretch it. Every run you start records a video that frames its staging prefab: `video` is the file, ready for a report `<Video>`. A loop's video covers the whole loop and is saved when it stops. While several scenarios run, each run gets the lines logged inside its own scenario, plus every game log from that time.
+A staging prefab runs one scenario at a time: starting another one of the same prefab fails until the running one ends or you stop it, and `SaturaStaging.RunningScenario` names the one that runs. A failed scenario returns its result instead of throwing. A scenario's `seconds` counts game time, like its charts, so a slow editor doesn't stretch it. Every run you start records a video that frames its staging prefab: `video` is the file, ready for a report `<Video>`. Each video renders an extra camera every frame, so many runs at once slow each other down. `{ video: false }` skips it, for runs where you only need the numbers:
+
+```js
+const names = ['Duel/HoldsLine', 'Duel/Flank', 'Crowd/Corpses']
+const runs = await Promise.all(names.map((n) => handles.call(n, { video: false })))
+return runs.map((r, i) => ({ name: names[i], result: r.result, metrics: r.metrics }))
+```
+
+ A loop's video covers the whole loop and is saved when it stops. While several scenarios run, each run gets the lines logged inside its own scenario, plus every game log from that time.
 
 The user runs scenarios from the Staging panel in the Tuner (the Staging button next to Animation): ▶ per scenario and ✓ or ✗ for the last run. The panel shows the selected scenario's report, draws its tracked path in the scene view, and its header switches between staging scenes. The user's runs record no video and leave their camera alone; a video link shows only for runs you started.
