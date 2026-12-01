@@ -98,7 +98,7 @@ For a loop they describe the last finished pass, `reportIteration`.
 
 ## Camera
 
-While scenarios run, the user watches the game view, so the staging scene's camera shows every staging prefab in it at once, from above: lay the staging prefabs out on a grid with gaps between them, and give the scene one camera high above the middle of the grid, looking down at an angle steep enough to see into each prefab, with the whole grid in view. Scenarios don't move that camera; the video of each run frames its own staging prefab with its own camera.
+While scenarios run, the user watches the game view, so the staging scene's camera looks from above at the staging prefabs that are running right now, framed tightly enough that the units in each one are clearly visible. Pack the staging prefabs on a dense grid with small gaps, and when a run starts or ends, move the camera to fit the bounds of the running ones; with nothing running it fits the whole grid. Scenarios don't move that camera themselves; the video of each run frames its own staging prefab with its own camera.
 
 ## Staging scenes
 
