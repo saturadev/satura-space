@@ -54,6 +54,37 @@ public static partial class SaturaHandles
         }
     }
 
+    public static string Active()
+    {
+        var sb = new StringBuilder("[");
+        bool first = true;
+        foreach (var r in Runs.Values)
+        {
+            if (r.Status != "running" && r.Status != "scheduled") continue;
+            if (!first) sb.Append(',');
+            first = false;
+            sb.Append("{\"run\":").Append(r.Id).Append(",\"handle\":");
+            SaturaJson.Write(sb, r.Handle.Path);
+            sb.Append(",\"status\":\"").Append(r.Status).Append('"');
+            sb.Append(",\"loop\":").Append(r.Handle.Loop ? "true" : "false");
+            sb.Append(",\"args\":");
+            var args = r.Args ?? Array.Empty<object>();
+            if (args.All(a => a == null || a is string || a is bool || a is int || a is long || a is float || a is double))
+            {
+                sb.Append('[');
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    SaturaJson.Write(sb, args[i]);
+                }
+                sb.Append(']');
+            }
+            else sb.Append("null");
+            sb.Append('}');
+        }
+        return sb.Append(']').ToString();
+    }
+
     internal static void HostGone(SaturaHandlesHost host)
     {
         if (_host != host) return;

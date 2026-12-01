@@ -30,7 +30,7 @@ Which call:
   Change scenes, prefabs, assets       unity.exec(cs)
   Drive and check the game             handles.call(name, ...args), handles.list(group?)
   Check a prefab in a staged situation  staging scenarios: handles.call('DoorStaging/OpensWhenPlayerWalksIn')
-  Run or stop the game                 unity.play(scene?), unity.stop()
+  Run or stop the game                 unity.play(scene?), unity.stop(), unity.restart()
   How it looks                         unity.screenshot(pose), video.record(fn), video.cameras(cams, fn)
   Who moves or sets this?              unity.trace(object), unity.traceReport()
   Animation clips                      unity.exec(cs) with SaturaClips (C#)

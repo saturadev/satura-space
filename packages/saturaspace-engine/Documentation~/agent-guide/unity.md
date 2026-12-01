@@ -60,7 +60,10 @@ await unity.refresh()                          // import + compile, throws Compi
 await unity.play('Assets/Scenes/Pond.unity')   // compiles first, plays every player; no scene = the open one
 await unity.play({ refresh: false })            // open scene, skip the compile
 await unity.stop()                             // safe when nothing plays
+await unity.restart()                          // stop, compile, play again, restart running loops
 ```
+
+`unity.restart()` is for a project several agents share. It waits up to 60 s for running scenarios that aren't loops (`{ drain: 10 }` changes that), stops, compiles, plays the open scene with hot reload and starts the loops that were running again. Meanwhile other agents' Unity calls wait for it, and their next reply says it happened. Calls made while it is still waiting join it instead of restarting again. Run ids from before it are gone; it returns the new ones in `reran`. Play right after a compile skips Unity's domain reload, so it is quick.
 
 A WARNING note after `play` means a player fell back to Edit Mode: call it again. In Play Mode .cs changes don't compile and scene edits are lost on Stop.
 
@@ -70,7 +73,7 @@ A WARNING note after `play` means a player fell back to Edit Mode: call it again
 await unity.play('Assets/Scenes/Pond.unity', { hotReload: true })
 ```
 
-Save a .cs file and changed method bodies patch into the running game; call your handles again. New members, types, handles or signatures need `unity.stop()` and `unity.refresh()`. A save the running game can't take is refused whole: the game keeps the old code, and the reply's Notes say which file and why until a later save of it patches. The console has the same as `[HotReload] ...`.
+Save a .cs file and changed method bodies patch into the running game; call your handles again. New methods, types and fields patch too: a new field lives beside each object until the next restart, starts at its initializer, and doesn't show in the inspector. A new Unity message (`Update`, `OnTriggerEnter`...), a new override, a new virtual method, a retyped field or a new field in a struct needs `unity.restart()`. Files saved together patch together. A save the running game can't take is refused whole: the game keeps the old code, and the reply's Notes say which file and why until a later save of it patches. The console has the same as `[HotReload] ...`.
 
 ## Frame rate
 

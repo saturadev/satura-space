@@ -229,6 +229,48 @@ export function unityApis(rpc: Rpc, project = ''): { unity: Options; handles: Op
       return value('unity.openScene', { ...rest, scene: path, play: true }, `unity.play${path ? ` ${base(path)}` : ''}`)
     },
     stop: (o?: unknown) => value('unity.stop', opts(o, 'unity.stop()', ['timeout'])),
+    restart: async (o?: unknown) => {
+      const { drain, hotReload } = opts(o, 'unity.restart()', ['drain', 'hotReload'])
+      const wait = drain === undefined ? 60 : Number(drain)
+      if (!Number.isFinite(wait) || wait < 0 || wait > 600) throw new TypeError(`unity.restart(): drain is the most seconds to wait for running scenarios, from 0 to 600, got ${JSON.stringify(drain)}`)
+      const begun = (await rpc('restart', { op: 'begin', project })) as { lead: boolean; outcome?: Options; by?: string }
+      if (!begun.lead) return { joined: begun.by, ...(begun.outcome ?? {}) }
+      const t0 = Date.now()
+      type Active = { run: number; handle: string; loop: boolean; args: unknown[] | null }
+      const active = async (): Promise<Active[]> => {
+        try {
+          const v = await value('handles.active', {}, 'handles.active')
+          return Array.isArray(v) ? (v as Active[]) : []
+        } catch {
+          return []
+        }
+      }
+      try {
+        let runs = await active()
+        while (runs.some((r) => !r.loop) && Date.now() - t0 < wait * 1000) {
+          await rpc('sleep', { ms: 500 })
+          runs = await active()
+        }
+        const loops = runs.filter((r) => r.loop && Array.isArray(r.args))
+        const cut = runs.filter((r) => !loops.includes(r)).map((r) => `${r.handle} (run ${r.run})`)
+        await rpc('restart', { op: 'phase', project, phase: 'restart' })
+        await value('unity.stop', {})
+        await value('unity.refresh', {})
+        await value('unity.openScene', { scene: '', play: true, refresh: false, hotReload: hotReload !== false }, 'unity.play')
+        const reran: string[] = []
+        for (const l of loops) {
+          const r = (await handles.call(l.handle, ...(l.args ?? []), { wait: false })) as { run?: number } | null
+          reran.push(`${l.handle} (run ${r?.run ?? '?'})`)
+        }
+        const outcome = { ok: true, seconds: (Date.now() - t0) / 1000, reran, cut }
+        await rpc('restart', { op: 'end', project, outcome })
+        return outcome
+      } catch (e) {
+        const outcome = { ok: false, seconds: (Date.now() - t0) / 1000, reran: [], cut: [], error: (e as Error).message }
+        await rpc('restart', { op: 'end', project, outcome }).catch(() => undefined)
+        throw e
+      }
+    },
     logs: (o?: unknown) => {
       const q = opts(o, 'unity.logs()', ['source', 'severity', 'grep', 'lines', 'tag', 'player', 'collapse'])
       return value('unity.logs', { ...q, grep: regex(q.grep) }, `unity.logs${q.source ? ` ${String(q.source)}` : ''}`)

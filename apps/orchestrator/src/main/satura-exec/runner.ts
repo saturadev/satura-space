@@ -96,6 +96,9 @@ interface RunnerDeps {
   plugin?(args: Record<string, unknown>, ctx: { window: number | null; projectRoot: string; signal: AbortSignal }): Promise<unknown>
   requireGraphics?(call: string, path: string): void
   unityNotes?(projectRoot: string, paneKey: string): string[]
+  restart?(op: string, params: Record<string, unknown>, ctx: { project: string; run: number; pane: string; by: string }): Promise<unknown>
+  restartGate?(project: string, run: number): Promise<{ ms: number; by: string } | null>
+  restartNotes?(project: string, pane: string): string[]
   log(line: string): void
   now(): number
   exclusive?: boolean
@@ -282,6 +285,13 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
       return { total, paused }
     }
 
+    const gate = async (project: string): Promise<void> => {
+      if (!project || !deps.restartGate) return
+      const waited = await deps.restartGate(project, runId)
+      if (!waited || waited.ms < 1000) return
+      const note = `Waited ${Math.round(waited.ms / 1000)} s while unity.restart() by ${waited.by} recompiled and restarted Play.`
+      if (!notes.includes(note) && notes.length < 50) notes.push(note)
+    }
     const call = async (method: string, params: Record<string, any>): Promise<unknown> => {
       switch (method) {
         case 'sleep': {
@@ -409,8 +419,14 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
           if (!deps.unityMode) throw new Error('Unity modes are not available here.')
           return deps.unityMode(params, projectRoot)
         }
+        case 'restart': {
+          if (!deps.restart) throw new Error('unity.restart() is not available here.')
+          const project = typeof params.project === 'string' && params.project ? params.project : projectRoot
+          return deps.restart(String(params.op ?? ''), params, { project, run: runId, pane: paneKey, by: caller.name || 'an agent' })
+        }
         case 'unity': {
           if (!deps.unity) return { delegate: true, managed: false }
+          await gate(typeof params.path === 'string' && params.path ? params.path : projectRoot)
           const label = `unity.${String(params.op ?? '')}`
           const t0 = deps.now()
           const key = ++nextCall
@@ -462,6 +478,7 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
           if (!peer) throw named(NO_PEER, 'UnityError')
           const mcpArgs = (params.args ?? {}) as Record<string, unknown>
           unityProjects.add(typeof mcpArgs.project === 'string' && mcpArgs.project ? mcpArgs.project : projectRoot)
+          await gate(typeof mcpArgs.project === 'string' && mcpArgs.project ? mcpArgs.project : projectRoot)
           const t0 = deps.now()
           const key = ++nextCall
           if (params.quiet !== true) inflight.set(key, { label, t0 })
@@ -612,6 +629,7 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
     for (const p of unityProjects) {
       if (!p) continue
       for (const n of deps.unityNotes?.(p, paneKey) ?? []) if (!notes.includes(n) && notes.length < 50) notes.push(n)
+      for (const n of deps.restartNotes?.(p, paneKey) ?? []) if (!notes.includes(n) && notes.length < 50) notes.push(n)
     }
     const how = outcome.failure ? `${outcome.failure.name}: ${outcome.failure.message.split('\n')[0]}` : 'ok'
     deps.log(`run ${runId}: done in ${deps.now() - started}ms, ${how}, ${shots.length} shot(s), ${logs.length} log line(s)`)

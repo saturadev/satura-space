@@ -158,6 +158,7 @@ public static partial class MCPTestBridge
                     case "result": output = SaturaHandles.Result(op.run); break;
                     case "stop": output = SaturaHandles.Stop(op.run); break;
                     case "list": output = SaturaHandles.List(op.filter ?? ""); break;
+                    case "active": output = SaturaHandles.Active(); break;
                     default: throw new ArgumentException("unknown exec op '" + op.op + "'");
                 }
             }

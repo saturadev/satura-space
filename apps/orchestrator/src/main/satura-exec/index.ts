@@ -46,6 +46,7 @@ import { unityLifecycleCall } from '../unity/unity-lifecycle-call'
 import { dashboardExec } from '../dashboard/exec'
 import { dashboardOwner, dashboardProjectOf } from '../dashboard/owners'
 import { debugLog } from '@shared/debug-log'
+import { releaseRestartRun, restartBegin, restartEnd, restartGate, restartNotes, restartPhase, type RestartOutcome } from './restart-queue'
 
 function within(child: string, parent: string): boolean {
   const rel = relative(parent, child)
@@ -492,7 +493,18 @@ export function registerSaturaExec(): void {
       if (args.action === 'stop') return stopHandle(args.run)
       throw new Error(`Unknown handle call ${String(args.action)}`)
     },
-    runEnded: (run) => releaseRun(run),
+    runEnded: (run) => {
+      releaseRun(run)
+      releaseRestartRun(run)
+    },
+    restart: async (op, params, ctx) => {
+      if (op === 'begin') return restartBegin(ctx.project, ctx.run, ctx.pane, ctx.by)
+      if (op === 'phase') return restartPhase(ctx.project, ctx.run, String(params.phase ?? ''))
+      if (op === 'end') return restartEnd(ctx.project, ctx.run, params.outcome as RestartOutcome)
+      throw new Error(`Unknown restart op ${op}`)
+    },
+    restartGate,
+    restartNotes,
     unityMode: (args, projectRoot) => unityModeCall(args, projectRoot),
     unity: (args, projectRoot, signal) => unityLifecycleCall(args, projectRoot, signal),
     plugins: scriptPlugins,

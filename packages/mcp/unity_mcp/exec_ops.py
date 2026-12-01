@@ -442,6 +442,15 @@ async def op_handle_list(args: dict, root: str) -> dict:
     return {"value": rows[0][1].replace("SaturaHandles.Call(path, args...)", "handles.call(path, ...args)")}
 
 
+async def op_handle_active(args: dict, root: str) -> dict:
+    rows = await exec_each(root, "", "", player_of(args, "primary"), 60.0, code_for=direct({"op": "active"}))
+    try:
+        runs = json.loads((rows[0][1] or "").strip() or "[]")
+    except ValueError:
+        runs = []
+    return {"value": runs if isinstance(runs, list) else []}
+
+
 async def op_handle_run(args: dict, root: str, method: str) -> dict:
     run = int(num(args, "run", 0) or 0)
     rows = await exec_each(root, "", "", player_of(args, "primary"), 120.0,
@@ -728,6 +737,8 @@ async def dispatch(fn: str, args: dict, root: str) -> dict:
         return await op_handle_call(args, root)
     if fn == "handles.list":
         return await op_handle_list(args, root)
+    if fn == "handles.active":
+        return await op_handle_active(args, root)
     if fn == "handles.result":
         return await op_handle_run(args, root, "Result")
     if fn == "handles.stop":
