@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using SaturaSpace.Vendor.Mono.Cecil;
 using SaturaSpace.Vendor.Mono.Cecil.Cil;
+using SaturaSpace.Vendor.Mono.Cecil.Rocks;
 using RAssembly = System.Reflection.Assembly;
 using RBindingFlags = System.Reflection.BindingFlags;
 using RMethodBase = System.Reflection.MethodBase;
@@ -16,6 +17,8 @@ namespace HotReloadPrototype.Editor {
             public readonly List<int> methodTokens = new List<int>();
             public readonly List<string> keptInPatch = new List<string>();
             public readonly List<string> blocked = new List<string>();
+            public readonly List<SideField> sideFields = new List<SideField>();
+            public readonly List<string> notes = new List<string>();
             public int rebound;
             public string symbolsDropped;
         }
@@ -33,6 +36,26 @@ namespace HotReloadPrototype.Editor {
                 return o;
             }
         }
+
+        public sealed class SideField {
+            public string key;
+            public string typeName;
+            public string field;
+            public bool isStatic;
+        }
+
+        public const string InitPrefix = "__SaturaInit_";
+
+        static readonly HashSet<string> UnityMessages = new HashSet<string>(StringComparer.Ordinal) {
+            "Awake", "Start", "Update", "FixedUpdate", "LateUpdate", "OnEnable", "OnDisable", "OnDestroy", "OnGUI", "OnValidate", "Reset",
+            "OnTriggerEnter", "OnTriggerExit", "OnTriggerStay", "OnTriggerEnter2D", "OnTriggerExit2D", "OnTriggerStay2D",
+            "OnCollisionEnter", "OnCollisionExit", "OnCollisionStay", "OnCollisionEnter2D", "OnCollisionExit2D", "OnCollisionStay2D",
+            "OnControllerColliderHit", "OnParticleCollision", "OnParticleTrigger", "OnJointBreak", "OnJointBreak2D",
+            "OnMouseDown", "OnMouseUp", "OnMouseUpAsButton", "OnMouseEnter", "OnMouseExit", "OnMouseOver", "OnMouseDrag",
+            "OnBecameVisible", "OnBecameInvisible", "OnWillRenderObject", "OnRenderObject", "OnPreRender", "OnPostRender", "OnRenderImage",
+            "OnDrawGizmos", "OnDrawGizmosSelected", "OnAnimatorMove", "OnAnimatorIK", "OnApplicationFocus", "OnApplicationPause", "OnApplicationQuit",
+            "OnTransformParentChanged", "OnTransformChildrenChanged", "OnRectTransformDimensionsChange", "OnCanvasGroupChanged",
+        };
 
         public static void AfterLoad(RAssembly patch, Output o) {
             if (patch == null || o == null) return;
@@ -184,12 +207,78 @@ namespace HotReloadPrototype.Editor {
                     if (shadow && md.IsConstructor && md.IsStatic) continue;
                     if (shadow && !md.IsVirtual && !IsGeneratedName(md.Name)) RetargetSignature(md);
                     RetargetBody(md.Body);
+                    if (shadow && !LiveHasMethod(td, md)) NoteNewMethod(td, md);
                     if (!shadow || IsGeneratedName(md.Name) || !LiveHasMethod(td, md)) flagged.Add(md);
                 }
 
                 o.rebound = rebound;
                 o.keptInPatch.AddRange(kept);
                 o.blocked.AddRange(blocked);
+                o.sideFields.AddRange(sides.Values);
+                o.notes.AddRange(notes);
+            }
+
+            readonly Dictionary<string, SideField> sides = new Dictionary<string, SideField>(StringComparer.Ordinal);
+            readonly HashSet<string> notes = new HashSet<string>(StringComparer.Ordinal);
+            readonly HashSet<string> alive = new HashSet<string>(StringComparer.Ordinal);
+
+            bool IsSide(FieldReference f, out TypeDefinition td, out FieldDefinition fd) {
+                fd = null;
+                td = OwnDef(f.DeclaringType);
+                if (td == null || f.DeclaringType is GenericInstanceType || td.HasGenericParameters || td.IsValueType || !IsShadow(td)) return false;
+                fd = f as FieldDefinition ?? td.Fields.FirstOrDefault(x => x.Name == f.Name);
+                if (fd == null || fd.IsLiteral || fd.FieldType.ContainsGenericParameter) return false;
+                if (LiveHasField(td, fd)) return false;
+                if (LiveHasFieldNamed(td, fd.Name)) return false;
+                return true;
+            }
+
+            bool LiveHasFieldNamed(TypeDefinition td, string name) {
+                var lt = LiveType(td);
+                try { return lt?.GetField(name, All) != null; } catch { return false; }
+            }
+
+            MethodReference Helper(string name, TypeReference t) {
+                var mi = typeof(HotReloadPrototype.HotReloadFields).GetMethod(name);
+                var gm = new GenericInstanceMethod(module.ImportReference(mi));
+                gm.GenericArguments.Add(t);
+                return gm;
+            }
+
+            void RewriteSide(MethodBody body, Instruction ins, TypeDefinition td, FieldDefinition fd) {
+                var key = TypeName(td) + "::" + fd.Name;
+                if (!sides.ContainsKey(key)) sides[key] = new SideField { key = key, typeName = TypeName(td), field = fd.Name, isStatic = fd.IsStatic };
+                var t = RT(fd.FieldType);
+                var il = body.GetILProcessor();
+                var prev = ins.Previous;
+                if (prev != null && (prev.OpCode == OpCodes.Volatile || prev.OpCode == OpCodes.Unaligned)) {
+                    prev.OpCode = OpCodes.Nop;
+                    prev.Operand = null;
+                }
+                var op = ins.OpCode;
+                string helper;
+                if (op == OpCodes.Ldfld) helper = "Get";
+                else if (op == OpCodes.Stfld) helper = "Set";
+                else if (op == OpCodes.Ldflda) helper = "Ref";
+                else if (op == OpCodes.Ldsfld) helper = "GetStatic";
+                else if (op == OpCodes.Stsfld) helper = "SetStatic";
+                else if (op == OpCodes.Ldsflda) helper = "RefStatic";
+                else {
+                    Block($"{key} ({op.Name} on a new field)");
+                    return;
+                }
+                ins.OpCode = OpCodes.Ldstr;
+                ins.Operand = key;
+                il.InsertAfter(ins, il.Create(OpCodes.Call, Helper(helper, t)));
+            }
+
+            void NoteNewMethod(TypeDefinition td, MethodDefinition md) {
+                if (md.Name.StartsWith(InitPrefix, StringComparison.Ordinal) || md.IsConstructor || IsGeneratedName(md.Name)) return;
+                var sig = $"{TypeName(td)}.{md.Name}({string.Join(", ", md.Parameters.Select(p => p.ParameterType.Name))})";
+                if (md.IsVirtual && !md.IsNewSlot)
+                    notes.Add($"{sig} is a new override: calls through the base class still reach the old method until a restart");
+                else if (!md.IsStatic && UnityMessages.Contains(md.Name))
+                    notes.Add($"{sig} is a new Unity message: Unity calls only the messages a script had when Play started, so it won't run until a restart");
             }
 
             bool collecting;
@@ -228,10 +317,14 @@ namespace HotReloadPrototype.Editor {
                 foreach (var v in body.Variables) v.VariableType = RT(v.VariableType);
                 foreach (var eh in body.ExceptionHandlers)
                     if (eh.CatchType != null) eh.CatchType = RT(eh.CatchType);
+                List<(Instruction ins, TypeDefinition td, FieldDefinition fd)> side = null;
                 foreach (var ins in body.Instructions) {
                     switch (ins.Operand) {
                         case TypeReference t: ins.Operand = RT(t); break;
-                        case FieldReference f: ins.Operand = RF(f); break;
+                        case FieldReference f:
+                            if (collecting && IsSide(f, out var std, out var sfd)) (side ??= new List<(Instruction, TypeDefinition, FieldDefinition)>()).Add((ins, std, sfd));
+                            else ins.Operand = RF(f);
+                            break;
                         case MethodReference m: ins.Operand = RM(m); break;
                         case CallSite cs:
                             cs.ReturnType = RT(cs.ReturnType);
@@ -239,6 +332,10 @@ namespace HotReloadPrototype.Editor {
                             break;
                     }
                 }
+                if (side == null) return;
+                body.SimplifyMacros();
+                foreach (var s in side) RewriteSide(body, s.ins, s.td, s.fd);
+                body.OptimizeMacros();
             }
 
             static bool IsGeneratedName(string name) => name.Length > 0 && name[0] == '<';
@@ -428,7 +525,7 @@ namespace HotReloadPrototype.Editor {
                 if (IsShadow(td)) {
                     if (md.IsVirtual && md.IsNewSlot && !md.IsFinal)
                         Block($"{TypeName(td)}.{md.Name}({string.Join(", ", md.Parameters.Select(p => p.ParameterType.Name))}) (new virtual method)");
-                    else if (!IsGeneratedName(md.Name) && !(md.IsConstructor && md.IsStatic))
+                    else if (!IsGeneratedName(md.Name) && !(md.IsConstructor && md.IsStatic) && !md.Name.StartsWith(InitPrefix, StringComparison.Ordinal))
                         Keep($"{TypeName(td)}.{md.Name}({string.Join(", ", md.Parameters.Select(p => p.ParameterType.Name))}) (new or changed signature)");
                     Reach(md);
                 } else {

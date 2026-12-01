@@ -42,6 +42,9 @@ namespace HotReloadPrototype.Editor {
         static bool sessionActive;
 
         static readonly HashSet<string> reportedKept = new HashSet<string>(StringComparer.Ordinal);
+        static int patchCount;
+        static readonly HashSet<string> compileFailed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> retrying = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         static readonly object gate = new object();
         static readonly Dictionary<string, DateTime> pending = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
@@ -141,6 +144,9 @@ namespace HotReloadPrototype.Editor {
             baselineReady = false;
             sessionActive = false;
             reportedKept.Clear();
+            compileFailed.Clear();
+            retrying.Clear();
+            HotReloadPrototype.HotReloadFields.Clear();
             lock (gate) pending.Clear();
         }
 
@@ -198,6 +204,15 @@ namespace HotReloadPrototype.Editor {
                 return t;
             }
             var c = new PatchCompiler(assemblyName);
+            var live = t.live;
+            c.isNewField = (typeName, field) => {
+                try {
+                    var lt = live.GetType(typeName, false);
+                    return lt != null && lt.GetField(field, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly) == null;
+                } catch {
+                    return false;
+                }
+            };
             var snap = baselineText;
             var err = c.Initialize(snap == null ? (Func<string, string>)null : k => snap.TryGetValue(k, out var text) ? text : null);
             if (err != null) {
@@ -222,7 +237,7 @@ namespace HotReloadPrototype.Editor {
                 return true;
             }
             if (deferUntilPrewarmed && !t.prewarmed) return false;
-            ProcessSave(fullPath, t);
+            ProcessSaves(new List<string> { fullPath }, t);
             return true;
         }
 
@@ -280,28 +295,61 @@ namespace HotReloadPrototype.Editor {
             }
             if (ready == null) return;
 
+            var groups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in ready) {
-                bool done;
-                try {
-                    done = TryDispatch(path, deferUntilPrewarmed: true);
-                } catch (Exception e) {
-                    Debug.LogWarning($"[HotReload] error patching {Path.GetFileName(path)}: {e}");
-                    done = true;
+                var assemblyName = RouteToAssembly(path);
+                if (assemblyName == null) {
+                    LogSkipped(path);
+                    continue;
                 }
-                if (!done) lock (gate) pending[path] = DateTime.UtcNow;
+                if (!groups.TryGetValue(assemblyName, out var group)) groups[assemblyName] = group = new List<string>();
+                group.Add(path);
+            }
+            foreach (var kv in groups) {
+                try {
+                    if (!targets.ContainsKey(kv.Key) && !baselineReady) {
+                        Requeue(kv.Value);
+                        continue;
+                    }
+                    var t = GetOrCreateTarget(kv.Key);
+                    if (t.initError != null) {
+                        foreach (var p in kv.Value) Debug.LogWarning($"[HotReload] error patching {Path.GetFileName(p)}: {t.initError}");
+                        continue;
+                    }
+                    if (!t.prewarmed) {
+                        Requeue(kv.Value);
+                        continue;
+                    }
+                    ProcessSaves(kv.Value, t);
+                } catch (Exception e) {
+                    Debug.LogWarning($"[HotReload] error patching {string.Join(", ", kv.Value.Select(Path.GetFileName))}: {e}");
+                }
             }
         }
 
-        static void ProcessSave(string fullPath, AssemblyTarget t) {
-            string file = Path.GetFileName(fullPath);
-            var res = t.compiler.CompilePatch(fullPath);
+        static void Requeue(List<string> paths) {
+            lock (gate) foreach (var p in paths) pending[p] = DateTime.UtcNow;
+        }
+
+        static void ProcessSaves(List<string> paths, AssemblyTarget t) {
+            if (paths.Count > 1 && TryPatch(paths, t, batch: true)) return;
+            foreach (var p in paths) TryPatch(new List<string> { p }, t, batch: false);
+        }
+
+        static bool TryPatch(List<string> paths, AssemblyTarget t, bool batch) {
+            string file = string.Join(", ", paths.Select(Path.GetFileName));
+            bool retry = !batch && retrying.Remove(paths[0]);
+            var res = t.compiler.CompilePatch(paths);
             if (!res.ok) {
-                if (res.errors.Count > 0)
+                if (batch) return false;
+                if (res.errors.Count > 0) {
                     Debug.LogError($"[HotReload] compile errors in {file}: {res.errors[0]}"
                         + (res.errors.Count > 1 ? $" (+{res.errors.Count - 1} more)\n  " + string.Join("\n  ", res.errors.Skip(1)) : ""));
-                else if (res.note != null)
-                    LogSkipped(fullPath);
-                return;
+                    if (!retry) compileFailed.Add(paths[0]);
+                } else if (res.note != null) {
+                    LogSkipped(paths[0]);
+                }
+                return true;
             }
 
             byte[] pe = res.peBytes, pdb = res.pdbBytes;
@@ -311,13 +359,14 @@ namespace HotReloadPrototype.Editor {
                 pe = rebind.pe;
                 pdb = rebind.pdb;
             } catch (Exception e) {
-                Debug.LogWarning($"[HotReload] {Path.GetFileName(fullPath)}: could not bind the patch to the running {t.name} — "
+                Debug.LogWarning($"[HotReload] {file}: could not bind the patch to the running {t.name} — "
                     + $"patched code will see its own copies of statics and types: {e}");
             }
 
             if (rebind != null && rebind.blocked.Count > 0) {
-                Refuse(file, "It adds or retypes members that objects already alive in the game do not have", rebind.blocked);
-                return;
+                if (batch) return false;
+                Refuse(file, "It changes members in a way the running game can't take", rebind.blocked);
+                return true;
             }
 
             Assembly patchAsm = Assembly.Load(pe, pdb);
@@ -334,23 +383,32 @@ namespace HotReloadPrototype.Editor {
                 if (!Detourer.Prepare(p.patch, out var err)) broken.Add($"{p.patch.DeclaringType?.Name}.{p.patch.Name}: {err}");
             }
             if (broken.Count > 0) {
+                if (batch) return false;
                 Refuse(file, "These methods do not compile against the running game", broken);
-                return;
+                return true;
             }
 
             if (rebind != null) {
+                RegisterSideFields(patchAsm, rebind);
+                var fields = rebind.sideFields.Select(f => f.typeName + "." + f.field).Where(k => reportedKept.Add(k)).ToList();
+                if (fields.Count > 0)
+                    Debug.Log($"[HotReload] {file}: new field(s) kept beside each object until the next restart, starting at their initializer (the inspector doesn't show them): " + string.Join(", ", fields));
                 var fresh = rebind.keptInPatch.Where(k => reportedKept.Add(k)).ToList();
                 if (fresh.Count > 0)
-                    Debug.LogWarning($"[HotReload] {file}: not in the running {t.name}, so patched code uses the patch's own copy "
-                        + "(values are not shared with live objects; stop and refresh to add them properly):\n  " + string.Join("\n  ", fresh));
+                    Debug.Log($"[HotReload] {file}: added " + string.Join(", ", fresh)
+                        + ". Patched code calls them; reflection, SendMessage and Invoke by name see them only after a restart.");
+                foreach (var n in rebind.notes)
+                    if (reportedKept.Add(n)) Debug.LogWarning($"[HotReload] {file}: {n}.");
             }
 
             int applied = 0;
             int runOnce = 0;
             var failures = new List<string>();
+            var appliedKeys = new HashSet<string>();
             foreach (var p in pairs) {
                 if (Detourer.Apply(p.live, p.patch, out var err)) {
                     applied++;
+                    appliedKeys.Add(MethodKey(p.live));
                     if (RunOnceMessages.Contains(p.live.Name)) runOnce++;
                 } else {
                     failures.Add($"{p.patch.DeclaringType?.Name}.{p.patch.Name}: {err}");
@@ -365,13 +423,41 @@ namespace HotReloadPrototype.Editor {
             if (failures.Count > 0) {
                 Debug.LogError($"[HotReload] {file} NOT applied in full — {applied} method(s) patched, {failures.Count} still run the old code: "
                     + string.Join("; ", failures) + "\nStop Play and refresh to load this change.");
-            } else if (applied > 0) {
-                Debug.Log($"[HotReload] {file} → patched {applied} changed method(s).{note}");
             } else {
-                Debug.Log($"[HotReload] {file} compiled — no method-body changes to patch.");
+                foreach (var path in paths) {
+                    var name = Path.GetFileName(path);
+                    compileFailed.Remove(path);
+                    var keys = res.methodKeysByFile.TryGetValue(name, out var k) ? k : new List<string>();
+                    var mine = pairs.Where(p => keys.Contains(MethodKey(p.live)) && appliedKeys.Contains(MethodKey(p.live)))
+                        .Select(p => $"{p.live.DeclaringType?.Name}.{p.live.Name}").Distinct().ToList();
+                    if (mine.Count > 0) {
+                        patchCount++;
+                        Debug.Log($"[HotReload] {name} → patched {mine.Count} changed method(s): {string.Join(", ", mine.Take(8))}{(mine.Count > 8 ? ", …" : "")} (patch {patchCount}).{note}");
+                    } else {
+                        Debug.Log($"[HotReload] {name} compiled — no method-body changes to patch.");
+                    }
+                }
             }
             if (res.changedStateMachineKeys.Count > 0) {
                 Debug.LogWarning($"[HotReload] {file}: {res.changedStateMachineKeys.Count} coroutine/async body change(s) — a RUNNING coroutine keeps its old state machine and will NOT pick this up; only coroutines started after the patch use the new body.");
+            }
+            if (applied > 0 && failures.Count == 0 && compileFailed.Count > 0) {
+                foreach (var f in compileFailed) {
+                    retrying.Add(f);
+                    Enqueue(f);
+                }
+                compileFailed.Clear();
+            }
+            return true;
+        }
+
+        static void RegisterSideFields(Assembly patchAsm, PatchRebinder.Output rebind) {
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            foreach (var f in rebind.sideFields) {
+                MethodInfo init = null;
+                try { init = patchAsm.GetType(f.typeName, false)?.GetMethod(PatchRebinder.InitPrefix + f.field, flags, null, Type.EmptyTypes, null); }
+                catch { }
+                HotReloadPrototype.HotReloadFields.SetInit(f.key, init == null ? (Func<object>)null : () => init.Invoke(null, null));
             }
         }
 

@@ -20,6 +20,7 @@ namespace HotReloadPrototype.Editor {
     internal sealed class PatchCompiler {
         public readonly string targetAssemblyName;
         public bool Ready { get; private set; }
+        public Func<string, string, bool> isNewField;
 
         static readonly ConcurrentDictionary<string, MetadataReference> referenceCache =
             new ConcurrentDictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
@@ -97,36 +98,59 @@ namespace HotReloadPrototype.Editor {
             public readonly List<string> changedMethodKeys = new List<string>();
             public readonly List<string> changedStateMachineKeys = new List<string>();
             public readonly List<string> errors = new List<string>();
+            public readonly Dictionary<string, List<string>> methodKeysByFile = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             public string note;
-            internal string rel;
-            internal SyntaxTree tree;
+            internal readonly List<KeyValuePair<string, SyntaxTree>> accepted = new List<KeyValuePair<string, SyntaxTree>>();
         }
 
-        public Result CompilePatch(string changedFullPath) {
+        public Result CompilePatch(string changedFullPath) => CompilePatch(new[] { changedFullPath });
+
+        public Result CompilePatch(IList<string> changedFullPaths) {
             var r = new Result();
             if (!Ready) { r.note = "compiler not initialized"; return r; }
 
-            string rel = HotReloadPaths.Norm(HotReloadPaths.MakeProjectRelative(changedFullPath));
-            SyntaxTree oldTree;
-            lock (sync) {
-                if (!treesByPath.TryGetValue(rel, out oldTree)) {
-                    r.note = $"'{rel}' is not part of {targetAssemblyName} (skipped)";
-                    return r;
+            var olds = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
+            var news = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
+            var files = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var path in changedFullPaths) {
+                string rel = HotReloadPaths.Norm(HotReloadPaths.MakeProjectRelative(path));
+                lock (sync) {
+                    if (!treesByPath.TryGetValue(rel, out var oldTree)) {
+                        r.note = $"'{rel}' is not part of {targetAssemblyName} (skipped)";
+                        return r;
+                    }
+                    olds[rel] = oldTree;
+                }
+                try { news[rel] = Parse(path); } catch (Exception e) { r.errors.Add(e.Message); return r; }
+                files[rel] = Path.GetFileName(path);
+            }
+
+            SyntaxTree[] patchTrees;
+            lock (sync) patchTrees = orderedKeys.Select(k => news.TryGetValue(k, out var t) ? t : treesByPath[k]).ToArray();
+            var patch = CSharpCompilation.Create(targetAssemblyName + ".patch", patchTrees, references, compilationOptions);
+
+            foreach (var rel in news.Keys.ToList()) {
+                try {
+                    var withInits = WithFieldInits(patch, news[rel]);
+                    if (withInits != news[rel]) {
+                        patch = patch.ReplaceSyntaxTree(news[rel], withInits);
+                        news[rel] = withInits;
+                    }
+                } catch (Exception e) {
+                    Debug.LogWarning($"[HotReload] field initializers for {files[rel]} skipped (non-fatal): {e.Message}");
                 }
             }
 
-            SyntaxTree newTree;
-            try { newTree = Parse(changedFullPath); } catch (Exception e) { r.errors.Add(e.Message); return r; }
-
-            SyntaxTree[] patchTrees;
-            lock (sync) patchTrees = AllTreesWith(rel, newTree).ToArray();
-            var patch = CSharpCompilation.Create(targetAssemblyName + ".patch", patchTrees, references, compilationOptions);
-
-            CollectDeclaredTypeNames(patch, newTree, r.changedTypeMetadataNames);
-            try {
-                CollectChangedMethodKeys(oldTree, newTree, patch, r.changedMethodKeys, r.changedStateMachineKeys);
-            } catch (Exception e) {
-                Debug.LogWarning($"[HotReload] changed-method diff failed (non-fatal): {e.Message}");
+            foreach (var kv in news) {
+                CollectDeclaredTypeNames(patch, kv.Value, r.changedTypeMetadataNames);
+                var keys = new List<string>();
+                try {
+                    CollectChangedMethodKeys(olds[kv.Key], kv.Value, patch, keys, r.changedStateMachineKeys);
+                } catch (Exception e) {
+                    Debug.LogWarning($"[HotReload] changed-method diff failed (non-fatal): {e.Message}");
+                }
+                r.methodKeysByFile[files[kv.Key]] = keys;
+                foreach (var k in keys) if (!r.changedMethodKeys.Contains(k)) r.changedMethodKeys.Add(k);
             }
 
             patch = RunGenerators(patch);
@@ -143,15 +167,44 @@ namespace HotReloadPrototype.Editor {
                 r.peBytes = pe.ToArray();
                 r.pdbBytes = pdb.ToArray();
                 r.ok = true;
-                r.rel = rel;
-                r.tree = newTree;
+                r.accepted.AddRange(news);
                 return r;
             }
         }
 
         public void Accept(Result r) {
-            if (r == null || r.tree == null) return;
-            lock (sync) treesByPath[r.rel] = r.tree;
+            if (r == null) return;
+            lock (sync) foreach (var kv in r.accepted) treesByPath[kv.Key] = kv.Value;
+        }
+
+        SyntaxTree WithFieldInits(Compilation comp, SyntaxTree tree) {
+            if (isNewField == null) return tree;
+            var model = comp.GetSemanticModel(tree);
+            var root = tree.GetRoot();
+            var adds = new Dictionary<TypeDeclarationSyntax, List<MemberDeclarationSyntax>>();
+            foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>()) {
+                if (!(type is ClassDeclarationSyntax) && !(type is StructDeclarationSyntax)) continue;
+                if (!(model.GetDeclaredSymbol(type) is INamedTypeSymbol sym)) continue;
+                bool generic = false;
+                for (var c = sym; c != null; c = c.ContainingType) generic |= c.IsGenericType;
+                if (generic) continue;
+                var typeName = MetadataName(sym);
+                foreach (var field in type.Members.OfType<FieldDeclarationSyntax>()) {
+                    if (field.Modifiers.Any(SyntaxKind.ConstKeyword) || field.Modifiers.Any(SyntaxKind.FixedKeyword)) continue;
+                    var fieldType = field.Declaration.Type.ToString();
+                    foreach (var v in field.Declaration.Variables) {
+                        if (v.Initializer == null || !isNewField(typeName, v.Identifier.ValueText)) continue;
+                        var value = v.Initializer.Value is InitializerExpressionSyntax init ? $"new {fieldType} {init}" : v.Initializer.Value.ToString();
+                        var member = SyntaxFactory.ParseMemberDeclaration($"static {fieldType} {PatchRebinder.InitPrefix}{v.Identifier.ValueText}() => {value};", options: parseOptions);
+                        if (member == null || member.ContainsDiagnostics) continue;
+                        if (!adds.TryGetValue(type, out var list)) adds[type] = list = new List<MemberDeclarationSyntax>();
+                        list.Add(member);
+                    }
+                }
+            }
+            if (adds.Count == 0) return tree;
+            var newRoot = root.ReplaceNodes(adds.Keys, (orig, rewritten) => rewritten.AddMembers(adds[orig].ToArray()));
+            return tree.WithRootAndOptions(newRoot, tree.Options);
         }
 
         SyntaxTree Parse(string fullPath) {
@@ -169,10 +222,6 @@ namespace HotReloadPrototype.Editor {
             foreach (var key in orderedKeys) yield return treesByPath[key];
         }
 
-        IEnumerable<SyntaxTree> AllTreesWith(string changedRel, SyntaxTree replacement) {
-            foreach (var key in orderedKeys)
-                yield return key == changedRel ? replacement : treesByPath[key];
-        }
 
         void CollectDeclaredTypeNames(Compilation comp, SyntaxTree tree, List<string> into) {
             var model = comp.GetSemanticModel(tree);
