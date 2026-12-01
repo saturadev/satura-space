@@ -152,6 +152,7 @@ export interface TabsSlice {
   setTabScratchpad: (tabId: string, scratchpadId: string | null) => void
   setTabGeneratedLabel: (ptyId: string, title: string) => void
   setTabClaudeSession: (ptyId: string, sessionId: string | null) => void
+  setTabAgentLaunch: (ptyId: string, model: string | null, effort: string | null) => void
   replaceTabPty: (tabId: string) => string | null
   exitedPtyIds: string[]
   markPtyExited: (ptyId: string) => void
@@ -948,6 +949,8 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
       customLabel: t.customLabel ?? null,
       agentId: t.agentId ?? null,
       claudeSessionId: t.claudeSessionId ?? null,
+      agentModel: t.agentModel ?? null,
+      agentEffort: t.agentEffort ?? null,
       parentPtyId: t.parentPtyId ?? null,
       tuner: t.tuner ?? null,
       scratchpadId: t.scratchpadId ?? null,
@@ -1271,6 +1274,24 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
           ...s.tabsByWorkspace,
           [workspaceId]: (s.tabsByWorkspace[workspaceId] ?? []).map((t) =>
             t.ptyId === ptyId ? { ...t, claudeSessionId: sessionId } : t
+          )
+        }
+      }))
+      return
+    }
+  },
+
+  setTabAgentLaunch: (ptyId, model, effort) => {
+    const st = get()
+    for (const [workspaceId, tabs] of Object.entries(st.tabsByWorkspace)) {
+      const tab = tabs.find((t) => t.ptyId === ptyId)
+      if (!tab) continue
+      if ((tab.agentModel ?? null) === model && (tab.agentEffort ?? null) === effort) return
+      set((s) => ({
+        tabsByWorkspace: {
+          ...s.tabsByWorkspace,
+          [workspaceId]: (s.tabsByWorkspace[workspaceId] ?? []).map((t) =>
+            t.ptyId === ptyId ? { ...t, agentModel: model, agentEffort: effort } : t
           )
         }
       }))

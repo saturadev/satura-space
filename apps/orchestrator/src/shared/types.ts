@@ -131,6 +131,8 @@ export interface Tab {
   customLabel?: string | null
   agentId?: AgentId | null
   claudeSessionId?: string | null
+  agentModel?: string | null
+  agentEffort?: string | null
   parentPtyId?: string | null
   tuner?: TunerTarget | null
   scratchpadId?: string | null

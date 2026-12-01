@@ -19,7 +19,7 @@ import {
 } from '@shared/claude-sessions'
 import type { Tab } from '@shared/types'
 import { useAppStore, type AppState } from '../../store'
-import { agentRelaunchCommandFor } from '../terminal/agent-relaunch'
+import { agentConfigFor, agentRelaunchCommandFor } from '../terminal/agent-relaunch'
 import { setPendingCommand } from '../terminal/pending-commands'
 import { forgetClaudeSessionTrack } from './session-tracking'
 import { censusTrack } from '@shared/census'
@@ -164,12 +164,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   ])
 }
 
-export function claudeResumeCommand(sessionId: string): string | null {
+export function claudeResumeCommand(sessionId: string, ptyId?: string): string | null {
   const entry = getAgentEntry(CLAUDE_AGENT_ID)
   if (!entry) return null
   return buildAgentResumeCommand(
     entry,
-    useAppStore.getState().settings?.agents[CLAUDE_AGENT_ID],
+    ptyId ? agentConfigFor(ptyId, CLAUDE_AGENT_ID) : useAppStore.getState().settings?.agents[CLAUDE_AGENT_ID],
     sessionId
   )
 }
@@ -383,7 +383,7 @@ async function resumeInPlace(ptyId: string, sessionId: string): Promise<string |
   await whenSettingsLoaded()
   const located = locate(ptyId)
   if (!located) return null
-  const command = claudeResumeCommand(sessionId)
+  const command = claudeResumeCommand(sessionId, ptyId)
   if (!command) return agentRelaunchCommandFor(ptyId)
   forgetClaudeSessionTrack(ptyId)
   console.log(
@@ -590,8 +590,8 @@ export function restartAgentTab(tabId: string): void {
     ? tab.claudeSessionId
     : null
   const command = sessionId
-    ? claudeResumeCommand(sessionId)
-    : buildAgentLaunchCommand(entry, s.settings?.agents[tab.agentId])
+    ? claudeResumeCommand(sessionId, tab.ptyId)
+    : buildAgentLaunchCommand(entry, agentConfigFor(tab.ptyId, tab.agentId))
   const oldPtyId = tab.ptyId
   forgetClaudeSessionTrack(oldPtyId)
   autoResume.delete(oldPtyId)

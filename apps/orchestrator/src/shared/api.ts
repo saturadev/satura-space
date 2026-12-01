@@ -493,6 +493,8 @@ export interface MovedPanelTab {
   generatedLabel?: string | null
   agentId?: AgentId | null
   claudeSessionId?: string | null
+  agentModel?: string | null
+  agentEffort?: string | null
   parentPtyId?: string | null
   worktreeName: string
   worktreePath: string

@@ -43,6 +43,8 @@ export async function moveTabToWindow(
         generatedLabel: tab.generatedLabel ?? null,
         agentId: tab.agentId ?? null,
         claudeSessionId: tab.claudeSessionId ?? null,
+        agentModel: tab.agentModel ?? null,
+        agentEffort: tab.agentEffort ?? null,
         parentPtyId: tab.parentPtyId ?? null,
         worktreeName: wt?.name ?? 'main',
         worktreePath: wt?.path ?? '',
