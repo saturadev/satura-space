@@ -2,13 +2,22 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { homedir, tmpdir, userInfo } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TEST_PROJECT } from './test-project.mjs'
 
-const USAGE = `Drive a Satura Space dev instance from the terminal.
+const USAGE = `Drive Satura Space from the terminal: the installed app (satura, or --app) or a dev instance (--instance).
 
-  node scripts/satura.mjs [--instance alt | --endpoint <file>] [--project <path>] [--as <name>] [--timeout <s>] [--wait <s>] [--logs <n|all>] [--drift] <command>
+  satura [--app | --instance alt | --endpoint <file>] [--project <path>] [--as <name>] [--timeout <s>] [--wait <s>] [--logs <n|all>] [--drift] <command>
+
+  status                      the app's windows, the projects open in them and their agents
+  dialogs                     the dialogs open in the app's windows, with their buttons and checkboxes
+  answer <button> [--window <id>] [--check <label>]... [--uncheck <label>]...
+                              press a dialog button, setting checkboxes first
+  quit [--keep-terminals]     quit the app without its confirm dialog; Unity stops gracefully, windows come back next start
+  open <folder> [--new] [--unity <version>] [--agent <id>] [--model <m>] [--effort <e>] [--prompt <text> | --prompt-file <file>] [--no-focus]
+                              open a project in its own window (--new creates a Unity project there) and start an agent on a task;
+                              starts the app first when it isn't running
 
   handles [filter]            list the app handles, optionally filtered by name or description
   handle <name> ['<json>']    call one handle with params, print status, value and the logs it caused
@@ -17,14 +26,27 @@ const USAGE = `Drive a Satura Space dev instance from the terminal.
   exec '<js>' | exec -        run a satura_exec script (from the argument or stdin); --drift shows Drift.
                               unity.*, handles.* and video.* run through packages/mcp/.venv, like an agent's MCP
 
-The project defaults to ${TEST_PROJECT}. One caller drives the instance at a time: while a call runs, others get busy: <name>, where name is --as or $SATURA_AS. Screenshots from exec are saved as files and their paths printed.`
+With --app the project defaults to the Unity project around the current folder; for a dev instance, to ${TEST_PROJECT}. One caller drives the instance at a time: while a call runs, others get busy: <name>, where name is --as or $SATURA_AS. Screenshots from exec are saved as files and their paths printed.`
 
 function parseArgs(argv) {
-  const opts = { instance: 'alt', endpoint: '', project: TEST_PROJECT, as: process.env.SATURA_AS || '', timeout: 0, wait: undefined, logs: '40', drift: false }
+  const opts = { app: false, instance: 'alt', endpoint: '', project: '', as: process.env.SATURA_AS || '', timeout: 0, wait: undefined, logs: '40', drift: false, open: { new: false, unity: '', agent: '', model: '', effort: '', prompt: '', promptFile: '', focus: true } }
   const rest = []
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--instance') opts.instance = argv[++i]
+    if (a === '--app') opts.app = true
+    else if (a === '--new') opts.open.new = true
+    else if (a === '--unity') opts.open.unity = argv[++i]
+    else if (a === '--agent') opts.open.agent = argv[++i]
+    else if (a === '--model') opts.open.model = argv[++i]
+    else if (a === '--effort') opts.open.effort = argv[++i]
+    else if (a === '--prompt') opts.open.prompt = argv[++i]
+    else if (a === '--prompt-file') opts.open.promptFile = argv[++i]
+    else if (a === '--no-focus') opts.open.focus = false
+    else if (a === '--keep-terminals') opts.keepTerminals = true
+    else if (a === '--window') opts.window = argv[++i]
+    else if (a === '--check') (opts.check ??= []).push(argv[++i])
+    else if (a === '--uncheck') (opts.uncheck ??= []).push(argv[++i])
+    else if (a === '--instance') opts.instance = argv[++i]
     else if (a === '--endpoint') opts.endpoint = argv[++i]
     else if (a === '--project') opts.project = argv[++i]
     else if (a === '--as') opts.as = argv[++i]
@@ -46,6 +68,7 @@ function appData() {
 
 function endpointFile(opts) {
   if (opts.endpoint) return opts.endpoint
+  if (opts.app) return process.env.SATURA_AGENT_HOOKS_ENDPOINT || join(homedir(), '.satura', 'agent-hooks', 'endpoint')
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(opts.instance)) throw new Error(`Bad instance name "${opts.instance}".`)
   return join(appData(), `satura-space-dev-${opts.instance}`, 'agent-hooks', 'endpoint')
 }
@@ -55,7 +78,7 @@ function endpoint(file, instance) {
   try {
     text = readFileSync(file, 'utf8')
   } catch {
-    throw new Error(`No endpoint at ${file}. Is dev instance "${instance}" running? Start it with apps/orchestrator/scripts/macos/dev-instance.sh ${instance}.`)
+    throw new Error(instance ? `No endpoint at ${file}. Is dev instance "${instance}" running? Start it with apps/orchestrator/scripts/macos/dev-instance.sh ${instance}.` : `Satura Space isn't running (no ${file}). Start it, or use: satura open <folder>.`)
   }
   const port = Number(/^port=(\d+)/m.exec(text)?.[1])
   const token = /^token=(\S+)/m.exec(text)?.[1]
@@ -63,22 +86,51 @@ function endpoint(file, instance) {
   return { port, token, file }
 }
 
-function mcpPython() {
-  const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'mcp')
+const HERE = dirname(fileURLToPath(import.meta.url))
+
+function bundledResources() {
+  const res = join(HERE, '..')
+  return existsSync(join(res, 'mcp')) && existsSync(join(res, 'engine')) ? res : null
+}
+
+function appExecutable() {
+  const res = bundledResources()
+  if (!res) return null
+  const exe = process.platform === 'win32' ? join(res, '..', 'Satura Space.exe') : process.platform === 'darwin' ? join(res, '..', 'MacOS', 'Satura Space') : join(res, '..', 'satura-space')
+  return existsSync(exe) ? exe : null
+}
+
+function mcpHelper(opts) {
+  const res = opts.app ? bundledResources() : null
+  if (res) {
+    const exe = join(res, 'mcp', process.platform === 'win32' ? 'satura-space-mcp.exe' : 'satura-space-mcp')
+    if (existsSync(exe)) return { cmd: exe, args: ['exec-cli'], dir: join(res, 'mcp'), label: exe }
+  }
+  const dir = join(HERE, '..', '..', '..', 'packages', 'mcp')
   const python = join(dir, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
-  return existsSync(python) ? { dir, python } : null
+  return existsSync(python) ? { cmd: python, args: ['-m', 'unity_mcp.exec_cli'], dir, label: python } : null
+}
+
+function projectAround(start) {
+  let dir = resolve(start)
+  for (;;) {
+    if (existsSync(join(dir, 'Assets')) && existsSync(join(dir, 'ProjectSettings'))) return dir
+    const up = dirname(dir)
+    if (up === dir) return resolve(start)
+    dir = up
+  }
 }
 
 function viaMcp(mcp, ep, body, timeoutS) {
   return new Promise((resolve, reject) => {
-    const child = spawn(mcp.python, ['-m', 'unity_mcp.exec_cli', '--endpoint', ep.file, '--root', body.projectRoot, '--deadline', String(timeoutS + 30)], { cwd: mcp.dir, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(mcp.cmd, [...mcp.args, '--endpoint', ep.file, '--root', body.projectRoot, '--deadline', String(timeoutS + 30)], { cwd: mcp.dir, stdio: ['pipe', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
     child.stdout.on('data', (c) => (out += c))
     child.stderr.on('data', (c) => (err += c))
-    child.on('error', (e) => reject(new Error(`Can't start ${mcp.python}: ${e.message}`)))
+    child.on('error', (e) => reject(new Error(`Can't start ${mcp.label}: ${e.message}`)))
     child.on('close', (code) => {
       const line = out.trim().split('\n').pop() ?? ''
       try {
@@ -158,7 +210,7 @@ function printHandleResult(r, limit) {
   if (r.value !== undefined) console.log(pretty(r.value))
   const logs = tail(r.logs ?? [], limit)
   if (logs.length) console.log(`--- logs (${(r.logs ?? []).length}) ---\n${logs.join('\n')}`)
-  if (r.status === 'running') console.log(`still running: node scripts/satura.mjs result ${r.run} --wait 60`)
+  if (r.status === 'running') console.log(`still running: satura result ${r.run} --wait 60`)
 }
 
 function printList(list) {
@@ -176,11 +228,22 @@ async function main() {
     console.log(USAGE)
     return 0
   }
+  if (!opts.project) opts.project = opts.app ? projectAround(process.cwd()) : TEST_PROJECT
+  if (command === 'open') return openCommand(opts, args[0])
   const waitArg = opts.wait === undefined ? 'undefined' : String(opts.wait)
   let code
   let kind = 'handle'
   let timeout = opts.timeout || 0
-  if (command === 'handles') {
+  if (command === 'status') {
+    code = `return await app.handle('app.status', {}, { wait: ${waitArg} })`
+  } else if (command === 'dialogs') {
+    code = `return await app.handle('app.dialogs', {})`
+  } else if (command === 'answer') {
+    if (!args[0]) throw new Error('answer needs a button label: satura answer Restore')
+    code = `return await app.handle('app.answer', ${JSON.stringify({ button: args[0], window: opts.window ?? '', check: opts.check ?? [], uncheck: opts.uncheck ?? [] })})`
+  } else if (command === 'quit') {
+    code = `return await app.handle('app.quit', { keepTerminals: ${opts.keepTerminals === true} })`
+  } else if (command === 'handles') {
     code = `return await app.handles(${JSON.stringify(args[0] ?? '')})`
     kind = 'list'
   } else if (command === 'handle') {
@@ -201,11 +264,73 @@ async function main() {
     return 2
   }
   timeout ||= 120
-  const ep = endpoint(endpointFile(opts), opts.instance)
-  const body = { code, projectRoot: opts.project, timeout, caller: opts.as || `terminal (${userInfo().username})`, ...(opts.drift ? { drift: true } : {}) }
-  const mcp = kind === 'exec' ? mcpPython() : null
-  if (kind === 'exec' && !mcp) console.error('No packages/mcp/.venv next to this script: unity.*, handles.* and video.* calls will fail. Set it up with packages/mcp/run.sh.')
-  const reply = mcp ? await viaMcp(mcp, ep, body, timeout) : await post(ep, body, timeout)
+  const ep = endpoint(endpointFile(opts), opts.app ? '' : opts.instance)
+  return report(opts, kind, await call(opts, ep, kind, code, timeout))
+}
+
+function caller(opts) {
+  return opts.as || `terminal (${userInfo().username})`
+}
+
+async function call(opts, ep, kind, code, timeout) {
+  const body = { code, projectRoot: opts.project, timeout, caller: caller(opts), ...(opts.drift ? { drift: true } : {}) }
+  const mcp = kind === 'exec' ? mcpHelper(opts) : null
+  if (kind === 'exec' && !mcp) console.error('No MCP helper found (the app bundle or packages/mcp/.venv): unity.*, handles.* and video.* calls will fail.')
+  return mcp ? viaMcp(mcp, ep, body, timeout) : post(ep, body, timeout)
+}
+
+function openParams(opts, folder) {
+  if (!folder) throw new Error('open needs a folder: satura open <folder> [--new] [--agent claude] [--prompt <text>]')
+  const o = opts.open
+  const prompt = o.prompt || (o.promptFile ? readFileSync(resolve(o.promptFile), 'utf8') : '')
+  return { folder: resolve(folder), new: o.new, unity: o.unity, agent: o.agent, model: o.model, effort: o.effort, prompt, focus: o.focus }
+}
+
+async function openCommand(opts, folder) {
+  const params = openParams(opts, folder)
+  const timeout = opts.timeout || 1200
+  const file = endpointFile(opts)
+  let ep = null
+  try {
+    ep = endpoint(file, opts.app ? '' : opts.instance)
+  } catch {
+    ep = null
+  }
+  if (ep) {
+    try {
+      const code = `return await app.handle('project.open', ${JSON.stringify(params)}, { wait: ${timeout} })`
+      return report(opts, 'handle', await post(ep, { code, projectRoot: opts.project, timeout: timeout + 30, caller: caller(opts) }, timeout + 30))
+    } catch (e) {
+      if (!/Can't reach the app|token is stale/.test(e.message)) throw e
+    }
+  }
+  const exe = opts.app ? appExecutable() : null
+  if (!exe) throw new Error(ep ? `The app at ${file} doesn't answer.` : `Satura Space isn't running (no ${file}).`)
+  const result = join(tmpdir(), `satura-open-${process.pid}-${Date.now()}.json`)
+  const argv = ['--open', params.folder, ...(params.new ? ['--new'] : []), ...(params.unity ? ['--unity', params.unity] : []), ...(params.agent ? ['--agent', params.agent] : []), ...(params.model ? ['--model', params.model] : []), ...(params.effort ? ['--effort', params.effort] : []), '--result', result]
+  let promptFile = ''
+  if (params.prompt) {
+    promptFile = join(tmpdir(), `satura-open-${process.pid}-${Date.now()}.md`)
+    writeFileSync(promptFile, params.prompt)
+    argv.push('--prompt-file', promptFile)
+  }
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE
+  spawn(exe, argv, { detached: true, stdio: 'ignore', env }).unref()
+  const until = Date.now() + timeout * 1000
+  while (Date.now() < until) {
+    if (existsSync(result)) {
+      const r = JSON.parse(readFileSync(result, 'utf8'))
+      console.log(pretty(r))
+      return r.ok ? 0 : 1
+    }
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  console.log(`No answer from ${exe} after ${timeout} s; satura status shows what it opened.`)
+  return 1
+}
+
+function report(opts, kind, reply) {
   const shots = saveShots(reply.shots)
   const logs = (reply.logs ?? []).map((l) => (l.level && l.level !== 'log' ? `[${l.level}] ${l.text}` : l.text))
   let failed = !reply.ok

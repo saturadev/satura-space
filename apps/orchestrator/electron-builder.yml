@@ -99,6 +99,12 @@ extraResources:
     to: NOTICE
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  - from: scripts/satura.mjs
+    to: cli/satura.mjs
+  - from: scripts/test-project.mjs
+    to: cli/test-project.mjs
+  - from: build/cli
+    to: cli
 
 electronFuses:
   runAsNode: true

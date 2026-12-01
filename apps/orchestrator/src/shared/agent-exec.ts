@@ -112,10 +112,23 @@ export interface CloseDone {
   closed: string[]
 }
 
+export interface OpenOrder {
+  folderPath: string
+  unity: boolean
+  agent: { agentId: AgentId; command: string; label: string } | null
+}
+
+export interface OpenDone {
+  ready: boolean
+  workspaceId?: string
+  ptyId?: string
+}
+
 export type ExecRendererRequest =
   | { kind: 'snapshot'; payload: SnapshotQuery }
   | { kind: 'spawn'; payload: SpawnOrder }
   | { kind: 'close'; payload: CloseOrder }
+  | { kind: 'open'; payload: OpenOrder }
   | { kind: 'drive'; payload: { workspaceId: string; on: boolean } }
   | { kind: 'tuners'; payload: { workspaceId: string; show?: string } }
   | { kind: 'panes'; payload: { workspaceId: string; ptyId?: string; take?: boolean; act?: PaneAct; groupId?: string } }

@@ -27,6 +27,7 @@ import './git-queue'
 import './fake'
 import './relay'
 import './mcp'
+import './app'
 
 export { callHandle, handleResult, listHandles, stopHandle, type CallCtx } from './registry'
 export { releaseRun } from './scratch'

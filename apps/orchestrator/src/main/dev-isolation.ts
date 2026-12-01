@@ -29,6 +29,6 @@ if (devInstance) {
   app.setPath('userData', devUserData)
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock({ argv: process.argv, cwd: process.cwd() })) {
   app.exit(0)
 }

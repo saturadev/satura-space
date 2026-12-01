@@ -53,6 +53,7 @@ import { initUpdater, registerUpdaterIpc } from './updater'
 import { flushStateSync } from './persistence'
 import { abortProjectCreationOnQuit, killProjectCreationNow, recoverInterruptedProjectCreation } from './unity/project-create'
 import { restoreClosedWindowsOrCreate, restoreOnLaunch } from './session-restore'
+import { openFromArgv } from './open-project'
 import {
   applyDevRelaunchRendererUrl,
   performPendingDevRelaunch,
@@ -93,6 +94,7 @@ app.whenReady().then(() => {
   startPhoneAwake()
 
   if (!restoreOnLaunch()) createAppWindow(undefined, { role: 'primary' })
+  openFromArgv(process.argv, process.cwd())
   unityProvider.scheduleHandoffSweep()
   setLaunchStep('interface')
 
@@ -102,7 +104,11 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv, workingDirectory, extra) => {
+  const sent = extra && typeof extra === 'object' ? (extra as { argv?: unknown; cwd?: unknown }) : {}
+  const args = Array.isArray(sent.argv) ? sent.argv.map(String) : argv
+  const cwd = typeof sent.cwd === 'string' ? sent.cwd : workingDirectory
+  if (!isQuitting() && openFromArgv(args, cwd)) return
   if (isQuitting()) {
     markRelaunchOnQuit()
     setShutdownSubtitle('Satura Space will reopen after shutdown completes')

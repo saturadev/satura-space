@@ -1,0 +1,5 @@
+#!/bin/sh
+here="$(cd "$(dirname "$0")" && pwd)"
+exe="$here/../../MacOS/Satura Space"
+[ -x "$exe" ] || exe="$here/../../satura-space"
+ELECTRON_RUN_AS_NODE=1 exec "$exe" "$here/satura.mjs" --app "$@"

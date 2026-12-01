@@ -79,7 +79,7 @@ function shellPath(): string {
   return process.env.SHELL || '/bin/zsh'
 }
 
-function writePromptFile(cwd: string, rel: string, text: string): boolean {
+export function writePromptFile(cwd: string, rel: string, text: string): boolean {
   if (!cwd) return false
   try {
     const file = join(cwd, rel)

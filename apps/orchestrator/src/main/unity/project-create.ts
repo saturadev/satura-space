@@ -383,6 +383,10 @@ export async function createProject(
   }
 }
 
+export function projectCreationBusy(): boolean {
+  return active !== null
+}
+
 export function cancelCreateProject(): void {
   if (!active) return
   cancelRequested.add(active)

@@ -23,4 +23,10 @@ import unity_mcp.tools_env
 import unity_mcp.tools_exec
 
 if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) > 1 and sys.argv[1] == "exec-cli":
+        from unity_mcp import exec_cli
+
+        sys.exit(exec_cli.main(sys.argv[2:]))
     mcp.run()

@@ -5,6 +5,8 @@ import type {
   ExecRendererRequest,
   ExecRunStatus,
   ExecSnapshot,
+  OpenDone,
+  OpenOrder,
   SnapshotQuery,
   SpawnDone,
   SpawnOrder
@@ -106,6 +108,29 @@ function spawnChild(order: SpawnOrder): SpawnDone {
   return { ptyId: tab.ptyId, label: tab.customLabel ?? tab.label }
 }
 
+function openFolder(order: OpenOrder): OpenDone {
+  const s = useAppStore.getState()
+  if (!s.hydrationSucceeded) return { ready: false }
+  const launch = order.agent ? { ...order.agent } : null
+  const existing = workspaceOfPath(s, order.folderPath)
+  if (!existing) {
+    const id = order.unity
+      ? s.createWorkspaceWithDefaultView(order.folderPath, undefined, 1, 1, launch ? [launch] : undefined)
+      : s.createWorkspaceWithGrid(order.folderPath, undefined, 1, 1, launch ? [launch] : undefined)
+    const tab = launch
+      ? (useAppStore.getState().tabsByWorkspace[id] ?? []).find((t) => t.contentType === 'terminal' && t.agentId === launch.agentId)
+      : undefined
+    return { ready: true, workspaceId: id, ...(tab ? { ptyId: tab.ptyId } : {}) }
+  }
+  s.setActiveWorkspace(existing)
+  if (!launch) return { ready: true, workspaceId: existing }
+  const worktree = (s.worktreesByWorkspace[existing] ?? [])[0]
+  if (!worktree) return { ready: true, workspaceId: existing }
+  const tab = useAppStore.getState().createTab(existing, worktree.id, { agentId: launch.agentId, label: launch.label })
+  setPendingCommand(tab.ptyId, launch.command)
+  return { ready: true, workspaceId: existing, ptyId: tab.ptyId }
+}
+
 function closeTerminals(order: CloseOrder): CloseDone {
   const closed: string[] = []
   for (const ptyId of order.ptyIds) {
@@ -157,6 +182,8 @@ export function handleExecRequest(request: ExecRendererRequest): unknown {
       return spawnChild(request.payload)
     case 'close':
       return closeTerminals(request.payload)
+    case 'open':
+      return openFolder(request.payload)
     case 'drive':
       setWorkspaceDriven(request.payload.workspaceId, request.payload.on)
       return true
