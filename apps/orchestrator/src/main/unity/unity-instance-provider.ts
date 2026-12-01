@@ -2150,6 +2150,10 @@ class UnityInstanceProvider {
       .addListener(inst.realProjectPath, (lines) => {
         if (this.dead(inst)) return
         for (const l of lines) {
+          if (l.message.includes('[HotReload] session started')) {
+            this.hotReloadIssues.delete(inst.realProjectPath)
+            continue
+          }
           const hit = classifyHotReloadLine(l.message)
           if (!hit) continue
           inst.hotReloadTerminalAt = Date.now()
