@@ -73,7 +73,22 @@ A WARNING note after `play` means a player fell back to Edit Mode: call it again
 await unity.play('Assets/Scenes/Pond.unity', { hotReload: true })
 ```
 
-Save a .cs file and changed method bodies patch into the running game; call your handles again. New methods, types and fields patch too: a new field lives beside each object until the next restart, starts at its initializer, and doesn't show in the inspector. A new Unity message (`Update`, `OnTriggerEnter`...), a new override, a new virtual method, a retyped field or a new field in a struct needs `unity.restart()`. Files saved together patch together. A save the running game can't take is refused whole: the game keeps the old code, and the reply's Notes say which file and why until a later save of it patches. The console has the same as `[HotReload] ...`.
+Save a .cs file and hot reload patches it into the running game; call your handles again.
+
+Patches live:
+- method, property and Unity message bodies the running scripts already have
+- new methods and new classes
+- new fields in classes, instance or static: they live beside each object until the next restart, start at their initializer, and the inspector doesn't show them
+- several files that only compile together, like two files using each other's new members: they patch together once the last one is saved
+
+Waits for `unity.restart()`:
+- a new field in a struct, or a field whose type changed
+- a new virtual method or override, or a Unity message (`Update`, `OnTriggerEnter`...) a script didn't have
+- a change inside a generic method, a method of a generic class, or a constructor
+- serialized data and attributes
+- a coroutine that is already running keeps its old body; coroutines started after the patch use the new one
+
+A save the running game can't take is refused whole: the game keeps the old code, and the reply's Notes say which file and why until a later save of it patches. A change that only waits for a restart is named in a `[HotReload]` warning. The console has the same as `[HotReload] ...`.
 
 ## Frame rate
 
