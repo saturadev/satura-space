@@ -13,7 +13,7 @@
 Claude Code, Codex, Cursor and other coding agents build your game in Unity. You play it live while
 they work, tune the feel in Unity's real Inspector, and ship a normal Unity project. It's free and open source.
 
-![Satura Space: four players streaming, a Tuner on one runner, four agents working in scratchpads](.github/media/hero-app.webp)
+![Satura Space: the game streaming from a hidden Unity editor, an agent terminal and the agent's report on the change it made](.github/media/hero-app.webp)
 
 - **Idea in, game out.** Give your agent a sentence, a design doc or a link to a game clip. It builds
   the game in a hidden Unity editor of its own, and several agents build at once.
