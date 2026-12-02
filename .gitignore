@@ -30,4 +30,5 @@ apps/orchestrator/resources/mcp/satura-space-mcp.exe
 .claude/settings.local.json
 .sspace/
 .playwright-mcp/
+.satura-browser/
 !/packages/saturaspace-engine/Documentation~
