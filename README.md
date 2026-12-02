@@ -27,25 +27,15 @@ they work, tune the feel in Unity's real Inspector, and ship a normal Unity proj
 
 ## Made with Satura Space
 
-I pasted eight TikTok game clips into Satura Space. For each one a Claude agent watched the clip,
-built an original Unity game that plays like it, playtested it with a bot and published the repo.
-Prices are what each game cost at API rates. All eight play in the browser at
-[saturaspace.com/games](https://saturaspace.com/games).
+[![Frostbanner: burning banners on a snowfield before the castle of House Kaldrun](.github/media/frostbanner.jpg)](https://saturaspace.com/play/frostbanner/)
 
-<table width="100%">
-<tr>
-<td width="25%" valign="top"><a href="https://saturaspace.com/play/throw/"><img src="https://saturaspace.com/media/game-sprout-sling.jpg" width="100%" alt="Sprout Sling"></a><br><b>Sprout Sling</b> · $7.11<br><a href="https://saturaspace.com/play/throw/">Play</a> · <a href="https://github.com/saturadev/sprout-sling">Source</a></td>
-<td width="25%" valign="top"><a href="https://saturaspace.com/play/ballrun/"><img src="https://saturaspace.com/media/game-tumble-lane.jpg" width="100%" alt="Tumble Lane"></a><br><b>Tumble Lane</b> · $10.85<br><a href="https://saturaspace.com/play/ballrun/">Play</a> · <a href="https://github.com/saturadev/tumble-lane">Source</a></td>
-<td width="25%" valign="top"><a href="https://saturaspace.com/play/merge/"><img src="https://saturaspace.com/media/game-spud-bowl.jpg" width="100%" alt="Spud Bowl"></a><br><b>Spud Bowl</b> · $8.19<br><a href="https://saturaspace.com/play/merge/">Play</a> · <a href="https://github.com/saturadev/spud-bowl">Source</a></td>
-<td width="25%" valign="top"><a href="https://saturaspace.com/play/bear/"><img src="https://saturaspace.com/media/game-grizzle-valley.jpg" width="100%" alt="Grizzle Valley"></a><br><b>Grizzle Valley</b> · $4.89<br><a href="https://saturaspace.com/play/bear/">Play</a> · <a href="https://github.com/saturadev/grizzle-valley">Source</a></td>
-</tr>
-<tr>
-<td width="25%" valign="top"><a href="https://saturaspace.com/play/brawl/"><img src="https://saturaspace.com/media/game-flopyard.jpg" width="100%" alt="Flopyard"></a><br><b>Flopyard</b> · $5.49<br><a href="https://saturaspace.com/play/brawl/">Play</a> · <a href="https://github.com/saturadev/flopyard">Source</a></td>
-<td width="25%" valign="top"><a href="https://saturaspace.com/play/spear/"><img src="https://saturaspace.com/media/game-spear-drop.jpg" width="100%" alt="Spear Drop"></a><br><b>Spear Drop</b> · $6.81<br><a href="https://saturaspace.com/play/spear/">Play</a> · <a href="https://github.com/saturadev/spear-drop">Source</a></td>
-<td width="25%" valign="top"><a href="https://saturaspace.com/play/mudbike/"><img src="https://saturaspace.com/media/game-mud-rider.jpg" width="100%" alt="Mud Rider"></a><br><b>Mud Rider</b> · $9.19<br><a href="https://saturaspace.com/play/mudbike/">Play</a> · <a href="https://github.com/saturadev/mud-rider">Source</a></td>
-<td width="25%" valign="top"><a href="https://saturaspace.com/play/icedig/"><img src="https://saturaspace.com/media/game-chisel-peak.jpg" width="100%" alt="Chisel Peak"></a><br><b>Chisel Peak</b> · $10.35<br><a href="https://saturaspace.com/play/icedig/">Play</a> · <a href="https://github.com/saturadev/chisel-peak">Source</a></td>
-</tr>
-</table>
+**Frostbanner**, the latest release. A winter battle that opens as a one-minute film and hands you the
+sword without a cut. A Claude agent wrote the shot list and built the scene, the light and the Timeline
+from editor scripts. Helper agents scripted every model, rig and animation in Blender. 875 soldiers and
+riders, playtested by an autopilot through the player's own input.
+[Play in your browser](https://saturaspace.com/play/frostbanner/) · [Source](https://github.com/saturadev/frostbanner)
+
+The other games, each with its repo, are at [saturaspace.com/games](https://saturaspace.com/games).
 
 Two playable ads made the same way, each one HTML file under the ad size limit:
 [Agent Match](https://saturaspace.com/play/agent-match/) ([source](https://github.com/saturadev/agent-match-playable))
