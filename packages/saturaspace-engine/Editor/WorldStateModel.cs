@@ -593,6 +593,25 @@ public static partial class MCPTestBridge
         return sb.ToString();
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern bool MoveFileExW(string existing, string replacement, int flags);
+
+    const int MOVEFILE_REPLACE_EXISTING = 1;
+
+    static void ReplaceWithTemp(string tmp, string path)
+    {
+        if (Application.platform == RuntimePlatform.WindowsEditor)
+        {
+            if (!MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING))
+                throw new IOException("MoveFileEx failed with error " + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+            return;
+        }
+        if (File.Exists(path))
+            File.Replace(tmp, path, null, true);
+        else
+            File.Move(tmp, path);
+    }
+
     static void AtomicWriteAllText(string path, string content)
     {
         SspaceFolder.EnsureFor(path);
@@ -604,10 +623,7 @@ public static partial class MCPTestBridge
         {
             try
             {
-                if (File.Exists(path))
-                    File.Replace(tmp, path, null, true);
-                else
-                    File.Move(tmp, path);
+                ReplaceWithTemp(tmp, path);
                 return;
             }
             catch (Exception) when (attempt < maxAttempts - 1)
