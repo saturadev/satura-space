@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
 import { spawn as ptySpawn } from 'node-pty'
+import { killTree } from '../git/kill-cwd-processes'
 import type { SubprocessHandle } from './session'
 import { isValidPtySize, normalizePtySize } from './daemon-pty-size'
 import { removeInheritedNoColor } from '../pty/terminal-color-env'
@@ -169,6 +170,16 @@ export function createPtySubprocess(opts: PtySubprocessOptions): SubprocessHandl
     },
     forceKill: () => {
       if (dead) {
+        return
+      }
+      if (process.platform === 'win32') {
+        const closeConsole = proc.kill.bind(proc)
+        void killTree(proc.pid).finally(() => {
+          try {
+            closeConsole()
+          } catch {
+          }
+        })
         return
       }
       try {
