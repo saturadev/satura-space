@@ -708,6 +708,7 @@ public static partial class MCPTestBridge
             resultVersion = resultVersion
         });
 
+        TrimAcks(list, newCursor);
         try { WriteAckFile(dto.schema <= 0 ? 1 : dto.schema, newCursor, list); }
         catch (Exception e) { Debug.LogWarning("[World] command_acks.json write failed: " + e.Message); }
     }
@@ -721,8 +722,17 @@ public static partial class MCPTestBridge
         foreach (var existing in dto.acks)
             if (existing != null) list.Add(existing);
 
+        TrimAcks(list, newCursor);
         try { WriteAckFile(dto.schema <= 0 ? 1 : dto.schema, newCursor, list); }
         catch (Exception e) { Debug.LogWarning("[World] command_acks.json cursor-advance failed: " + e.Message); }
+    }
+
+    const int ACK_KEEP = 512;
+
+    static void TrimAcks(List<CommandAckDto> list, int cursor)
+    {
+        int floor = cursor - ACK_KEEP;
+        list.RemoveAll(a => a.id <= floor);
     }
 
     static string BuildAckFileJson(int schema, int ackedCursor, List<CommandAckDto> acks)
