@@ -16,7 +16,6 @@ using AssembliesType = UnityEditor.Compilation.AssembliesType;
 namespace HotReloadPrototype.Editor {
     internal static class ExecService {
         internal const string Pending = "\u0000pending";
-        const int InlineWaitMs = 200;
         const string LastSourceKey = "SaturaSpace_ExecLastSource";
 
         static readonly ConcurrentDictionary<string, MetadataReference> referenceCache =
@@ -74,7 +73,6 @@ static class _MCPExecWarmup
                     return Compile(source, file, typeName, d);
                 });
                 jobs[typeName] = job;
-                ((IAsyncResult)job).AsyncWaitHandle.WaitOne(InlineWaitMs);
             }
             if (!job.IsCompleted) return Pending;
             jobs.Remove(typeName);
