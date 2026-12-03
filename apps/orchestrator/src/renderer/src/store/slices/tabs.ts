@@ -63,6 +63,7 @@ export interface TabsSlice {
       tuner?: TunerTarget | null
       scratchpadId?: string | null
       plugin?: string | null
+      url?: string | null
     }
   ) => Tab
   openTabBeside: (
@@ -78,6 +79,7 @@ export interface TabsSlice {
       tuner?: TunerTarget | null
       scratchpadId?: string | null
       plugin?: string | null
+      url?: string | null
     }
   ) => Tab
   openTabSplit: (
@@ -151,6 +153,7 @@ export interface TabsSlice {
   setTabContent: (tabId: string, contentType: 'file-viewer' | 'tuner', tuner: TunerTarget | null, label: string) => void
   setTabScratchpad: (tabId: string, scratchpadId: string | null) => void
   setTabGeneratedLabel: (ptyId: string, title: string) => void
+  setTabUrl: (tabId: string, url: string) => void
   setTabClaudeSession: (ptyId: string, sessionId: string | null) => void
   setTabAgentLaunch: (ptyId: string, model: string | null, effort: string | null) => void
   replaceTabPty: (tabId: string) => string | null
@@ -298,6 +301,7 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
       ...(opts?.tuner ? { tuner: opts.tuner } : {}),
       ...(opts?.scratchpadId ? { scratchpadId: opts.scratchpadId } : {}),
       ...(opts?.plugin ? { plugin: opts.plugin } : {}),
+      ...(opts?.url ? { url: opts.url } : {}),
       preview: opts?.preview ?? false,
       sortOrder: count,
       createdAt: Date.now()
@@ -955,6 +959,7 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
       tuner: t.tuner ?? null,
       scratchpadId: t.scratchpadId ?? null,
       plugin: t.plugin ?? null,
+      url: t.url ?? null,
       sortOrder: i + 1,
       createdAt: now
     }))
@@ -1240,6 +1245,18 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
         [workspaceId]: (s.tabsByWorkspace[workspaceId] ?? []).map((t) =>
           t.id === tabId ? { ...t, scratchpadId } : t
         )
+      }
+    }))
+  },
+
+  setTabUrl: (tabId, url) => {
+    const loc = locateTab(get(), tabId)
+    if (!loc || loc.tab.url === url) return
+    const { workspaceId } = loc
+    set((s) => ({
+      tabsByWorkspace: {
+        ...s.tabsByWorkspace,
+        [workspaceId]: (s.tabsByWorkspace[workspaceId] ?? []).map((t) => (t.id === tabId ? { ...t, url } : t))
       }
     }))
   },

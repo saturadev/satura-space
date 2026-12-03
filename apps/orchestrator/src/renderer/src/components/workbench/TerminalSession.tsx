@@ -11,7 +11,7 @@ import { buildDefaultTerminalOptions } from '../../lib/terminal/terminal-options
 import { attachTerminalClipboard } from '../../lib/terminal/clipboard'
 import { attachOsc52Clipboard } from '../../lib/terminal/osc52-clipboard'
 import { pasteFilePaths } from '../../lib/terminal/paste-file-paths'
-import { createTerminalLinkHandler, activateWebLink } from '../../lib/terminal/terminal-links'
+import { createTerminalLinkHandler, createWebLinkActivator } from '../../lib/terminal/terminal-links'
 import { createFilePathLinkProvider } from '../../lib/terminal/terminal-file-links'
 import { createTerminalWriter, type TerminalWriter } from '../../lib/terminal/output-scheduler'
 import { createReplayGuard, restoreSerializedBuffer } from '../../lib/terminal/replay-guard'
@@ -67,7 +67,7 @@ export function TerminalSession({
     term.loadAddon(fit)
     term.loadAddon(serialize)
     term.loadAddon(unicode11)
-    term.loadAddon(new WebLinksAddon(activateWebLink))
+    term.loadAddon(new WebLinksAddon(createWebLinkActivator(ptyId)))
     term.options.linkHandler = createTerminalLinkHandler(ptyId)
     const fileLinks = term.registerLinkProvider(
       createFilePathLinkProvider(term, ptyId, () => cwdRef.current)

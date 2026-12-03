@@ -67,7 +67,7 @@ import { RestorePromptCard } from './restore-card'
 const PhoneGit = lazy(() => import('./git/PhoneGit').then((m) => ({ default: m.PhoneGit })))
 
 type Dot = 'work' | 'wait' | 'ok' | 'err' | 'off'
-type PanelKind = 'terminal' | 'console' | 'git' | 'viewer' | 'scratchpads' | 'unity' | 'tuner' | 'dashboard' | 'layout' | 'plugin'
+type PanelKind = 'terminal' | 'console' | 'git' | 'viewer' | 'scratchpads' | 'unity' | 'tuner' | 'dashboard' | 'layout' | 'plugin' | 'browser'
 
 const KIND_OF: Record<TabContentType, PanelKind> = {
   terminal: 'terminal',
@@ -78,7 +78,8 @@ const KIND_OF: Record<TabContentType, PanelKind> = {
   'unity-scratchpad': 'scratchpads',
   'git-scm': 'git',
   dashboard: 'dashboard',
-  plugin: 'plugin'
+  plugin: 'plugin',
+  browser: 'browser'
 }
 
 const STATUS_DOT: Record<AgentRunStatus, Dot> = { working: 'work', 'needs-input': 'wait', idle: 'ok' }
@@ -619,6 +620,20 @@ function findTabByPty(s: AppState, ptyId: string): { workspaceId: string; tab: T
   return null
 }
 
+function PhoneBrowserLink({ url }: { url: string }) {
+  const web = /^https?:\/\//i.test(url)
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4 px-8 text-center" data-phone-browser>
+      <p className="break-all text-[14px] text-ink-3">{url || 'This browser tab has no address'}</p>
+      {web && (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-white/10 px-4 py-2.5 text-[15px] text-ink active:bg-white/20">
+          Open in the phone browser
+        </a>
+      )}
+    </div>
+  )
+}
+
 function Unsupported({ kind }: { kind: PanelKind }) {
   const what = kind === 'tuner' ? 'Tuner' : 'This panel'
   return (
@@ -790,6 +805,7 @@ function PhonePanel({ tab, projectPath, epoch }: { tab: Tab; projectPath: string
   else if (kind === 'dashboard') body = <PaneDashboardSlot tabId={tab.id} projectPath={projectPath} />
   else if (kind === 'tuner') body = <RemoteTuner key={`${tab.id}:${epoch}`} tab={tab} worktreePath={projectPath} />
   else if (kind === 'plugin') body = <PluginTab tabId={tab.id} projectPath={projectPath} plugin={tab.plugin ?? null} focused />
+  else if (kind === 'browser') body = <PhoneBrowserLink url={tab.url ?? ''} />
   else body = <Unsupported kind={kind} />
   return (
     <div

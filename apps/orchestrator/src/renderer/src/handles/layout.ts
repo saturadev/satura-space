@@ -51,6 +51,7 @@ export function tabInfo(s: AppState, tab: Tab): Record<string, unknown> {
     shown: !!group && !group.hidden && (!full || full === group.id) && shownTab(group, all)?.id === tab.id,
     ...(tab.tuner ? { tuner: tab.tuner } : {}),
     ...(tab.plugin ? { plugin: tab.plugin } : {}),
+    ...(tab.url ? { url: tab.url } : {}),
     ...(s.viewerFileByTab[tab.id] ? { file: s.viewerFileByTab[tab.id] } : {})
   }
 }

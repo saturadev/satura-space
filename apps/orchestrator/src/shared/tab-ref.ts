@@ -21,7 +21,8 @@ export const TAB_KIND: Record<TabContentType, string> = {
   'unity-scratchpad': 'scratchpads',
   'git-scm': 'git',
   dashboard: 'dashboard',
-  plugin: 'plugin'
+  plugin: 'plugin',
+  browser: 'browser'
 }
 
 const KIND_WORDS: Record<string, string> = {

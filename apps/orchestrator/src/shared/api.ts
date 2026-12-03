@@ -506,6 +506,7 @@ export interface MovedPanelTab {
   tuner?: TunerTarget | null
   scratchpadId?: string | null
   plugin?: string | null
+  url?: string | null
 }
 
 export interface MovedPanel {

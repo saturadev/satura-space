@@ -7,6 +7,14 @@ import { captureText } from './capture'
 import { DASHBOARD_TAB_LABEL } from '@shared/dashboard'
 
 export const GIT_TAB_LABEL = 'Git'
+
+function urlHost(url: string | null | undefined): string {
+  try {
+    return url ? new URL(url).host : ''
+  } catch {
+    return ''
+  }
+}
 const LEGACY_GIT_TAB_LABEL = 'Source Control'
 const TUNER_TITLE_PREFIX: Record<TunerTabTitleKind, string> = { scene: 'Scene', prefab: 'Prefab', variant: 'Prefab Variant', staging: 'Prefab' }
 
@@ -38,5 +46,6 @@ function rawTabLabel(
   }
   if (tab.contentType === 'git-scm') return GIT_TAB_LABEL
   if (tab.contentType === 'dashboard') return tab.generatedLabel || DASHBOARD_TAB_LABEL
+  if (tab.contentType === 'browser') return tab.generatedLabel || urlHost(tab.url) || tab.label
   return tab.generatedLabel || tab.label
 }

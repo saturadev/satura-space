@@ -337,6 +337,8 @@ export function SettingsPanel() {
       <AppScaleSetting />
 
       <ShellSetting />
+
+      <TerminalLinksSetting />
           </>
         )}
 
@@ -877,6 +879,28 @@ function AppScaleSetting() {
 
 function shellName(path: string): string {
   return (path.split('/').pop() || path).replace(/\.exe$/i, '')
+}
+
+function TerminalLinksSetting() {
+  const current = useAppStore((s) => s.settings?.terminalLinks ?? 'ask')
+  const updateSettings = useAppStore((s) => s.updateSettings)
+  return (
+    <section className="space-y-2">
+      <label className="text-sm font-semibold text-zinc-200">Terminal links</label>
+      <p className="text-xs text-zinc-500">Where a web link opens when you click it in a terminal.</p>
+      <div className="rounded border border-white/10 bg-sunken p-2">
+        <Select
+          value={current}
+          onChange={(v) => updateSettings({ terminalLinks: v })}
+          options={[
+            { value: 'ask', label: 'Ask every time' },
+            { value: 'app', label: 'Satura Space tab' },
+            { value: 'browser', label: 'Default browser' }
+          ]}
+        />
+      </div>
+    </section>
+  )
 }
 
 function ShellSetting() {

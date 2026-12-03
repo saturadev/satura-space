@@ -18,6 +18,7 @@ import { shownTab } from '../../lib/tab-tree'
 import { IS_MAC } from '../../lib/shortcuts/shortcuts'
 import { pickPath } from '../../lib/file-picker/file-picker-store'
 import { PluginTab } from '../../plugins/PluginTab'
+import { PaneBrowserSlot } from '../browser/PaneBrowserSlot'
 
 const PANEL_RADIUS = 6
 const WINDOW_CORNER_RADIUS = IS_MAC ? 10 : 8
@@ -77,6 +78,9 @@ function TabGroupPaneContent({
   }
   if (contentType === 'plugin') {
     return <PluginTab tabId={tabId} projectPath={projectPath} plugin={plugin} focused={focused} />
+  }
+  if (contentType === 'browser') {
+    return <PaneBrowserSlot tabId={tabId} ptyId={ptyId} />
   }
   return <PaneTerminalSlot ptyId={ptyId} />
 }

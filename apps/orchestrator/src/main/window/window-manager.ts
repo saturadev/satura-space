@@ -360,6 +360,7 @@ export function createAppWindow(seed?: WindowSeed, opts?: CreateWindowOpts): str
       contextIsolation: true,
       sandbox: false,
       nodeIntegration: false,
+      webviewTag: true,
       additionalArguments: [`${APP_PAGE_ARG}${appPageUrl()}`]
     }
   })

@@ -55,7 +55,8 @@ export async function moveTabToWindow(
         blameEnabled: viewerFile ? !!st.blameEnabledByPath[viewerFile] : false,
         tuner: tab.tuner ?? null,
         scratchpadId: tab.scratchpadId ?? null,
-        plugin: tab.plugin ?? null
+        plugin: tab.plugin ?? null,
+        url: tab.url ?? null
       }
     ]
   }

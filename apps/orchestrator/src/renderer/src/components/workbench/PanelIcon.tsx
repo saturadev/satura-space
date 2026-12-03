@@ -2,6 +2,7 @@ import type { ComponentType, ReactElement } from 'react'
 import {
   Box,
   ClipboardCheck,
+  Compass,
   FileClock,
   FileCode2,
   FileText,
@@ -59,7 +60,8 @@ export const PANEL_KIND = {
   log: { icon: FileClock, name: 'Log' },
   text: { icon: FileText, name: 'Document' },
   code: { icon: FileCode2, name: 'File' },
-  plugin: { icon: Puzzle, name: 'Plugin' }
+  plugin: { icon: Puzzle, name: 'Plugin' },
+  browser: { icon: Compass, name: 'Browser' }
 } satisfies Record<string, Kind>
 
 export function panelKind(tab: Tab, file?: string): Kind {
@@ -78,6 +80,8 @@ export function panelKind(tab: Tab, file?: string): Kind {
       return PANEL_KIND.git
     case 'dashboard':
       return PANEL_KIND.dashboard
+    case 'browser':
+      return PANEL_KIND.browser
     case 'plugin': {
       const panel = pluginPanel(tab.plugin)
       return panel ? { icon: panel.icon, name: panel.title } : PANEL_KIND.plugin

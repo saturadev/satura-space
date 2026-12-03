@@ -41,7 +41,10 @@ export interface Settings {
   notifyAgentNeedsYou: boolean
   defaultTerminalCount: number
   hiddenUsageProviders: UsageProvider[]
+  terminalLinks?: TerminalLinkTarget
 }
+
+export type TerminalLinkTarget = 'ask' | 'app' | 'browser'
 
 export const USAGE_PROVIDERS: UsageProvider[] = ['claude', 'codex', 'kimi']
 
@@ -113,6 +116,7 @@ export type TabContentType =
   | 'git-scm'
   | 'dashboard'
   | 'plugin'
+  | 'browser'
 
 export interface TunerTarget {
   kind: 'view' | 'file'
@@ -137,6 +141,7 @@ export interface Tab {
   tuner?: TunerTarget | null
   scratchpadId?: string | null
   plugin?: string | null
+  url?: string | null
   attachedTo?: string | null
   reportGroup?: ReportGroupPrefs | null
 

@@ -2,6 +2,8 @@ import type { ILinkHandler } from '@xterm/xterm'
 import { openFileInApp } from '../editor/open-file'
 import { showDropFeedback } from '../drop-feedback'
 import { tunerTip } from '../tuner/inspector/tooltip'
+import { remoteLink } from '../remote-link'
+import { isWebUrl, openTerminalWebLink } from '../browser/open-link'
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent)
 
@@ -30,11 +32,17 @@ function linkTarget(uri: string): string {
   return resolveFilePath(uri) ?? `${uri} (not opened: only web and file links open)`
 }
 
+function webLinkActivation(uri: string, event: MouseEvent): boolean {
+  return isWebUrl(uri) && !remoteLink() ? event.button === 0 : isLinkActivation(event)
+}
+
+function openWeb(uri: string, event: MouseEvent, ptyId?: string): void {
+  if (remoteLink()) void window.api.shell.openExternal(uri).catch(() => {})
+  else openTerminalWebLink(uri, event, ptyId)
+}
+
 function openUri(uri: string, event: MouseEvent, ptyId?: string): void {
-  if (/^https?:\/\//i.test(uri)) {
-    void window.api.shell.openExternal(uri).catch(() => {})
-    return
-  }
+  if (isWebUrl(uri)) return openWeb(uri, event, ptyId)
   const filePath = resolveFilePath(uri)
   if (!filePath) return
   if (event.shiftKey) {
@@ -61,7 +69,7 @@ export function createTerminalLinkHandler(ptyId?: string): ILinkHandler {
     allowNonHttpProtocols: true,
     activate: (event, text) => {
       tunerTip.hide(owner)
-      if (!isLinkActivation(event)) return
+      if (!webLinkActivation(text, event)) return
       openUri(text, event, ptyId)
     },
     hover: (event, text) => {
@@ -72,7 +80,9 @@ export function createTerminalLinkHandler(ptyId?: string): ILinkHandler {
   }
 }
 
-export function activateWebLink(event: MouseEvent, uri: string): void {
-  if (!isLinkActivation(event)) return
-  void window.api.shell.openExternal(uri).catch(() => {})
+export function createWebLinkActivator(ptyId?: string): (event: MouseEvent, uri: string) => void {
+  return (event, uri) => {
+    if (!webLinkActivation(uri, event)) return
+    openWeb(uri, event, ptyId)
+  }
 }

@@ -18,6 +18,7 @@ import { useAgentAlerts } from './lib/agent-alerts/use-agent-alerts'
 import { ConfirmDialog } from './components/ui/ConfirmDialog'
 import { FileVersionsDialog } from './components/ui/FileVersionsDialog'
 import { FilePickerHost } from './components/ui/FilePicker'
+import { LinkChoiceMenu } from './components/browser/LinkChoiceMenu'
 import { QuitDialog } from './components/ui/QuitDialog'
 import { requestConfirm, useConfirmStore } from './lib/confirm/confirm-store'
 import { watchPairAsks } from './lib/remote/pair-ask'
@@ -390,6 +391,7 @@ export function App() {
   const overlays = (
     <>
       <FilePickerHost />
+      <LinkChoiceMenu />
       <ConfirmDialog />
       <FileVersionsDialog />
       {quitReq && (
