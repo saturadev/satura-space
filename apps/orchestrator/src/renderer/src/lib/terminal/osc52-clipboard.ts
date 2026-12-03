@@ -1,5 +1,6 @@
 import type { Terminal } from '@xterm/xterm'
 import { showDropFeedback } from '../drop-feedback'
+import { remoteLink } from '../remote-link'
 
 export type Osc52ParseResult =
   | { kind: 'write'; selections: string; text: string }
@@ -109,7 +110,7 @@ export function attachOsc52Clipboard(term: Terminal, ptyId = ''): () => void {
     handleOsc52ClipboardRequest(data, async (text) => {
       const terminalFocused = !!term.textarea && document.activeElement === term.textarea
       const result = await window.api.ui.writeTerminalClipboard({ text, ptyId, terminalFocused })
-      if (result === 'written') {
+      if (result === 'written' && remoteLink()) {
         showDropFeedback(`A terminal program copied ${text.length} character${text.length === 1 ? '' : 's'} to the clipboard`)
       }
     })
