@@ -7,8 +7,9 @@ import { isWebUrl, openTerminalWebLink } from '../browser/open-link'
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent)
 
-export function isLinkActivation(event: Pick<MouseEvent, 'metaKey' | 'ctrlKey'> | undefined): boolean {
-  return IS_MAC ? Boolean(event?.metaKey) : Boolean(event?.ctrlKey)
+export function isLinkActivation(event: Pick<MouseEvent, 'metaKey' | 'ctrlKey' | 'button'> | undefined): boolean {
+  if (!event) return false
+  return event.button === 0 || (IS_MAC ? event.metaKey : event.ctrlKey)
 }
 
 function fileUriToPath(uri: string): string | null {
@@ -30,10 +31,6 @@ function resolveFilePath(uri: string): string | null {
 function linkTarget(uri: string): string {
   if (/^https?:\/\//i.test(uri)) return uri
   return resolveFilePath(uri) ?? `${uri} (not opened: only web and file links open)`
-}
-
-function webLinkActivation(uri: string, event: MouseEvent): boolean {
-  return isWebUrl(uri) && !remoteLink() ? event.button === 0 : isLinkActivation(event)
 }
 
 function openWeb(uri: string, event: MouseEvent, ptyId?: string): void {
@@ -69,7 +66,7 @@ export function createTerminalLinkHandler(ptyId?: string): ILinkHandler {
     allowNonHttpProtocols: true,
     activate: (event, text) => {
       tunerTip.hide(owner)
-      if (!webLinkActivation(text, event)) return
+      if (!isLinkActivation(event)) return
       openUri(text, event, ptyId)
     },
     hover: (event, text) => {
@@ -82,7 +79,7 @@ export function createTerminalLinkHandler(ptyId?: string): ILinkHandler {
 
 export function createWebLinkActivator(ptyId?: string): (event: MouseEvent, uri: string) => void {
   return (event, uri) => {
-    if (!webLinkActivation(uri, event)) return
+    if (!isLinkActivation(event)) return
     openWeb(uri, event, ptyId)
   }
 }
