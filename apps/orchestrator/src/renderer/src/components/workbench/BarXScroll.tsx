@@ -73,6 +73,7 @@ export function BarXScroll({
   const onWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {
     const el = scrollRef.current
     if (!el || el.scrollWidth <= el.clientWidth) return
+    if (!(e.target instanceof Node) || !el.contains(e.target)) return
     if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
     el.scrollLeft += e.deltaY
   }, [])

@@ -359,7 +359,7 @@ export function TabBar({
       out.push(
         <div key="overflow" className="flex shrink-0 items-stretch">
           <span aria-hidden className="mx-1 h-4 w-px shrink-0 self-center bg-white/[0.14]" />
-          <SegmentOverflow hidden={hidden} activeTabId={activeTabId} onPick={(id) => activateTab(id)} />
+          <SegmentOverflow all={flat} hidden={hidden} activeTabId={activeTabId} onPick={(id) => activateTab(id)} />
         </div>
       )
     return out
@@ -510,10 +510,19 @@ export function TabBar({
   )
 }
 
-function SegmentOverflow({ hidden, activeTabId, onPick }: { hidden: SegmentView[]; activeTabId: string | null; onPick: (tabId: string) => void }) {
+function SegmentOverflow({
+  all,
+  hidden,
+  activeTabId,
+  onPick
+}: {
+  all: SegmentView[]
+  hidden: SegmentView[]
+  activeTabId: string | null
+  onPick: (tabId: string) => void
+}) {
   const [open, setOpen] = useState(false)
   const viewerFileByTab = useAppStore(useShallow((s) => s.viewerFileByTab))
-  const base = Math.min(...hidden.map((v) => v.depth))
   const n = hidden.length
   return (
     <Popover
@@ -539,9 +548,9 @@ function SegmentOverflow({ hidden, activeTabId, onPick }: { hidden: SegmentView[
         </button>
       )}
     >
-      <div className="px-3 pt-2.5 pb-1.5 text-xs text-zinc-400">More reports in this tab</div>
+      <div className="px-3 pt-2.5 pb-1.5 text-xs text-zinc-400">Reports in this tab</div>
       <div className="max-h-80 overflow-y-auto pb-1" data-seg-overflow-list>
-        {hidden.map((v) => (
+        {all.map((v) => (
           <button
             key={v.tab.id}
             onClick={() => {
@@ -551,9 +560,9 @@ function SegmentOverflow({ hidden, activeTabId, onPick }: { hidden: SegmentView[
             data-seg-overflow-item={v.tab.id}
             title={v.trail.join(' › ')}
             className={`flex w-full items-center gap-2 py-1.5 pr-3 text-left text-[13px] hover:bg-white/[0.06] ${v.tab.id === activeTabId ? 'text-ink' : 'text-ink-2'}`}
-            style={{ paddingLeft: 12 + (v.depth - base) * 14 }}
+            style={{ paddingLeft: 12 + v.depth * 14 }}
           >
-            {v.depth > base && <ChevronRight aria-hidden size={12} strokeWidth={2} className="-ml-1 shrink-0 text-ink-3" />}
+            {v.depth > 0 && <ChevronRight aria-hidden size={12} strokeWidth={2} className="-ml-1 shrink-0 text-ink-3" />}
             <PanelIcon tab={v.tab} file={viewerFileByTab[v.tab.id]} />
             <span className="min-w-0 flex-1 truncate">{v.trail[v.trail.length - 1]}</span>
           </button>
