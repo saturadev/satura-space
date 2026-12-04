@@ -28,6 +28,7 @@ import { ImagePanZoom } from './ImagePanZoom'
 import { ReportPanel } from '../report/ReportPanel'
 import { holdReportLocation, takeReportLocation } from '../report/report-view-state'
 import { SoundPlayer } from '../report/sound-player'
+import { ReportSkeleton } from '../report/ReportSkeleton'
 import { openFileInWorkbench } from '../../lib/editor/open-file'
 import { registerViewerFind } from '../../lib/shortcuts/pane-actions'
 import { FindInViewBar } from './FindInViewBar'
@@ -845,7 +846,8 @@ export function PaneFileViewerSlot({
             onClose={() => setFind(null)}
           />
         )}
-        {loaded?.kind === 'loading' && (
+        {loaded?.kind === 'loading' && isReport && <ReportSkeleton />}
+        {loaded?.kind === 'loading' && !isReport && (
           <Centered>
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />
           </Centered>

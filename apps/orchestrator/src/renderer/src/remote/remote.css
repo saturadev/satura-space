@@ -108,17 +108,6 @@ a {
   }
 }
 
-[data-layout='mobile'] [data-phone-panel] .rk-loading {
-  flex-direction: column;
-  pointer-events: auto;
-}
-
-[data-layout='mobile'] [data-phone-panel] .rk-loading-bar {
-  width: min(180px, 60%);
-  height: 3px;
-  --ws-accent: var(--accent);
-}
-
 [data-layout='mobile'] [data-phone-panel] .rk-updating-bar {
   width: 28px;
   height: 3px;

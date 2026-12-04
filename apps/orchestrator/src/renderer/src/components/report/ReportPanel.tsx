@@ -13,6 +13,7 @@ import { writeClipboard } from '../../lib/clipboard'
 import { ReportFrame } from './ReportFrame'
 import { frameChrome, frameMediaSetup, type FrameChannel, type FrameScope } from './frame-host'
 import { ProgressBar } from '../../remote/motion'
+import { ReportSkeleton } from './ReportSkeleton'
 import './report-kit.css'
 
 export function applyFrameView(view: ReportView, ev: Extract<FrameEvent, { e: 'view' }>): void {
@@ -51,8 +52,6 @@ function CompileErrors({ diagnostics, text, onOpen }: { diagnostics: ReportDiagn
 
 type Phase = 'loading' | 'rendering' | 'ok' | 'error'
 
-const SIZES_WAIT_MS = 1500
-const PHONE_SIZES_WAIT_MS = 4000
 
 function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
   return (
@@ -149,7 +148,6 @@ export function ReportPanel({
   const [ipcError, setIpcError] = useState<string | null>(null)
   const [compiling, setCompiling] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
-  const [sizesKey, setSizesKey] = useState('')
   const link = useRemoteLink()
   const online = link?.online !== false
   const [frameStatus, setFrameStatus] = useState<FrameStatus | null>(null)
@@ -315,12 +313,6 @@ export function ReportPanel({
   const snapPending = fs?.pending ?? 0
 
   useEffect(() => {
-    if (phase !== 'ok') return
-    const t = window.setTimeout(() => setSizesKey(renderKey), onPhone ? PHONE_SIZES_WAIT_MS : SIZES_WAIT_MS)
-    return () => window.clearTimeout(t)
-  }, [phase, renderKey, onPhone])
-  const sizing = phase === 'ok' && sizesKey !== renderKey && settledKey !== renderKey
-  useEffect(() => {
     if (phase === 'error') {
       setSettledKey(renderKey)
       return
@@ -331,7 +323,7 @@ export function ReportPanel({
   }, [phase, snapPending, renderKey, zoomKnown])
 
   const [revealed, setRevealed] = useState(false)
-  const done = phase === 'error' || settledKey === renderKey || (phase === 'ok' && sizesKey === renderKey)
+  const done = phase === 'error' || phase === 'ok'
   useEffect(() => {
     if (done) setRevealed(true)
   }, [done])
@@ -411,13 +403,12 @@ export function ReportPanel({
             This report is empty. Its report.tsx renders nothing yet.
           </div>
         )}
-        {((phase !== 'ok' && phase !== 'error') || sizing || (!revealed && !done)) && (
-          <div className="rk-loading" data-report-loading={!current ? (online ? 'compiling' : 'offline') : 'rendering'}>
-            {online || current ? onPhone ? <ProgressBar value={null} className="rk-loading-bar" /> : <span className="rk-loading-spin" /> : null}
-            <span>{!current ? (online ? 'Compiling the report' : 'Waiting for your desktop to reconnect') : 'Rendering the report'}</span>
-          </div>
+        {!done && !revealed && (
+          <ReportSkeleton state={!current ? (online ? 'compiling' : 'offline') : 'rendering'}>
+            {!current && !online && <div className="rk-skel-note">Waiting for your desktop to reconnect</div>}
+          </ReportSkeleton>
         )}
-        {phase === 'ok' && compiling && !sizing && (
+        {((phase === 'ok' && compiling) || (revealed && !done)) && (
           <div className="rk-updating" data-report-updating>
             {onPhone ? <ProgressBar value={null} className="rk-updating-bar" /> : <span className="rk-loading-spin" />}
             <span>Updating</span>

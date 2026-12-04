@@ -1001,22 +1001,23 @@
 .rk-action-hint { color: var(--ink-3); font-size: 12px; }
 .rk-action-spin { width: 11px; height: 11px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; animation: rk-spin 0.8s linear infinite; }
 @keyframes rk-spin { to { transform: rotate(360deg); } }
-.rk-loading {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: var(--panel);
-  color: var(--ink-2);
-  font-size: 13px;
-  pointer-events: none;
-  animation: rk-loading-in 200ms ease 120ms backwards;
-}
 .rk-loading-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: var(--accent); animation: rk-spin 0.8s linear infinite; }
-@keyframes rk-loading-in { from { opacity: 0; } }
+.rk-skel { position: absolute; inset: 0; z-index: 20; overflow: hidden; background: var(--panel); pointer-events: none; }
+.rk-skel-page { max-width: 1120px; margin: 0 auto; padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 20px; }
+.rk-skel-head { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--hairline); }
+.rk-skel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.rk-skel-bar {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ink) 6%, transparent) 0%, color-mix(in srgb, var(--ink) 11%, transparent) 50%, color-mix(in srgb, var(--ink) 6%, transparent) 100%) 0 0 / 300% 100%;
+  animation: rk-skel-shine 1.4s ease-in-out infinite;
+}
+.rk-skel-note { color: var(--ink-2); font-size: 13px; text-align: center; }
+@keyframes rk-skel-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@container (max-width: 640px) {
+  .rk-skel-page { padding: 14px 12px 32px; gap: 16px; }
+}
 .rk-updating { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 15; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: var(--panel); border: 1px solid var(--hairline); color: var(--ink-2); font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); white-space: nowrap; }
 .rk-updating .rk-loading-spin { width: 12px; height: 12px; }
 .rk-updating button { padding: 1px 8px; border-radius: 5px; border: 1px solid var(--hairline); color: var(--ink); background: transparent; }
