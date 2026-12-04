@@ -154,6 +154,7 @@ namespace HotReloadPrototype.Editor {
             readonly Dictionary<TypeReference, TypeReference> typeMemo = new Dictionary<TypeReference, TypeReference>(RefEq<TypeReference>.Instance);
             readonly Dictionary<MemberReference, MemberReference> memberMemo = new Dictionary<MemberReference, MemberReference>(RefEq<MemberReference>.Instance);
             readonly HashSet<string> kept = new HashSet<string>(StringComparer.Ordinal);
+            readonly HashSet<TypeDefinition> keptStatics = new HashSet<TypeDefinition>(RefEq<TypeDefinition>.Instance);
             readonly HashSet<string> blocked = new HashSet<string>(StringComparer.Ordinal);
             public readonly List<MethodDefinition> flagged = new List<MethodDefinition>();
             int rebound;
@@ -214,6 +215,13 @@ namespace HotReloadPrototype.Editor {
                     RetargetBody(md.Body);
                     if (shadow && !LiveHasMethod(td, md)) NoteNewMethod(td, md);
                     if (!shadow || IsGeneratedName(md.Name) || !LiveHasMethod(td, md)) flagged.Add(md);
+                }
+
+                foreach (var td in types) {
+                    if (!IsShadow(td)) continue;
+                    td.IsBeforeFieldInit = true;
+                    var cctor = td.Methods.FirstOrDefault(m => m.IsConstructor && m.IsStatic);
+                    if (cctor != null && !keptStatics.Contains(td)) td.Methods.Remove(cctor);
                 }
 
                 o.rebound = rebound;
@@ -473,7 +481,10 @@ namespace HotReloadPrototype.Editor {
                     return new FieldReference(fd.Name, RT(fd.FieldType), RT(decl));
                 }
                 if (IsShadow(td)) {
-                    if (fd.IsStatic) Keep($"{TypeName(td)}.{fd.Name} (new static field)");
+                    if (fd.IsStatic) {
+                        Keep($"{TypeName(td)}.{fd.Name} (new static field)");
+                        keptStatics.Add(td);
+                    }
                     else Block($"{TypeName(td)}.{fd.Name} (new or retyped instance field)");
                 } else {
                     ReachKept(td);

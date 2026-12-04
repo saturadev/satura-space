@@ -386,7 +386,7 @@ namespace HotReloadPrototype.Editor {
                     if (spans.Count == 0) continue;
                     var id = MemberId(member);
                     if (!live.Contains(id) || (since != null && !since.Contains(id))) continue;
-                    foreach (var s in spans) changes.Add(new TextChange(s.Key, StubText(text, s.Key, s.Value)));
+                    foreach (var s in spans) changes.Add(new TextChange(s.Key, StubText(text, s.Key, s.Value, IsStaticConstructor(member))));
                 }
                 if (changes.Count > 0) result = CSharpSyntaxTree.ParseText(text.WithChanges(changes), parseOptions, path: tree.FilePath);
             }
@@ -421,7 +421,7 @@ namespace HotReloadPrototype.Editor {
             }
             if (member is BaseMethodDeclarationSyntax m) {
                 if (m.Body != null) Add(m.Body, true);
-                else Add(m.ExpressionBody?.Expression, false);
+                else if (!IsStaticConstructor(member)) Add(m.ExpressionBody?.Expression, false);
             } else if (member is BasePropertyDeclarationSyntax p) {
                 var arrow = (p as PropertyDeclarationSyntax)?.ExpressionBody ?? (p as IndexerDeclarationSyntax)?.ExpressionBody;
                 if (arrow != null) Add(arrow.Expression, false);
@@ -436,11 +436,14 @@ namespace HotReloadPrototype.Editor {
             return spans;
         }
 
-        static string StubText(SourceText text, TextSpan span, bool block) {
+        static bool IsStaticConstructor(MemberDeclarationSyntax member) =>
+            member is ConstructorDeclarationSyntax c && c.Modifiers.Any(SyntaxKind.StaticKeyword);
+
+        static string StubText(SourceText text, TextSpan span, bool block, bool empty = false) {
             int lines = 0;
             foreach (var c in text.ToString(span)) if (c == '\n') lines++;
             var pad = new string('\n', lines);
-            return block ? "{throw null;" + pad + "}" : "throw null" + pad;
+            return block ? (empty ? "{" : "{throw null;") + pad + "}" : "throw null" + pad;
         }
 
         static string Shape(SyntaxTree tree) {
