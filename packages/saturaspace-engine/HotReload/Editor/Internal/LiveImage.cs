@@ -21,6 +21,8 @@ namespace HotReloadPrototype.Editor {
         volatile bool ready;
         public string lastTiming = "";
 
+        PatchRebinder.PathResolver resolver;
+
         public LiveImage(string livePath, string patchAssemblyName) {
             path = livePath;
             patchName = patchAssemblyName;
@@ -28,10 +30,12 @@ namespace HotReloadPrototype.Editor {
 
         public bool Ready => ready;
 
-        public string Build() {
+        public string Build(List<string> referencePaths) {
             var sw = Stopwatch.StartNew();
             byte[] bytes;
-            using (var live = ModuleDefinition.ReadModule(new MemoryStream(File.ReadAllBytes(path)), new ReaderParameters { InMemory = true, ReadingMode = ReadingMode.Deferred })) {
+            resolver = new PatchRebinder.PathResolver(referencePaths);
+            resolver.AddSearchDirectory(Path.GetDirectoryName(path));
+            using (var live = ModuleDefinition.ReadModule(new MemoryStream(File.ReadAllBytes(path)), new ReaderParameters { InMemory = true, ReadingMode = ReadingMode.Deferred, AssemblyResolver = resolver })) {
                 Trim(live);
                 var ts = live.TypeSystem;
                 var attr = new TypeReference("System.Runtime.CompilerServices", "InternalsVisibleToAttribute", live, ts.CoreLibrary);
@@ -44,7 +48,7 @@ namespace HotReloadPrototype.Editor {
             }
             long trimmedAt = sw.ElapsedMilliseconds;
             baseReference = MetadataReference.CreateFromImage(bytes);
-            module = ModuleDefinition.ReadModule(new MemoryStream(bytes), new ReaderParameters { InMemory = true, ReadingMode = ReadingMode.Immediate });
+            module = ModuleDefinition.ReadModule(new MemoryStream(bytes), new ReaderParameters { InMemory = true, ReadingMode = ReadingMode.Immediate, AssemblyResolver = resolver });
             scope = new AssemblyNameReference(patchName, new Version(0, 0, 0, 0));
             long loadedAt = sw.ElapsedMilliseconds;
             Index();

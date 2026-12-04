@@ -94,7 +94,7 @@ namespace HotReloadPrototype.Editor {
             }
         }
 
-        sealed class PathResolver : DefaultAssemblyResolver {
+        internal sealed class PathResolver : DefaultAssemblyResolver {
             readonly Dictionary<string, string> byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             readonly Dictionary<string, AssemblyDefinition> cache = new Dictionary<string, AssemblyDefinition>(StringComparer.OrdinalIgnoreCase);
 

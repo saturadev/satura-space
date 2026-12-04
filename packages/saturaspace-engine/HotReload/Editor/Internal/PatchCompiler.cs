@@ -147,7 +147,7 @@ namespace HotReloadPrototype.Editor {
             if (!Ready || image == null) return null;
             var sw = Stopwatch.StartNew();
             string imageTiming;
-            try { imageTiming = image.Build(); }
+            try { imageTiming = image.Build(ReferencePaths.ToList()); }
             catch (Exception e) {
                 image = null;
                 Debug.LogWarning($"[HotReload] {targetAssemblyName}: saves recompile the whole assembly, because its live copy could not be prepared: {e.Message}");
