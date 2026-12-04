@@ -27,7 +27,7 @@ import { FloatingMenu, menuItemClass } from '../ui/FloatingMenu'
 import { ImagePanZoom } from './ImagePanZoom'
 import { ReportPanel } from '../report/ReportPanel'
 import { holdReportLocation, takeReportLocation } from '../report/report-view-state'
-import { FramePlayer } from '../report/FramePlayer'
+import { SoundPlayer } from '../report/sound-player'
 import { openFileInWorkbench } from '../../lib/editor/open-file'
 import { registerViewerFind } from '../../lib/shortcuts/pane-actions'
 import { FindInViewBar } from './FindInViewBar'
@@ -894,7 +894,9 @@ export function PaneFileViewerSlot({
         )}
         {loaded?.kind === 'video' && (
           <div className="absolute inset-0 bg-black" data-viewer-video>
-            <FramePlayer key={`${loaded.url}.${reportReloads}`} src={loaded.url} className="absolute inset-0" />
+            <div className="absolute inset-0 [&>.sv-slot]:h-full">
+              <SoundPlayer key={`${loaded.url}.${reportReloads}`} src={loaded.url} name={pathBasename(loaded.path)} fps={30} style={{ width: '100%', height: '100%', borderRadius: 0 }} />
+            </div>
           </div>
         )}
         {showReport && (
