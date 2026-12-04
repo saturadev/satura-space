@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 using UnityCompilation = UnityEditor.Compilation.CompilationPipeline;
 using AssembliesType = UnityEditor.Compilation.AssembliesType;
 using AssemblyFlags = UnityEditor.Compilation.AssemblyFlags;
@@ -18,7 +20,7 @@ namespace HotReloadPrototype.Editor {
         const string EnabledPref = "HotReloadPrototype.Enabled";
         const string ScriptCompileDuringPlayPref = "ScriptCompilationDuringPlay";
         const string ExcludedAssemblyPrefix = "SaturaSpace";
-        static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(150);
+        static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(50);
 
         static readonly bool IsVirtualProjectClone =
             Array.IndexOf(Environment.GetCommandLineArgs(), "--virtual-project-clone") >= 0;
@@ -38,6 +40,7 @@ namespace HotReloadPrototype.Editor {
         static Dictionary<string, string> scriptFullPathByKey;
         static HashSet<string> patchableAssemblies;
         static ConcurrentDictionary<string, string> baselineText;
+        static Task baselineCapture;
         static volatile bool baselineReady;
         static bool sessionActive;
 
@@ -85,7 +88,7 @@ namespace HotReloadPrototype.Editor {
             foreach (var path in fullPaths) {
                 if (string.IsNullOrEmpty(path)) continue;
                 try {
-                    if (!TryDispatch(path, deferUntilPrewarmed: false)) Enqueue(path);
+                    if (!TryDispatch(path, deferUntilPrewarmed: true)) Enqueue(path);
                 } catch (Exception e) {
                     Debug.LogWarning($"[HotReload] error patching {Path.GetFileName(path)}: {e}");
                 }
@@ -122,8 +125,8 @@ namespace HotReloadPrototype.Editor {
             }
 
             targets.Clear();
-            if (patchableAssemblies.Contains(TargetAssembly)) GetOrCreateTarget(TargetAssembly);
             CaptureBaseline();
+            if (patchableAssemblies.Contains(TargetAssembly)) GetOrCreateTarget(TargetAssembly);
 
             lock (gate) pending.Clear();
             if (!IsVirtualProjectClone) StartWatchers();
@@ -141,6 +144,7 @@ namespace HotReloadPrototype.Editor {
             scriptFullPathByKey = null;
             patchableAssemblies = null;
             baselineText = null;
+            baselineCapture = null;
             baselineReady = false;
             sessionActive = false;
             reportedKept.Clear();
@@ -171,7 +175,7 @@ namespace HotReloadPrototype.Editor {
             baselineReady = false;
             var files = scriptFullPathByKey.ToArray();
             var snap = baselineText;
-            Task.Run(() => {
+            baselineCapture = Task.Run(() => {
                 foreach (var kv in files) {
                     try { snap[kv.Key] = File.ReadAllText(kv.Value); } catch { }
                 }
@@ -203,7 +207,7 @@ namespace HotReloadPrototype.Editor {
                 t.initError = $"assembly '{assemblyName}' is not loaded";
                 return t;
             }
-            var c = new PatchCompiler(assemblyName);
+            var c = new PatchCompiler(assemblyName) { livePath = SafeLocation(t.live) };
             var live = t.live;
             c.isNewField = (typeName, field) => {
                 try {
@@ -214,13 +218,29 @@ namespace HotReloadPrototype.Editor {
                 }
             };
             var snap = baselineText;
-            var err = c.Initialize(snap == null ? (Func<string, string>)null : k => snap.TryGetValue(k, out var text) ? text : null);
+            var capture = baselineCapture;
+            var err = c.Initialize(snap == null ? (Func<string, string>)null : k => {
+                if (!snap.TryGetValue(k, out var text) && capture != null && !capture.IsCompleted) {
+                    capture.Wait();
+                    snap.TryGetValue(k, out text);
+                }
+                return text;
+            });
             if (err != null) {
                 t.initError = err;
                 return t;
             }
             t.compiler = c;
-            Task.Run(() => { try { c.Prewarm(); } finally { t.prewarmed = true; } });
+            Task.Run(() => {
+                try {
+                    var warm = c.Prewarm();
+                    if (warm != null) PatchRebinder.Run(warm.peBytes, warm.pdbBytes, live, c.ReferencePaths, warm.changedTypeMetadataNames);
+                } catch (Exception e) {
+                    Debug.LogWarning($"[HotReload] prewarm failed (non-fatal): {e.Message}");
+                } finally {
+                    t.prewarmed = true;
+                }
+            });
             return t;
         }
 
@@ -339,8 +359,20 @@ namespace HotReloadPrototype.Editor {
         static bool TryPatch(List<string> paths, AssemblyTarget t, bool batch) {
             string file = string.Join(", ", paths.Select(Path.GetFileName));
             bool retry = !batch && retrying.Remove(paths[0]);
+            var sw = Stopwatch.StartNew();
+            long waited = 0;
+            try { waited = Math.Max(0, (long)(DateTime.UtcNow - File.GetLastWriteTimeUtc(paths[0])).TotalMilliseconds); } catch { }
             var res = t.compiler.CompilePatch(paths);
+            long compiled = sw.ElapsedMilliseconds;
+            long rebound = compiled, loaded = compiled, prepared = compiled;
+            void Timing(string outcome) {
+                if (!PatchCompiler.Debugging) return;
+                Debug.Log($"[HotReload] timing {file}: {outcome} {res.mode} in {sw.ElapsedMilliseconds} ms, {waited} ms after the save; compile {compiled} ({res.timing})"
+                    + $", rebind {rebound - compiled}, load {loaded - rebound}, prepare {prepared - loaded}, apply {sw.ElapsedMilliseconds - prepared}"
+                    + (res.fastError != null && res.mode != "fast" ? $"; fast path not used: {res.fastError}" : ""));
+            }
             if (!res.ok) {
+                Timing("failed");
                 if (batch) return false;
                 if (res.errors.Count > 0) {
                     if (!retry) {
@@ -370,6 +402,7 @@ namespace HotReloadPrototype.Editor {
                     + $"patched code will see its own copies of statics and types: {e}");
             }
 
+            rebound = sw.ElapsedMilliseconds;
             if (rebind != null && rebind.blocked.Count > 0) {
                 if (batch) return false;
                 Refuse(file, "It changes members in a way the running game can't take", rebind.blocked);
@@ -378,6 +411,7 @@ namespace HotReloadPrototype.Editor {
 
             Assembly patchAsm = Assembly.Load(pe, pdb);
             if (rebind != null) PatchRebinder.AfterLoad(patchAsm, rebind);
+            loaded = sw.ElapsedMilliseconds;
 
             var skipped = new List<string>();
             var pairs = MethodMatcher.Match(patchAsm, t.live, res.changedTypeMetadataNames, skipped);
@@ -392,6 +426,7 @@ namespace HotReloadPrototype.Editor {
             foreach (var p in pairs) {
                 if (!Detourer.Prepare(p.patch, out var err)) broken.Add($"{p.patch.DeclaringType?.Name}.{p.patch.Name}: {err}");
             }
+            prepared = sw.ElapsedMilliseconds;
             if (broken.Count > 0) {
                 if (batch) return false;
                 Refuse(file, "These methods do not compile against the running game", broken);
@@ -425,6 +460,7 @@ namespace HotReloadPrototype.Editor {
                 }
             }
             if (failures.Count == 0) t.compiler.Accept(res);
+            Timing(failures.Count == 0 ? "applied" : "partial");
 
             string note = runOnce > 0
                 ? $" ({runOnce} run-once lifecycle method(s) patched — affects objects spawned after this patch.)"
@@ -442,7 +478,7 @@ namespace HotReloadPrototype.Editor {
                         .Select(p => $"{p.live.DeclaringType?.Name}.{p.live.Name}").Distinct().ToList();
                     if (mine.Count > 0) {
                         patchCount++;
-                        Debug.Log($"[HotReload] {name} → patched {mine.Count} changed method(s): {string.Join(", ", mine.Take(8))}{(mine.Count > 8 ? ", …" : "")} (patch {patchCount}).{note}");
+                        Debug.Log($"[HotReload] {name} → patched {mine.Count} changed method(s): {string.Join(", ", mine.Take(8))}{(mine.Count > 8 ? ", …" : "")} (patch {patchCount}, {waited + sw.ElapsedMilliseconds} ms after the save).{note}");
                     } else {
                         Debug.Log($"[HotReload] {name} compiled — no method-body changes to patch.");
                     }

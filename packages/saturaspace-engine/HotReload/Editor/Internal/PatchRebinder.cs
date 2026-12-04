@@ -162,6 +162,11 @@ namespace HotReloadPrototype.Editor {
                 this.module = module;
                 this.live = live;
                 var n = live.GetName();
+                liveScope = module.AssemblyReferences.FirstOrDefault(a => a.Name == n.Name);
+                if (liveScope != null) {
+                    scopeAdded = true;
+                    return;
+                }
                 liveScope = new AssemblyNameReference(n.Name, n.Version ?? new Version(0, 0, 0, 0));
                 var token = n.GetPublicKeyToken();
                 if (token != null && token.Length > 0) liveScope.PublicKeyToken = token;
