@@ -21,6 +21,7 @@ namespace HotReloadPrototype.Editor {
         const string ScriptCompileDuringPlayPref = "ScriptCompilationDuringPlay";
         const string ExcludedAssemblyPrefix = "SaturaSpace";
         static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(50);
+        const long SlowPatchMs = 1000;
 
         static readonly bool IsVirtualProjectClone =
             Array.IndexOf(Environment.GetCommandLineArgs(), "--virtual-project-clone") >= 0;
@@ -366,7 +367,7 @@ namespace HotReloadPrototype.Editor {
             long compiled = sw.ElapsedMilliseconds;
             long rebound = compiled, loaded = compiled, prepared = compiled;
             void Timing(string outcome) {
-                if (!PatchCompiler.Debugging) return;
+                if (!PatchCompiler.Debugging && waited + sw.ElapsedMilliseconds < SlowPatchMs) return;
                 Debug.Log($"[HotReload] timing {file}: {outcome} {res.mode} in {sw.ElapsedMilliseconds} ms, {waited} ms after the save; compile {compiled} ({res.timing})"
                     + $", rebind {rebound - compiled}, load {loaded - rebound}, prepare {prepared - loaded}, apply {sw.ElapsedMilliseconds - prepared}"
                     + (res.fastError != null && res.mode != "fast" ? $"; fast path not used: {res.fastError}" : ""));

@@ -168,7 +168,7 @@ namespace HotReloadPrototype.Editor {
                 var news = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal) { { sample, tree } };
                 var files = new Dictionary<string, string>(StringComparer.Ordinal) { { sample, Path.GetFileName(sample) } };
                 var warm = Build(FastTrees(news, out var removed), FastReferences(removed), news, news, files, "fast", stub: false);
-                if (Debugging)
+                if (Debugging || sw.ElapsedMilliseconds >= 5000)
                     Debug.Log($"[HotReload] timing prewarm {targetAssemblyName}: {orderedKeys.Count} files, live image {imaged} ms ({imageTiming}), partial index {indexed - imaged} ms, warmup {sw.ElapsedMilliseconds - indexed} ms on {files[sample]}"
                         + (warm.ok ? "" : $" (failed: {warm.errors.FirstOrDefault() ?? warm.note})"));
                 return warm.ok ? warm : null;
