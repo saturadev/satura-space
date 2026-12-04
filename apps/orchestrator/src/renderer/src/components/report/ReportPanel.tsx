@@ -330,6 +330,13 @@ export function ReportPanel({
     return () => window.clearTimeout(t)
   }, [phase, snapPending, renderKey, zoomKnown])
 
+  const [revealed, setRevealed] = useState(false)
+  const done = phase === 'error' || settledKey === renderKey || (phase === 'ok' && sizesKey === renderKey)
+  useEffect(() => {
+    if (done) setRevealed(true)
+  }, [done])
+  useEffect(() => setRevealed(false), [file])
+
   const onKeyDown = (e: KeyboardEvent): void => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'r') {
       e.preventDefault()
@@ -383,6 +390,7 @@ export function ReportPanel({
         onChannel={onChannel}
         title={shown}
         className="absolute inset-0 h-full w-full border-0 bg-transparent"
+        style={revealed || done ? undefined : { opacity: 0 }}
       />
     )
 
@@ -403,7 +411,7 @@ export function ReportPanel({
             This report is empty. Its report.tsx renders nothing yet.
           </div>
         )}
-        {((phase !== 'ok' && phase !== 'error') || sizing) && (
+        {((phase !== 'ok' && phase !== 'error') || sizing || (!revealed && !done)) && (
           <div className="rk-loading" data-report-loading={!current ? (online ? 'compiling' : 'offline') : 'rendering'}>
             {online || current ? onPhone ? <ProgressBar value={null} className="rk-loading-bar" /> : <span className="rk-loading-spin" /> : null}
             <span>{!current ? (online ? 'Compiling the report' : 'Waiting for your desktop to reconnect') : 'Rendering the report'}</span>
