@@ -174,8 +174,7 @@ export function endpointPath(): string {
   return process.env.SATURA_AGENT_HOOKS_ENDPOINT?.trim() || ENDPOINT_PATH
 }
 
-export function writeEndpoint(port: number, token: string): void {
-  const file = endpointPath()
+export function writeEndpoint(port: number, token: string, file = endpointPath()): void {
   try {
     atomicWriteFile(`${file}.header`, `X-Satura-Hook-Token: ${token}\n`, 0o600)
     atomicWriteFile(file, `port=${port}\ntoken=${token}\n`, 0o600)

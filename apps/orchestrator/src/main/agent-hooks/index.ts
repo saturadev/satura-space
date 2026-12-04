@@ -5,7 +5,8 @@ import {
   type AgentSessionHandler
 } from './hook-server'
 import { existsSync } from 'node:fs'
-import { ipcMain } from 'electron'
+import { join } from 'node:path'
+import { app, ipcMain } from 'electron'
 import { publishClaudeStatusLineUsage } from '../ipc/claude-usage'
 import { installClaudeHooks, uninstallClaudeHooks } from './installer'
 import { installCursorHooks, uninstallCursorHooks } from './cursor-installer'
@@ -24,10 +25,11 @@ const server = new AgentHookServer()
 let active = false
 let forward: AgentHookEventHandler | null = null
 let forwardSession: AgentSessionHandler | null = null
+let appEndpoint = ''
 
 export function getAgentHookEnv(ptyId: string): Record<string, string> {
   if (!active) return {}
-  const own = sharedConfigOwner() ? (process.env.SATURA_AGENT_HOOKS_ENDPOINT ?? '').trim() : ''
+  const own = sharedConfigOwner() ? (process.env.SATURA_AGENT_HOOKS_ENDPOINT ?? '').trim() : appEndpoint
   return own ? { ...server.buildPtyEnv(ptyId), SATURA_AGENT_HOOKS_ENDPOINT: own } : server.buildPtyEnv(ptyId)
 }
 
@@ -57,6 +59,10 @@ export async function refreshAgentHooks(): Promise<void> {
     console.log(`[agent-hooks] ${owner}: endpoint ${endpointPath()}, agent configs in ~ left to the main app`)
     active = true
     return
+  }
+  if (ep) {
+    appEndpoint = join(app.getPath('userData'), 'agent-hooks', 'endpoint')
+    writeEndpoint(ep.port, ep.token, appEndpoint)
   }
   if (existsSync(DISABLED_MARKER_PATH)) {
     console.log(`[agent-hooks] agent config hooks are uninstalled (${DISABLED_MARKER_PATH}); not installing them`)
