@@ -564,7 +564,9 @@
 .rk-section-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .rk-section-desc { color: var(--ink-3); font-size: 12.5px; }
 
-.rk-grid { display: grid; gap: 12px; align-items: start; }
+.rk-grid { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--rk-grid-min, 260px), var(--rk-grid-media, 0px))), 1fr)); }
+.rk-grid:has(> .rk-figure, > * > .rk-figure) { --rk-grid-media: 480px; }
+.rk-grid > :is(.rk-card, div):has(> .sr-compare, > * > .sr-compare, > * > * > .sr-compare) { grid-column: 1 / -1; }
 .rk-grid > * { min-width: 0; }
 .rk-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .rk-row > * { min-width: 0; }

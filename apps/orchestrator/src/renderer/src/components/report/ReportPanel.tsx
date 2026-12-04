@@ -319,7 +319,7 @@ export function ReportPanel({
     const t = window.setTimeout(() => setSizesKey(renderKey), onPhone ? PHONE_SIZES_WAIT_MS : SIZES_WAIT_MS)
     return () => window.clearTimeout(t)
   }, [phase, renderKey, onPhone])
-  const sizing = phase === 'ok' && (snapPending > 0 || !zoomKnown) && sizesKey !== renderKey && settledKey !== renderKey
+  const sizing = phase === 'ok' && sizesKey !== renderKey && settledKey !== renderKey
   useEffect(() => {
     if (phase === 'error') {
       setSettledKey(renderKey)

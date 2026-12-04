@@ -201,7 +201,7 @@ export function Spoiler({ title, open = false, children }: { title: ReactNode; o
 export function Grid({ min = 260, gap = 12, children, style }: { min?: number; gap?: number; children?: ReactNode; style?: CSSProperties }): ReactElement {
   const m = Math.max(80, Number(min) || 260)
   return (
-    <div className="rk-grid" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${m}px), 1fr))`, gap, ...style }}>
+    <div className="rk-grid" style={{ '--rk-grid-min': `${m}px`, gap, ...style } as CSSProperties}>
       {children}
     </div>
   )
