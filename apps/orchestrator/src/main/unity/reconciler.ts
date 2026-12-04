@@ -36,6 +36,8 @@ interface InFlight {
   attempts: number
   sig: string
   gen: number
+  since: number
+  waiting: boolean
 }
 
 interface TransientFlight {
@@ -60,6 +62,8 @@ const TIMEOUTS: Record<CommandKind, number> = {
   screenshot: 30_000,
   quit: 10_000
 }
+
+const BUSY_GRACE_MS = 300_000
 
 const DEFAULT_HEARTBEAT_MS = 500
 const DEFAULT_MAX_RETRIES = 3
@@ -384,6 +388,13 @@ export class Reconciler {
       } else if (now < flight.deadline) {
         if (flight.sig === sig) return
       } else {
+        const busy = now - flight.since < BUSY_GRACE_MS ? this.deps.channelFor(id)?.busyReason?.(flight.id, now) : null
+        if (busy) {
+          if (!flight.waiting) console.log(`[reconciler] ${kind} ${id} #${flight.id} waits: the editor is busy (${busy})`)
+          flight.waiting = true
+          flight.deadline = now + (TIMEOUTS[kind] ?? 30_000)
+          return
+        }
         flight.attempts++
         if (flight.attempts > this.maxRetries) {
           this.inflight.delete(key)
@@ -408,7 +419,9 @@ export class Reconciler {
       deadline: now + (TIMEOUTS[kind] ?? 30_000),
       attempts: flight?.attempts ?? 0,
       sig,
-      gen: typeof args.gen === 'number' ? args.gen : 0
+      gen: typeof args.gen === 'number' ? args.gen : 0,
+      since: flight && flight.sig === sig ? flight.since : now,
+      waiting: false
     })
     debugLog(`[reconciler] → ${kind} ${id} #${cmd.id}${flight ? ' (reissue)' : ''} ${sig}`)
   }

@@ -32,6 +32,8 @@ export interface FileChannelChange {
 }
 
 const WATCH_DEBOUNCE_MS = 50
+const STATUS_FILE = '.mcp_status.json'
+const STALE_BEAT_MS = 5_000
 const POLL_INTERVAL_MS = 250
 const WATCHED_POLL_INTERVAL_MS = 1000
 
@@ -148,6 +150,19 @@ export class FileChannel {
       : emptyCommandAckFile()
     this.acksCache = { m, v }
     return v
+  }
+
+  busyReason(beforeId: number, now = Date.now()): string | null {
+    const status = readJson<{ timestamp?: unknown; isCompiling?: unknown }>(join(this.dir, STATUS_FILE))
+    if (status?.isCompiling === true) return 'compiling'
+    const beat = Number(status?.timestamp)
+    if (Number.isFinite(beat) && beat > 0 && now - beat * 1000 > STALE_BEAT_MS) return `no heartbeat for ${Math.round(now / 1000 - beat)} s`
+    const acks = this.readAcks()
+    const answered = new Set(acks.acks.map((a) => a.id))
+    const ahead = readJson<CommandLogFile>(this.commandsPath)?.commands.find(
+      (c) => c.id > acks.ackedCursor && c.id < beforeId && !answered.has(c.id)
+    )
+    return ahead ? `still on ${ahead.kind} #${ahead.id}` : null
   }
 
   readWorld(): WorldSnapshotFile | null {
