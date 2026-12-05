@@ -18,7 +18,7 @@ import { createTerminalWriter, type TerminalWriter } from '../../lib/terminal/ou
 import { createReplayGuard, restoreSerializedBuffer } from '../../lib/terminal/replay-guard'
 import { registerTerminalSnapshot, consumeTerminalSnapshot } from '../../lib/terminal/serialize'
 import { takePendingCommand } from '../../lib/terminal/pending-commands'
-import { agentLaunchEnvFor, agentRelaunchCommandFor, noteAgentLaunch } from '../../lib/terminal/agent-relaunch'
+import { agentLaunchEnvFor, agentRelaunchCommandFor, noteAgentLaunch, withSessionModel } from '../../lib/terminal/agent-relaunch'
 import { markPtyAttached, resolveAgentRelaunch } from '../../lib/claude-sessions/launch-restore'
 import { useAppStore } from '../../store'
 import { isMobileLayout } from '../../lib/mobile/mobile-back'
@@ -353,7 +353,6 @@ export function TerminalSession({
         }, 60)
       } else {
         const pending = takePendingCommand(ptyId)
-        if (pending != null) noteAgentLaunch(ptyId, pending)
         const relaunching = pending == null && agentRelaunchCommandFor(ptyId) != null
         if (relaunching) {
           guard.replay('\x1b[2J\x1b[3J\x1b[H')
@@ -361,12 +360,13 @@ export function TerminalSession({
           restoreSerializedBuffer(guard, local)
         }
         const command = pending != null
-          ? Promise.resolve(pending)
+          ? withSessionModel(pending, cwd)
           : relaunching
-            ? resolveAgentRelaunch(ptyId)
+            ? resolveAgentRelaunch(ptyId).then((c) => (c ? withSessionModel(c, cwd) : c))
             : Promise.resolve(null)
         void command.then((relaunch) => {
           if (!relaunch) return
+          if (pending != null || relaunching) noteAgentLaunch(ptyId, relaunch)
           const ready = cwd
             ? window.api.unity.ensureProjectEnv(cwd).catch(() => {})
             : Promise.resolve()

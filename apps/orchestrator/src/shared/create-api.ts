@@ -443,6 +443,7 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       agentActivity: (id) => t.invoke('pty:agentActivity', id),
       sessionMedia: (session, cwd) => t.invoke('pty:sessionMedia', session, cwd),
       sessionExists: (session, cwd) => t.invoke('pty:sessionExists', session, cwd),
+      sessionModel: (session, cwd) => t.invoke('pty:sessionModel', session, cwd),
       sessionMediaData: (session, cwd, id) => t.invoke('pty:sessionMediaData', session, cwd, id),
       reportAgentPanes: (panes) => t.send('pty:agentPanes', panes),
       onFocusAgent: (cb) => t.on('pty:focusAgent', (payload: { id: string }) => cb(payload)),

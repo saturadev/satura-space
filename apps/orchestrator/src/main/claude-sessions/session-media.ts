@@ -258,7 +258,36 @@ export function sessionMediaFiles(): string[] {
   return out
 }
 
+export async function sessionModel(session: string, cwd: string): Promise<string | null> {
+  if (!/^[\w-]{8,}$/.test(session)) return null
+  const path = await findTranscript(session, cwd)
+  if (!path) return null
+  const fh = await open(path, 'r').catch(() => null)
+  if (!fh) return null
+  try {
+    const size = (await fh.stat()).size
+    let span = 256 * 1024
+    while (true) {
+      const start = Math.max(0, size - span)
+      const buf = Buffer.alloc(size - start)
+      await fh.read(buf, 0, buf.length, start)
+      const lines = buf.toString('utf8').split('\n')
+      for (let i = lines.length - 1; i >= (start > 0 ? 1 : 0); i--) {
+        const line = lines[i]
+        if (!line.includes('"type":"assistant"')) continue
+        const m = /"model":"(claude-[^"]+)"/.exec(line)
+        if (m) return m[1]
+      }
+      if (start === 0) return null
+      span *= 4
+    }
+  } finally {
+    await fh.close().catch(() => {})
+  }
+}
+
 export function registerSessionMedia(): void {
+  ipcMain.handle('pty:sessionModel', (_e, session: unknown, cwd: unknown) => sessionModel(String(session ?? ''), String(cwd ?? '')).catch(() => null))
   ipcMain.handle('pty:sessionExists', async (_e, session: unknown, cwd: unknown) => {
     const id = String(session ?? '')
     return /^[\w-]{8,}$/.test(id) ? !!(await findTranscript(id, String(cwd ?? ''))) : false

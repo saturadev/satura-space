@@ -55,3 +55,20 @@ export function agentRelaunchCommandFor(ptyId: string): string | null {
   if (!entry) return null
   return buildAgentLaunchCommand(entry, agentConfigFor(ptyId, agentId))
 }
+
+const MODEL_FAMILY = /opus|sonnet|haiku|fable/i
+
+export async function withSessionModel(command: string, cwd: string | undefined): Promise<string> {
+  const resume = /(?:^|\s)--resume\s+([\w-]+)/.exec(command)
+  if (!resume) return command
+  const model = await window.api.pty.sessionModel(resume[1], cwd ?? '').catch(() => null)
+  if (!model) return command
+  const current = /(?:^|\s)--model[ =](\S+)/.exec(command)
+  const family = (s: string): string | undefined => MODEL_FAMILY.exec(s)?.[0].toLowerCase()
+  if (current && family(current[1]) && family(current[1]) === family(model)) return command
+  const next = current
+    ? command.replace(/(^|\s)--model[ =]\S+/, `$1--model ${model}`)
+    : command.replace(/(\s)--resume(\s)/, `$1--model ${model} --resume$2`)
+  console.log(`[claude-resume] session ${resume[1]} last ran on ${model}: ${current ? `--model ${current[1]} replaced` : '--model added'}`)
+  return next
+}

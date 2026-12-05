@@ -926,6 +926,7 @@ export interface PreloadApi {
     agentActivity: (id: string) => Promise<AgentActivity | null>
     sessionMedia: (session: string, cwd: string) => Promise<AgentMedia[]>
     sessionExists: (session: string, cwd: string) => Promise<boolean>
+    sessionModel: (session: string, cwd: string) => Promise<string | null>
     sessionMediaData: (session: string, cwd: string, id: string) => Promise<string | null>
     reportAgentPanes: (panes: AgentPaneReport[]) => void
     onFocusAgent: (cb: (event: { id: string }) => void) => () => void
