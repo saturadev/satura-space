@@ -1,5 +1,6 @@
 import type { SearchFileResult, SearchMatch } from '@shared/api'
 import { pathBasename } from '../../../lib/path'
+import { PathLink } from '../../ui/PathLink'
 
 const BEFORE_MAX = 80
 
@@ -27,9 +28,10 @@ export function FileResultRow({
 }) {
   const name = pathBasename(file.relativePath)
   const dir = file.relativePath.slice(0, file.relativePath.length - name.length).replace(/\/$/, '')
+  const absDir = file.filePath.slice(0, file.filePath.length - name.length).replace(/\/$/, '')
   return (
     <div className="group flex w-full items-center gap-1.5 px-2 py-px text-left text-[13px] text-zinc-200 hover:bg-white/5">
-      <button onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+      <button onClick={onToggle} className="flex shrink-0 items-center" title={collapsed ? 'Expand' : 'Collapse'}>
         <svg
           viewBox="0 0 24 24"
           className={`h-3 w-3 shrink-0 text-zinc-500 transition-transform ${collapsed ? '' : 'rotate-90'}`}
@@ -41,9 +43,16 @@ export function FileResultRow({
         >
           <path d="M9 6l6 6-6 6" />
         </svg>
-        <span className="shrink-0 font-medium">{name}</span>
-        {dir && <span className="min-w-0 truncate text-xs text-zinc-600">{dir}</span>}
       </button>
+      <PathLink path={file.filePath} title={`Open ${file.relativePath}`} className="shrink-0 font-medium no-underline hover:underline">
+        {name}
+      </PathLink>
+      {dir && (
+        <PathLink path={absDir} title={`Reveal ${dir} in the Explorer`} className="text-xs text-zinc-600 no-underline hover:text-zinc-400 hover:underline">
+          {dir}
+        </PathLink>
+      )}
+      <button onClick={onToggle} className="min-w-0 flex-1 self-stretch" aria-label={collapsed ? 'Expand' : 'Collapse'} />
       {onReplaceFile && (
         <button
           onClick={onReplaceFile}

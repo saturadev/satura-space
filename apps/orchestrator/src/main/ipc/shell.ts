@@ -121,6 +121,15 @@ export function registerShellHandlers(): void {
   })
 
   ipcMain.handle('shell:openExternal', async (_e, url: string): Promise<void> => {
+    if (typeof url === 'string' && /^file:\/\//i.test(url)) {
+      const plan = await Promise.resolve()
+        .then(() => planOpenPath(fileURLToPath(url)))
+        .catch(() => null)
+      if (!plan || plan.action !== 'reveal' || !/\.html?$/i.test(plan.resolved)) return
+      console.log(`[shell] opening ${plan.resolved} in the system browser`)
+      await shell.openExternal(url)
+      return
+    }
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return
     console.log(`[shell] opening ${url.slice(0, 200)} in the system browser`)
     await shell.openExternal(url)

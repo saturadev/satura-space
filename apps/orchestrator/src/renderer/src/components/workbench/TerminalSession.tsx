@@ -13,6 +13,7 @@ import { attachOsc52Clipboard } from '../../lib/terminal/osc52-clipboard'
 import { pasteFilePaths } from '../../lib/terminal/paste-file-paths'
 import { createTerminalLinkHandler, createWebLinkActivator } from '../../lib/terminal/terminal-links'
 import { createFilePathLinkProvider } from '../../lib/terminal/terminal-file-links'
+import { TerminalPathMenu } from './TerminalPathMenu'
 import { createTerminalWriter, type TerminalWriter } from '../../lib/terminal/output-scheduler'
 import { createReplayGuard, restoreSerializedBuffer } from '../../lib/terminal/replay-guard'
 import { registerTerminalSnapshot, consumeTerminalSnapshot } from '../../lib/terminal/serialize'
@@ -441,5 +442,5 @@ export function TerminalSession({
     requestRefit(ptyId)
   }, [fontSize, ptyId])
 
-  return null
+  return <TerminalPathMenu ptyId={ptyId} />
 }

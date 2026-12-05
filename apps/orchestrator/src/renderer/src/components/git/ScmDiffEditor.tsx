@@ -32,6 +32,7 @@ import { ScmProgressBar } from './ScmProgress'
 import { describeDiff, maybeContentOnly, type DiffNote } from '../../lib/git/diff-notes'
 import { ScmImageDiff, formatSize } from './ScmImageDiff'
 import { Tooltip, useCopyHint } from '../ui/Tooltip'
+import { PathLink } from '../ui/PathLink'
 import { compact as compactNodes, section, usePanelActions } from '../../lib/actions/action-tree'
 import { FloatingMenu, MenuSeparator, menuItemClass } from '../ui/FloatingMenu'
 import { isMobileLayout } from '../../lib/mobile/mobile-back'
@@ -921,7 +922,9 @@ export function ScmDiffEditor({
                 setPathMenu({ x: e.clientX, y: e.clientY })
               }}
             >
-              {path}
+              <PathLink path={path} bases={[root]} title={`Open ${joinPath(root, path)}`}>
+                {path}
+              </PathLink>
             </span>
           </span>
           {copyHint}

@@ -430,7 +430,24 @@ export function ReportPanel({
             )}
           </div>
         )}
-        {overlay && <ReportOverlay overlay={overlay} file={file} root={rootPath} onClose={() => setOverlay(null)} onChange={setOverlay} />}
+        {overlay && (
+          <ReportOverlay
+            overlay={overlay}
+            file={file}
+            root={rootPath}
+            onClose={() => setOverlay(null)}
+            onChange={setOverlay}
+            open={(ref, line) => {
+              void window.api.app.reportCodeRefs(file, rootPath || undefined, [ref]).then((map) => {
+                const r = map[ref]
+                if (r?.status === 'ok' && r.abs) {
+                  setOverlay(null)
+                  handlers.current.onOpenFile(r.abs, line)
+                }
+              })
+            }}
+          />
+        )}
         {toast && (
           <div key={toast.n} className="rk-toast" data-report-toast>
             {toast.text}

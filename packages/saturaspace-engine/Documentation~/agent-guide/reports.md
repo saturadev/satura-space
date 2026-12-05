@@ -29,6 +29,7 @@ await report.open(path, { exportHtml: true })                       // also one 
 await report.export(path, out)
 ```
 
+- Any project path in report text is a link: relative (`Assets/Scripts/Hero.cs:42`, `.sspace/runs/a.png`), absolute or `~/…`, files of any type and folders (`Assets/Art/`). A click opens it by type in the agent's tab group: code in the editor at the line, images and video in the viewer, reports as reports, scenes and prefabs in the Tuner, folders in the Explorer. Paths outside the project stay text. The exported HTML carries the code of every linked text file and opens it in place.
 - Import only from 'react' and '@satura/report'. Style with the `style` prop, a `<style>` element, or custom markup: `<Html html={…} />` or `dangerouslySetInnerHTML` take any HTML and CSS (diagrams, flow charts, layouts the kit lacks). Scripts in that HTML don't run and nothing loads from the network. No Tailwind, CSS files, `<script>`, `<iframe>`, window, document or fetch.
 - Leave out the `session` prop; the app writes it.
 - Media paths are relative to the report folder or absolute, and every file must be inside the project: a file outside it is not shown, the report says "This file is outside the report's project" instead. Record or copy media into the project (next to the report or under .sspace/) or point at .sspace/videos/.

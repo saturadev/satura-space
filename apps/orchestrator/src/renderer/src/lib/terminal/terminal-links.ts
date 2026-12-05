@@ -1,9 +1,8 @@
 import type { ILinkHandler } from '@xterm/xterm'
-import { openFileInApp } from '../editor/open-file'
-import { showDropFeedback } from '../drop-feedback'
 import { tunerTip } from '../tuner/inspector/tooltip'
 import { remoteLink } from '../remote-link'
 import { isWebUrl, openTerminalWebLink } from '../browser/open-link'
+import { resolveTerminalPathCached, showTerminalPathMenu, terminalRoot } from './terminal-file-links'
 
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent)
 
@@ -46,16 +45,10 @@ function openUri(uri: string, event: MouseEvent, ptyId?: string): void {
     void window.api.shell.showItemInFolder(filePath).catch(() => {})
     return
   }
-  void window.api.fs
-    .statPath(filePath)
-    .then((info) => {
-      if (info.isDirectory) {
-        return window.api.shell.openPath(info.resolved).then((result) => {
-          if (result === 'revealed') showDropFeedback(`Shown in ${IS_MAC ? 'Finder' : 'the file manager'} instead of opening it: ${info.resolved}`, 4000)
-        })
-      }
-      openFileInApp({ file: info.resolved || filePath, ptyId, preview: true, source: 'terminal' })
-      return undefined
+  void resolveTerminalPathCached(filePath, [])
+    .then((hit) => {
+      if (!hit) return
+      showTerminalPathMenu({ ...hit, ptyId, root: terminalRoot(ptyId), x: event.clientX, y: event.clientY })
     })
     .catch(() => {})
 }

@@ -155,7 +155,8 @@ export function ReportOverlay({
   onClose,
   onChange,
   read = appReadCode,
-  save
+  save,
+  open
 }: {
   overlay: Overlay
   file: string
@@ -164,6 +165,7 @@ export function ReportOverlay({
   onChange: (o: Overlay) => void
   read?: ReadCode
   save?: SaveVia
+  open?: (ref: string, line?: number) => void
 }) {
   const gallery = overlay.kind === 'image' && overlay.gallery && overlay.gallery.items.length > 1 ? overlay.gallery : null
   const step = (d: number): void => {
@@ -194,7 +196,15 @@ export function ReportOverlay({
     <Fullscreen
       kind={overlay.kind}
       title={<span title={title}>{title}</span>}
-      tools={overlay.kind === 'image' && overlay.path ? <SaveMedia key={overlay.path} via={save} ask={{ path: overlay.path, name: overlay.path.split('/').pop() || 'picture', kind: 'image' }} /> : undefined}
+      tools={
+        overlay.kind === 'image' && overlay.path ? (
+          <SaveMedia key={overlay.path} via={save} ask={{ path: overlay.path, name: overlay.path.split('/').pop() || 'picture', kind: 'image' }} />
+        ) : overlay.kind === 'code' && open ? (
+          <button type="button" className="rk-ov-open" data-code-open={overlay.ref} onClick={() => open(overlay.ref, overlay.line)}>
+            Open in editor
+          </button>
+        ) : undefined
+      }
       onClose={onClose}
     >
       {overlay.kind === 'image' ? (
@@ -217,7 +227,7 @@ export function ReportOverlay({
           root={root}
           target={overlay}
           read={read}
-          onPick={(rel) => onChange({ kind: 'code', ref: rel, line: overlay.line, endLine: overlay.endLine })}
+          onPick={(rel) => (open ? open(rel, overlay.line) : onChange({ kind: 'code', ref: rel, line: overlay.line, endLine: overlay.endLine }))}
         />
       )}
     </Fullscreen>

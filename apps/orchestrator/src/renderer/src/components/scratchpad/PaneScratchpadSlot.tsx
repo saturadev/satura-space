@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Copy,
   FlaskConical,
+  FolderOpen,
   LayoutGrid,
   Loader2,
   Pencil,
@@ -444,6 +445,7 @@ export function PaneScratchpadSlot({
             run: (value) => (value === undefined ? setRenaming(true) : rename(String(value).trim()))
           },
           { id: 'scratchpad.copyPath', label: 'Copy path', icon: 'doc.on.doc', run: () => void navigator.clipboard.writeText(selected.path) },
+          { id: 'scratchpad.reveal', label: 'Show in Finder', icon: 'folder', run: () => void window.api.shell.showItemInFolder(selected.path) },
           { id: 'scratchpad.delete', label: 'Delete scratchpad', icon: 'trash', destructive: true, run: () => remove() }
         ])
     ])
@@ -567,6 +569,9 @@ export function PaneScratchpadSlot({
             </IconButton>
             <IconButton title={`Copy path: ${selected.path}`} onClick={() => void navigator.clipboard.writeText(selected.path)}>
               <Copy className="h-3.5 w-3.5" />
+            </IconButton>
+            <IconButton title={`Show in Finder: ${selected.path}`} onClick={() => void window.api.shell.showItemInFolder(selected.path)}>
+              <FolderOpen className="h-3.5 w-3.5" />
             </IconButton>
             <IconButton title="Delete scratchpad" onClick={() => void remove()} danger>
               <Trash2 className="h-3.5 w-3.5" />

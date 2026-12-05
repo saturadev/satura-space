@@ -131,6 +131,8 @@ import { blockTab } from '../../lib/tuner/no-tab'
 import { assetFileName, assetTunerView, assetTunerViewName, unityAssetLayout, unityAssetViewKind } from '@shared/unity-assets'
 import { ExplorerIcon, isUnityYamlAsset } from '../workbench/explorer-icons'
 import { openFileInApp, openFileInWorkbench } from '../../lib/editor/open-file'
+import { openPath, pathKind } from '../../lib/editor/open-path'
+import { toPosixPath } from '../../lib/path'
 import { EDITOR_REVEALED_ERROR, isEditorRevealedError, isHeadlessGraphicsError, tunerReadiness, type TunerPhase } from '@shared/tuner-ready'
 import { useEditorRevealed } from '../../lib/unity/editor-revealed'
 import { UnityHubCard, useHubState } from '../workbench/UnityHubGate'
@@ -1217,13 +1219,28 @@ export function PaneTunerSlot({
     [projectPath]
   )
   const revealAsset = useCallback(
-    (rel: string): void => {
+    (rel: string, finder = false): void => {
       const abs = assetAbsPath(rel)
-      if (!abs || !tabWorktreeId) return
+      if (!abs) return
+      const st = useAppStore.getState()
+      const wt = tabWorktreeId ? Object.values(st.worktreesByWorkspace).flat().find((w) => w.id === tabWorktreeId) : undefined
+      const root = wt ? toPosixPath(wt.path).replace(/\/+$/, '') : ''
+      if (!tabWorktreeId || !root || !abs.startsWith(`${root}/`)) {
+        if (finder) void window.api.shell.showItemInFolder(abs)
+        return
+      }
+      if (finder && !st.sidebarOpen) st.setSidebarOpen(true)
       noteViewerFocus(abs)
       requestExplorerReveal(tabWorktreeId, abs)
     },
     [assetAbsPath, tabWorktreeId, noteViewerFocus, requestExplorerReveal]
+  )
+  const openAsset = useCallback(
+    (p: string): void => {
+      const abs = pathKind(p) === 'relative' ? assetAbsPath(p) : p
+      if (abs) openFileInWorkbench({ file: abs, worktreeId: tabWorktreeId ?? undefined, preview: false })
+    },
+    [assetAbsPath, tabWorktreeId]
   )
 
   const openPrefab = useCallback(
@@ -1274,7 +1291,7 @@ export function PaneTunerSlot({
 
   const onPing = useCallback((t: TunerInspectTarget) => {
     if (t.kind === 'asset') {
-      revealAsset(t.path)
+      revealAsset(t.path, true)
       return
     }
     pingSeqRef.current += 1
@@ -2445,7 +2462,8 @@ export function PaneTunerSlot({
         onRun={runStaging}
         onStop={stopStaging}
         onOpen={(file) => openFileInApp({ file, projectPath, preview: false, source: 'unity' })}
-        onSource={(file, line) => openFileInWorkbench({ file: `${projectPath}/${file}`, worktreeId: tabWorktreeId ?? undefined, line, preview: false })}
+        onSource={(file, line) => void openPath({ file, projectPath, worktreeId: tabWorktreeId ?? undefined, line, preview: false })}
+        onItem={onOpenPath}
         onScene={openStagingScene}
         onTrails={setStagingTrails}
         fetchReport={fetchStagingReport}
@@ -2711,7 +2729,14 @@ export function PaneTunerSlot({
         {assetPath ? (
           <div className="flex min-w-24 flex-1 items-center gap-1.5 px-1.5 py-0.5 text-xs text-zinc-200" data-tuner-asset={assetPath} title={assetPath}>
             <ExplorerIcon name={assetFileName(assetPath)} rel={assetPath} isDir={false} open={false} dim={false} unity />
-            <span className="truncate">{assetFileName(assetPath)}</span>
+            <button
+              type="button"
+              onClick={() => revealAsset(assetPath, true)}
+              className="min-w-0 cursor-pointer truncate text-left underline decoration-white/20 underline-offset-2 hover:text-ink hover:decoration-white/60"
+              data-ti-tip="Reveal the asset in the Explorer"
+            >
+              {assetFileName(assetPath)}
+            </button>
             {assetKind === 'model' && <span className="shrink-0 rounded bg-white/5 px-1.5 text-[10px] text-zinc-400">Read-only</span>}
             {isUnityYamlAsset(assetFileName(assetPath)) && (
               <button
@@ -3198,7 +3223,7 @@ export function PaneTunerSlot({
                 ))}
               </div>
             )}
-            <UnsavedMarker unsaved={unsaved} playing={playing} busy={!live || busy > 0} compact={phone} onSave={saveAll} onDiscard={(el) => void discardAll(el)} />
+            <UnsavedMarker unsaved={unsaved} playing={playing} busy={!live || busy > 0} compact={phone} onSave={saveAll} onDiscard={(el) => void discardAll(el)} onOpen={openAsset} />
             {playing && (
               <>
               <div className="relative shrink-0" ref={resetRef}>

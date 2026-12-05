@@ -153,7 +153,7 @@ export function FrameReport({ load, view, zoom, bridge, mediaUrl }: { load: Fram
     e.preventDefault()
     e.stopPropagation()
     if (code) {
-      emit({ e: 'showCode', ref: code.path, line: code.line, endLine: code.endLine })
+      openRef(code.path, code.line, code.endLine)
       return
     }
     if (href.startsWith('#')) {
@@ -188,8 +188,19 @@ export function FrameReport({ load, view, zoom, bridge, mediaUrl }: { load: Fram
     if (/(^|\/)report\.tsx$|\.report\.tsx$/i.test(target)) api.host.openReport(target, {})
     else if (/^(png|jpe?g|gif|webp|avif|svg)$/.test(ext) && !api.host.mediaUrl && mediaLoader()?.plan) setOverlay({ kind: 'image', url: api.url(target), path: api.path(target), alt: local })
     else if (/^(png|jpe?g|gif|webp|avif|svg)$/.test(ext)) void api.resolve(target).then((u) => setOverlay({ kind: 'image', url: u, alt: local }), () => api.host.copyLink(target))
-    else if (CODE_EXTENSIONS.has(ext)) emit({ e: 'showCode', ref: target })
-    else api.host.copyLink(target)
+    else openRef(target)
+  }
+
+  const openRef = (ref: string, line?: number, endLine?: number): void => {
+    void api.bridge.codeRefs(load.file, load.root, [ref]).then(
+      (map) => {
+        const r = map[ref]
+        if (r?.status === 'ok' && r.abs) api.host.openFile(r.abs, line)
+        else if (CODE_EXTENSIONS.has(ref.slice(ref.lastIndexOf('.') + 1).toLowerCase()) || r?.status === 'ambiguous') emit({ e: 'showCode', ref, line, endLine })
+        else api.host.copyLink(ref)
+      },
+      () => emit({ e: 'showCode', ref, line, endLine })
+    )
   }
 
   useLayoutEffect(() => {

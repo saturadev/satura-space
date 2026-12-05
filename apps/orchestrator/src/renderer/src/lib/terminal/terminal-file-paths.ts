@@ -147,6 +147,23 @@ export function findUrls(text: string): PathMatch[] {
   return out
 }
 
+const PLAIN = /(?<![^\s"'`(=])((?:[A-Za-z]:)?[^\s"'`()<>\[\]{}|,;*?:]+)/g
+
+function findPlainPaths(text: string): PathMatch[] {
+  const out: PathMatch[] = []
+  PLAIN.lastIndex = 0
+  for (let m = PLAIN.exec(text); m; m = PLAIN.exec(text)) {
+    const path = m[1].replace(/[.!]+$/, '')
+    if (path.length < 2 || !/[\\/]/.test(path) || !/[^\\/.~]/.test(path)) continue
+    out.push({ start: m.index, end: m.index + path.length, path })
+  }
+  return out
+}
+
+export function findPlainPathLinksInRows(rows: LinkRow[], cols: number): RowLink[] {
+  return findLinksInRows(rows, cols, findPlainPaths)
+}
+
 export function findFileLinksInRows(rows: LinkRow[], cols: number): RowLink[] {
   return findLinksInRows(rows, cols, findFilePaths)
 }

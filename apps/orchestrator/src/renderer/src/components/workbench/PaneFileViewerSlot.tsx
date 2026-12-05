@@ -30,6 +30,7 @@ import { holdReportLocation, takeReportLocation } from '../report/report-view-st
 import { SoundPlayer } from '../report/sound-player'
 import { ReportSkeleton } from '../report/ReportSkeleton'
 import { openFileInWorkbench } from '../../lib/editor/open-file'
+import { openPath, revealFolder } from '../../lib/editor/open-path'
 import { registerViewerFind } from '../../lib/shortcuts/pane-actions'
 import { FindInViewBar } from './FindInViewBar'
 import { PaneErrorBoundary } from './PaneErrorBoundary'
@@ -529,6 +530,22 @@ export function PaneFileViewerSlot({
     if (!selectedFile) return
     void window.api.ui.writeClipboardText(selectedFile)
   }
+  const revealInExplorer = (p: string): void => {
+    if (window.getSelection()?.toString()) return
+    if (!revealFolder(p, rootPath)) void window.api.shell.showItemInFolder(p)
+  }
+  const revealNearestFolder = async (p: string): Promise<void> => {
+    let dir = p.replace(/\\/g, '/').replace(/\/+$/, '')
+    while (dir.includes('/')) {
+      dir = dir.slice(0, dir.lastIndexOf('/')) || '/'
+      const info = await window.api.fs.statPath(dir).catch(() => null)
+      if (info?.exists && info.isDirectory) {
+        revealInExplorer(info.resolved || dir)
+        return
+      }
+      if (dir === '/') return
+    }
+  }
 
   const exportRef = useRef<(() => void) | null>(null)
   const viewerActions: ActionNode[] = !selectedFile
@@ -632,7 +649,8 @@ export function PaneFileViewerSlot({
     openFileInWorkbench({ file: path, projectPath: rootPath })
   }
   const openFromReportAt = (path: string, line?: number, column?: number): void => {
-    openFileInWorkbench({ file: path, line, column, projectPath: rootPath })
+    const groupId = Object.values(useAppStore.getState().tabsByWorkspace).flat().find((t) => t.id === tabId)?.groupId
+    void openPath({ file: path, line, column, projectPath: rootPath, sourceGroupId: groupId })
   }
 
   return (
@@ -646,13 +664,13 @@ export function PaneFileViewerSlot({
       {}
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-white/[0.06] bg-canvas px-3">
         <span
-          onClick={copyRelPath}
+          onClick={() => selectedFile && revealInExplorer(selectedFile)}
           onContextMenu={(e) => {
             e.preventDefault()
             setPathMenu({ x: e.clientX, y: e.clientY })
           }}
           className="min-w-0 flex-1 cursor-pointer select-text truncate text-xs text-zinc-300 hover:text-zinc-100"
-          title="Click to copy relative path · right-click for full path"
+          title="Click to reveal in the Explorer · right-click to copy the path"
         >
           {dirty && <span className="mr-1.5 text-amber-400" aria-hidden>•</span>}
           {showReport && reportTitle ? (
@@ -809,6 +827,15 @@ export function PaneFileViewerSlot({
           <button
             className={menuItemClass}
             onClick={() => {
+              copyRelPath()
+              setPathMenu(null)
+            }}
+          >
+            Copy relative path
+          </button>
+          <button
+            className={menuItemClass}
+            onClick={() => {
               copyAbsPath()
               setPathMenu(null)
             }}
@@ -856,7 +883,14 @@ export function PaneFileViewerSlot({
           <Centered>
             <div className="flex max-w-md flex-col items-center gap-2 px-6">
               <p className="text-sm text-zinc-300">File not found</p>
-              <p className="break-all text-xs text-zinc-500">{relPath}</p>
+              <button
+                type="button"
+                onClick={() => selectedFile && void revealNearestFolder(selectedFile)}
+                title="Reveal the nearest existing folder in the Explorer"
+                className="cursor-pointer break-all text-xs text-zinc-500 underline decoration-white/20 underline-offset-2 hover:text-zinc-300 hover:decoration-white/60"
+              >
+                {relPath}
+              </button>
               <p className="text-xs text-zinc-600">
                 {isLog
                   ? "This log hasn't been written yet — the editor may not have started."

@@ -800,6 +800,9 @@
 }
 .rk-cref:hover { text-decoration-style: solid; }
 .rk-cref.missing { color: inherit; opacity: 0.6; cursor: default; text-decoration: none; }
+.rk-ov-open { font: 12px/1 var(--sans, system-ui); padding: 5px 10px; border-radius: 6px; background: rgba(255,255,255,.08); color: inherit; cursor: pointer; }
+.rk-ov-open:hover { background: rgba(255,255,255,.14); }
+.rk-cref.static { color: inherit; cursor: text; text-decoration: none; }
 .rk-ov-pick .rk-cref { display: block; padding: 3px 0; font: 12px/18px var(--mono); }
 
 .rk-overlay {

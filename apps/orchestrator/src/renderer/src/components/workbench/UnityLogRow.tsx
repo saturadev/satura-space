@@ -6,7 +6,7 @@ function toneOf(severity: UnityLogLine['severity']): string {
   return severity === 'error' ? 'text-rose-300' : severity === 'warn' ? 'text-amber-300' : 'text-zinc-300'
 }
 
-const FILE_REF = /([^\s():]+\.cs)(?:\((\d+),(\d+)\)|:(\d+))/g
+const FILE_REF = /((?:[A-Za-z]:)?[^\s():'"<>]+\.(?:cs|shader|hlsl|cginc|compute|uss|uxml|json|asmdef|asset|prefab|unity|mat|anim|controller|ts|tsx|js|mjs|py))(?:\((\d+),(\d+)\)|:(\d+))/g
 
 export function renderWithLinks(
   text: string,
@@ -22,7 +22,6 @@ export function renderWithLinks(
   while ((m = FILE_REF.exec(text))) {
     const full = m[0]
     const rel = m[1]
-    if (rel.startsWith('/')) continue
     const line = m[2] !== undefined ? Number(m[2]) : Number(m[4])
     const col = m[3] !== undefined ? Number(m[3]) : 1
     if (m.index > last) out.push(text.slice(last, m.index))

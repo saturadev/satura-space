@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { History, X } from 'lucide-react'
 import { Tooltip } from '../ui/Tooltip'
+import { PathLink } from '../ui/PathLink'
 import { joinPath, type DiffSides } from '../../lib/git/scm-resource'
 import { noteViewMounted, noteViewUnmounted } from '../../lib/view-host-registry'
 import { useGitCommitRequests, useGitHistoryRequests } from '../../lib/git/history-request'
@@ -151,7 +152,7 @@ const GitScmBody = memo(function GitScmBody({
       data-scm-detail={diff || merge ? 'open' : 'closed'}
       data-scm-history={history ? 'on' : 'off'}
     >
-      {history && <HistoryBanner paths={history} onExit={() => setHistory(null)} />}
+      {history && <HistoryBanner paths={history} root={rootPath} projectPath={projectPath} onExit={() => setHistory(null)} />}
       <div className="flex min-h-0 flex-1">
         <div
           ref={sidebarRef}
@@ -232,7 +233,7 @@ const GitScmBody = memo(function GitScmBody({
   )
 })
 
-function HistoryBanner({ paths, onExit }: { paths: string[]; onExit: () => void }) {
+function HistoryBanner({ paths, root, projectPath, onExit }: { paths: string[]; root: string; projectPath?: string; onExit: () => void }) {
   const shown = paths.slice(0, 4)
   const rest = paths.length - shown.length
   return (
@@ -244,9 +245,16 @@ function HistoryBanner({ paths, onExit }: { paths: string[]; onExit: () => void 
       </span>
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
         {shown.map((p) => (
-          <span key={p} className="max-w-[260px] shrink-0 truncate rounded bg-white/10 px-1.5 py-px font-mono text-[11px] text-ink-2" title={p}>
+          <PathLink
+            key={p}
+            path={p}
+            bases={[root]}
+            projectPath={projectPath}
+            title={p}
+            className="max-w-[260px] shrink-0 rounded bg-white/10 px-1.5 py-px font-mono text-[11px] text-ink-2 hover:bg-white/15"
+          >
             {p}
-          </span>
+          </PathLink>
         ))}
         {rest > 0 && (
           <Tooltip label={paths.slice(4).join(', ')}>

@@ -12,7 +12,7 @@ import { UnityStagingPrefabIcon } from './unity-icons'
 const iconBtn = 'flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-2 transition-colors hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent'
 const solidBtn = 'flex h-5 w-5 shrink-0 items-center justify-center rounded bg-white/10 text-ink transition-colors hover:bg-white/15'
 const stopBtn = 'flex h-5 w-5 shrink-0 items-center justify-center rounded bg-amber-400/15 text-amber-300 transition-colors hover:bg-amber-400/25'
-const SOURCE = /(Assets\/[^\s:()]+\.cs):(\d+)/
+const SOURCE = /((?:Assets|Packages)\/[^\s:()]+\.\w+|(?:\/|[A-Za-z]:[\\/])[^\s:()]+\.\w+):(\d+)/
 const REPORT_EVERY_MS = 400
 const memory: { showPath: boolean; picked: string | null } = { showPath: true, picked: null }
 const PANEL_MIN = 180
@@ -335,6 +335,7 @@ export function StagingPanel({
   onStop,
   onOpen,
   onSource,
+  onItem,
   onScene,
   onTrails,
   fetchReport,
@@ -347,6 +348,7 @@ export function StagingPanel({
   onStop: (path: string) => void
   onOpen: (file: string) => void
   onSource: (file: string, line: number) => void
+  onItem?: (path: string, scene: string) => void
   onScene: (path: string) => void
   onTrails: (trails: StagingTrail[] | null) => void
   fetchReport: (path: string) => Promise<TunerStagingReport | null>
@@ -459,7 +461,18 @@ export function StagingPanel({
               <div key={item.path} data-staging-item={item.group}>
                 <div className="flex h-6 items-center gap-1.5 px-2 text-ink-2" data-ti-tip={item.path}>
                   <UnityStagingPrefabIcon size={14} className="shrink-0 text-violet-300" />
-                  <span className="min-w-0 truncate">{item.group}</span>
+                  {onItem ? (
+                    <button
+                      type="button"
+                      data-staging-item-open
+                      onClick={() => onItem(item.path, item.scene)}
+                      className="min-w-0 cursor-pointer truncate text-left underline decoration-white/20 underline-offset-2 hover:text-ink hover:decoration-white/60"
+                    >
+                      {item.group}
+                    </button>
+                  ) : (
+                    <span className="min-w-0 truncate">{item.group}</span>
+                  )}
                   {item.scenarios.length === 0 && <span className="shrink-0 text-ink-3">no scenarios</span>}
                 </div>
                 {item.scenarios.map((sc) => {

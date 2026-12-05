@@ -21,6 +21,7 @@ import {
   type WorkspaceMergeEditorInputModel
 } from '../../../lib/git/merge/mergeEditorInputModel'
 import { Tooltip } from '../../ui/Tooltip'
+import { PathLink } from '../../ui/PathLink'
 import { FloatingMenu, MenuSeparator, menuItemClass } from '../../ui/FloatingMenu'
 import { gitScmApi } from '../use-scm-repository'
 import { isMac } from '../use-list-selection'
@@ -384,7 +385,11 @@ export function ScmMergeEditor({
           {title}
           {dirty && <span className="ml-1.5 text-ink-3">●</span>}
         </span>
-        <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{path}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-ink-3">
+          <PathLink path={path} bases={[root]} title={`Open ${path}`}>
+            {path}
+          </PathLink>
+        </span>
         {session && (
           <div className="flex shrink-0 items-center gap-0.5">
             {onOpenFile && (

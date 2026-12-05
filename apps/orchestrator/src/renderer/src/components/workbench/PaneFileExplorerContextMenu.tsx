@@ -88,6 +88,14 @@ export function PaneFileExplorerContextMenu({
         New Folder
       </button>
 
+      {isRoot && (
+        <>
+          <MenuSeparator />
+          <button className={menuItemClass} onClick={run(onReveal)}>
+            {isMac ? 'Reveal in Finder' : 'Reveal in File Manager'}
+          </button>
+        </>
+      )}
       {!isRoot && (
         <>
           <MenuSeparator />

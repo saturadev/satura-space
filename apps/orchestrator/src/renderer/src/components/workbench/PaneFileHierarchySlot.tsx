@@ -827,12 +827,14 @@ export function PaneFileHierarchySlot({
         }}
         className="flex h-8 shrink-0 items-center px-3"
       >
-        <span
-          className="min-w-0 flex-1 truncate pr-2 text-xs font-medium text-ink-2"
-          title={rootPath}
+        <button
+          type="button"
+          onClick={() => void window.api.shell.showItemInFolder(rootPath)}
+          className="min-w-0 flex-1 cursor-pointer truncate pr-2 text-left text-xs font-medium text-ink-2 hover:text-ink"
+          title={`${rootPath} · click to show in Finder`}
         >
           {captureText(pathBasename(rootPath)) || rootPath}
-        </span>
+        </button>
         <button
           onClick={() => {
             if (lastViewerFile) reveal(lastViewerFile)

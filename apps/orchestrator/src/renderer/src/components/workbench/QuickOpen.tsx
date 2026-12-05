@@ -5,6 +5,7 @@ import { pathBasename } from '../../lib/path'
 import { rankQuickOpenFiles } from '../../lib/quick-open/quick-open-search'
 import { useWorktreeFileList } from '../../lib/quick-open/use-worktree-file-list'
 import { openFileFromExplorer } from '../../lib/editor/open-file-from-explorer'
+import { revealFolder } from '../../lib/editor/open-path'
 
 function looksLikePath(query: string): boolean {
   return /^['"]?(~|\/)/.test(query.trim())
@@ -76,6 +77,10 @@ function QuickOpenInner() {
   }
   const openRel = (rel: string): void => {
     openAbs(target.rootPath ? `${target.rootPath}/${rel}` : rel)
+  }
+  const revealDir = (dir: string): void => {
+    if (!revealFolder(dir, target.rootPath)) void window.api.shell.showItemInFolder(dir)
+    closeQuickOpen()
   }
   const activate = (item: QItem): void => {
     if (item.kind === 'path') openAbs(item.abs)
@@ -149,7 +154,15 @@ function QuickOpenInner() {
               <p className="px-4 py-2 text-xs text-zinc-500">Checking path…</p>
             ) : pathInfo.isDirectory ? (
               <p className="px-4 py-2 text-xs text-zinc-500">
-                That&rsquo;s a folder, not a file — <span className="text-zinc-400">{pathInfo.resolved}</span>
+                That&rsquo;s a folder, not a file —{' '}
+                <button
+                  type="button"
+                  onClick={() => revealDir(pathInfo.resolved)}
+                  title={`Reveal ${pathInfo.resolved} in the Explorer`}
+                  className="cursor-pointer text-zinc-400 underline decoration-white/20 underline-offset-2 hover:text-zinc-200 hover:decoration-white/60"
+                >
+                  {pathInfo.resolved}
+                </button>
               </p>
             ) : (
               <p className="px-4 py-2 text-xs text-zinc-500">No file at that path</p>

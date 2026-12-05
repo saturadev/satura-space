@@ -1,14 +1,17 @@
+import { useSyncExternalStore } from 'react'
 import type { IBufferLine, ILink, ILinkProvider, Terminal } from '@xterm/xterm'
 import { linkLookup } from '@shared/remote-term'
 import {
   findFileLinksInRows,
+  findPlainPathLinksInRows,
   findUrlLinksInRows,
-  resolveTerminalPath,
   type LinkRow,
   type RowLink
 } from './terminal-file-paths'
 import { isLinkActivation } from './terminal-links'
-import { openFileInApp } from '../editor/open-file'
+import { pathKind, resolvePath } from '../editor/open-path'
+import { toPosixPath } from '../path'
+import { useAppStore } from '../../store'
 
 const ROW_WINDOW = 12
 
@@ -28,28 +31,115 @@ function readRow(term: Terminal, line: IBufferLine): LinkRow {
   return { text, cells, wrapped: line.isWrapped }
 }
 
-async function openFileLink(
-  ptyId: string,
-  cwd: string | undefined,
-  link: RowLink,
-  event: MouseEvent
-): Promise<void> {
-  const target = resolveTerminalPath(link.path, cwd)
-  if (!target) return
-  const info = await window.api.fs.statPath(target)
-  if (!info.exists || !info.isFile) return
-  if (event.shiftKey) {
-    await window.api.shell.showItemInFolder(info.resolved)
-    return
+const STAT_TTL_MS = 5000
+const CWD_TTL_MS = 2000
+const STAT_CACHE_MAX = 500
+
+export interface ResolvedTerminalPath {
+  path: string
+  isDirectory: boolean
+}
+
+export interface TerminalPathMenuState extends ResolvedTerminalPath {
+  ptyId?: string
+  line?: number
+  column?: number
+  root?: string
+  x: number
+  y: number
+}
+
+let menu: TerminalPathMenuState | null = null
+const menuSubs = new Set<() => void>()
+
+function setMenu(next: TerminalPathMenuState | null): void {
+  menu = next
+  for (const s of [...menuSubs]) s()
+}
+
+export function useTerminalPathMenu(): TerminalPathMenuState | null {
+  return useSyncExternalStore(
+    (cb) => {
+      menuSubs.add(cb)
+      return () => menuSubs.delete(cb)
+    },
+    () => menu
+  )
+}
+
+export function showTerminalPathMenu(next: TerminalPathMenuState): void {
+  setMenu(next)
+}
+
+export function dismissTerminalPathMenu(): void {
+  setMenu(null)
+}
+
+const statCache = new Map<string, { at: number; hit: Promise<ResolvedTerminalPath | null> }>()
+
+export function resolveTerminalPathCached(path: string, bases: string[]): Promise<ResolvedTerminalPath | null> {
+  const key = pathKind(path) === 'relative' ? `${bases.join('\n')}\n${path}` : path
+  const now = Date.now()
+  const cached = statCache.get(key)
+  if (cached && now - cached.at < STAT_TTL_MS) return cached.hit
+  const hit = resolvePath(path, bases).catch(() => null)
+  statCache.delete(key)
+  statCache.set(key, { at: now, hit })
+  while (statCache.size > STAT_CACHE_MAX) {
+    const oldest = statCache.keys().next().value
+    if (oldest === undefined) break
+    statCache.delete(oldest)
   }
-  openFileInApp({
-    file: info.resolved,
-    line: link.line,
-    column: link.column,
-    ptyId,
-    preview: true,
-    source: 'terminal'
-  })
+  return hit
+}
+
+const cwdCache = new Map<string, { at: number; cwd: Promise<string> }>()
+
+function liveCwd(ptyId: string): Promise<string> {
+  const now = Date.now()
+  const cached = cwdCache.get(ptyId)
+  if (cached && now - cached.at < CWD_TTL_MS) return cached.cwd
+  const cwd = window.api.pty
+    .info(ptyId)
+    .then((info) => (info?.cwd ? toPosixPath(info.cwd) : ''))
+    .catch(() => '')
+  cwdCache.set(ptyId, { at: now, cwd })
+  return cwd
+}
+
+export function terminalRoot(ptyId?: string, fallback?: string): string | undefined {
+  if (ptyId) {
+    const s = useAppStore.getState()
+    for (const [workspaceId, tabs] of Object.entries(s.tabsByWorkspace)) {
+      const tab = tabs.find((t) => t.ptyId === ptyId)
+      if (!tab) continue
+      const wt = s.worktreesByWorkspace[workspaceId]?.find((w) => w.id === tab.worktreeId)
+      if (wt?.path) return toPosixPath(wt.path).replace(/\/+$/, '')
+    }
+  }
+  return fallback ? toPosixPath(fallback).replace(/\/+$/, '') : undefined
+}
+
+export async function terminalPathBases(ptyId: string, spawnCwd?: string): Promise<string[]> {
+  const live = await liveCwd(ptyId)
+  const out: string[] = []
+  for (const b of [live, spawnCwd ? toPosixPath(spawnCwd) : '', terminalRoot(ptyId) ?? '']) {
+    const base = b.replace(/\/+$/, '') || (b ? '/' : '')
+    if (base && !out.includes(base)) out.push(base)
+  }
+  return out
+}
+
+function onRow(link: RowLink, from: number, y: number): boolean {
+  return y >= link.start.row + from && y <= link.end.row + from
+}
+
+function linksOverlap(a: RowLink, b: RowLink): boolean {
+  return comparePos(a.start, b.end) <= 0 && comparePos(a.end, b.start) >= 0
+}
+
+function comparePos(a: { row: number; x: number }, b: { row: number; x: number }): number {
+  return a.row - b.row || a.x - b.x
 }
 
 export function createFilePathLinkProvider(
@@ -59,34 +149,52 @@ export function createFilePathLinkProvider(
 ): ILinkProvider {
   return {
     provideLinks(bufferLineNumber, callback) {
-      const buffer = term.buffer.active
       const y = bufferLineNumber - 1
-      const from = Math.max(0, y - ROW_WINDOW)
-      const to = Math.min(buffer.length - 1, y + ROW_WINDOW)
-      const rows: LinkRow[] = []
-      for (let r = from; r <= to; r++) {
-        const line = buffer.getLine(r)
-        rows.push(line ? readRow(term, line) : { text: '', cells: [], wrapped: false })
+      const { rows, from } = rowsAround(term, y)
+      const files = findFileLinksInRows(rows, term.cols)
+      const plain = findPlainPathLinksInRows(rows, term.cols).filter((p) => !files.some((f) => linksOverlap(f, p)))
+      const urls = findUrlLinksInRows(rows, term.cols)
+      const found = [...files, ...plain].filter((l) => onRow(l, from, y) && !urls.some((u) => linksOverlap(u, l)))
+      if (!found.length) {
+        callback(undefined)
+        return
       }
-      const links: ILink[] = []
-      for (const link of findFileLinksInRows(rows, term.cols)) {
-        const startRow = link.start.row + from
-        const endRow = link.end.row + from
-        if (y < startRow || y > endRow) continue
-        links.push({
-          range: {
-            start: { x: link.start.x + 1, y: startRow + 1 },
-            end: { x: link.end.x + 1, y: endRow + 1 }
-          },
-          text: link.path,
-          decorations: { pointerCursor: true, underline: true },
-          activate: (event) => {
-            if (!isLinkActivation(event)) return
-            void openFileLink(ptyId, getCwd(), link, event).catch(() => {})
-          }
+      const spawnCwd = getCwd()
+      void terminalPathBases(ptyId, spawnCwd)
+        .then((bases) => Promise.all(found.map((l) => resolveTerminalPathCached(l.path, bases))))
+        .then((hits) => {
+          const links: ILink[] = []
+          found.forEach((link, i) => {
+            const hit = hits[i]
+            if (!hit) return
+            links.push({
+              range: {
+                start: { x: link.start.x + 1, y: link.start.row + from + 1 },
+                end: { x: link.end.x + 1, y: link.end.row + from + 1 }
+              },
+              text: link.path,
+              decorations: { pointerCursor: true, underline: true },
+              activate: (event) => {
+                if (!isLinkActivation(event)) return
+                if (event.shiftKey) {
+                  void window.api.shell.showItemInFolder(hit.path).catch(() => {})
+                  return
+                }
+                showTerminalPathMenu({
+                  ...hit,
+                  ptyId,
+                  line: hit.isDirectory ? undefined : link.line,
+                  column: hit.isDirectory ? undefined : link.column,
+                  root: terminalRoot(ptyId, spawnCwd),
+                  x: event.clientX,
+                  y: event.clientY
+                })
+              }
+            })
+          })
+          callback(links.length ? links : undefined)
         })
-      }
-      callback(links.length ? links : undefined)
+        .catch(() => callback(undefined))
     }
   }
 }

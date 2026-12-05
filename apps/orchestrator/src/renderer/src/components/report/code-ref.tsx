@@ -1,5 +1,5 @@
 import { Children, Fragment, cloneElement, isValidElement, useEffect, useState, type ReactElement, type ReactNode } from 'react'
-import { findCodeRefs, type CodeRefResolution } from '@shared/report-code'
+import { findCodeRefs, isTextPath, type CodeRefResolution } from '@shared/report-code'
 import type { ReportApi, ReportBridge } from './report-context'
 import { useReport } from './report-context'
 
@@ -110,9 +110,11 @@ export function CodeRef({
   const ref = String(path ?? '').trim()
   const res = useCodeRef(api, ref)
   const label = children ?? `${ref}${line ? `:${line}${endLine && endLine > line ? `-${endLine}` : ''}` : ''}`
-  if (res?.status === 'missing') {
+  const exported = !!api.host.exported
+  const viewable = res?.status === 'ambiguous' || (res?.status === 'ok' && (!exported || (!res.dir && isTextPath(res.rel ?? ref))))
+  if (res?.status === 'missing' || (res && !viewable)) {
     return (
-      <span className="rk-cref missing" title={`${ref} isn't in this project`} data-code-ref={ref} data-code-ref-status="missing">
+      <span className={`rk-cref ${res.status === 'missing' ? 'missing' : 'static'}`} title={res.status === 'missing' ? `${ref} isn't in this project` : res.abs ?? ref} data-code-ref={ref} data-code-ref-status={res.status}>
         {label}
       </span>
     )
@@ -123,15 +125,32 @@ export function CodeRef({
       className="rk-cref"
       data-code-ref={ref}
       data-code-ref-status={res?.status ?? 'pending'}
-      title={res?.status === 'ambiguous' ? `${res.candidates?.length ?? 0} files match` : res?.rel ?? ref}
+      data-code-ref-dir={res?.dir ? '' : undefined}
+      title={res?.status === 'ambiguous' ? `${res.candidates?.length ?? 0} files match` : res?.abs ?? res?.rel ?? ref}
       onClick={(e) => {
         e.stopPropagation()
         e.preventDefault()
-        api.host.showCode({ ref, line, endLine })
+        if (!exported && res?.status === 'ok' && res.abs) api.host.openFile(res.abs, line)
+        else api.host.showCode({ ref, line, endLine })
       }}
     >
       {label}
     </button>
+  )
+}
+
+export function openRefIn(api: ReportApi, ref: string, line?: number, endLine?: number): void {
+  if (api.host.exported) {
+    api.host.showCode({ ref, line, endLine })
+    return
+  }
+  void api.bridge.codeRefs(api.host.file, api.host.root || undefined, [ref]).then(
+    (map) => {
+      const r = map[ref]
+      if (r?.status === 'ok' && r.abs) api.host.openFile(r.abs, line)
+      else api.host.showCode({ ref, line, endLine })
+    },
+    () => api.host.showCode({ ref, line, endLine })
   )
 }
 

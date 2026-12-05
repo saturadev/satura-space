@@ -1,7 +1,8 @@
 import { promises as fsp } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { CodeFileResult, CodeRefResolution } from '@shared/report-code'
-import { CODE_EXTENSIONS } from '@shared/report-code'
+import { LINKED_EXTENSIONS, isTextPath } from '@shared/report-code'
 
 const MAX_BYTES = 2 * 1024 * 1024
 const MAX_FILES = 150_000
@@ -26,7 +27,7 @@ export function projectRootOf(reportFile: string, fallback?: string): string {
 
 function isCodeFile(name: string): boolean {
   const dot = name.lastIndexOf('.')
-  return dot > 0 && CODE_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())
+  return dot > 0 && LINKED_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())
 }
 
 async function walk(root: string, start: string, out: string[]): Promise<void> {
@@ -74,36 +75,48 @@ function buildIndex(root: string): Promise<Index> {
   return job
 }
 
-async function realInside(root: string, file: string): Promise<string | null> {
+async function entryInside(root: string, file: string): Promise<{ real: string; rel: string; dir: boolean } | null> {
   try {
     const [realRoot, real] = await Promise.all([fsp.realpath(root), fsp.realpath(file)])
     const rel = relative(realRoot, real)
-    if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null
+    if (rel.startsWith('..') || isAbsolute(rel)) return null
     const st = await fsp.stat(real)
-    return st.isFile() ? real : null
+    if (st.isDirectory()) return { real, rel: rel.split(sep).join('/'), dir: true }
+    return st.isFile() && rel ? { real, rel: rel.split(sep).join('/'), dir: false } : null
   } catch {
     return null
   }
 }
 
+async function realInside(root: string, file: string): Promise<string | null> {
+  const e = await entryInside(root, file)
+  return e && !e.dir ? e.real : null
+}
+
+function hit(root: string, ref: string, rel: string, dir: boolean): CodeRefResolution {
+  return { ref, status: 'ok', rel, abs: rel ? `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/${rel}` : root, ...(dir ? { dir: true } : {}) }
+}
+
 async function resolveOne(root: string, ref: string): Promise<CodeRefResolution> {
-  const clean = ref.replace(/\\/g, '/').replace(/^\.\//, '').trim()
+  let clean = ref.replace(/\\/g, '/').replace(/^\.\//, '').trim()
   if (!clean || clean.includes('\0')) return { ref, status: 'missing' }
+  if (clean === '~' || clean.startsWith('~/')) clean = `${homedir().replace(/\\/g, '/')}${clean.slice(1)}`
   if (isAbsolute(clean)) {
-    const real = await realInside(root, clean)
-    return real ? { ref, status: 'ok', rel: relative(root, clean).replace(/\\/g, '/') } : { ref, status: 'missing' }
+    const e = await entryInside(root, clean)
+    return e ? hit(root, ref, e.rel, e.dir) : { ref, status: 'missing' }
   }
   if (clean.split('/').includes('..')) return { ref, status: 'missing' }
   if (clean.includes('/')) {
     for (const rel of [clean, `Assets/${clean}`, `Packages/${clean}`]) {
-      if (await realInside(root, join(root, rel))) return { ref, status: 'ok', rel }
+      const e = await entryInside(root, join(root, rel))
+      if (e) return hit(root, ref, e.rel, e.dir)
     }
   }
   const index = await buildIndex(root)
   const name = clean.slice(clean.lastIndexOf('/') + 1).toLowerCase()
   const tail = `/${clean.toLowerCase()}`
   const found = (index.byName.get(name) ?? []).filter((rel) => !clean.includes('/') || `/${rel.toLowerCase()}`.endsWith(tail))
-  if (found.length === 1) return { ref, status: 'ok', rel: found[0] }
+  if (found.length === 1) return hit(root, ref, found[0], false)
   if (found.length > 1) return { ref, status: 'ambiguous', candidates: found.slice(0, 30) }
   return { ref, status: 'missing' }
 }
@@ -123,7 +136,7 @@ export async function resolveCodeRefs(
 export async function readCodeFile(reportFile: string, fallbackRoot: string | undefined, rel: string): Promise<CodeFileResult> {
   const root = projectRootOf(reportFile, fallbackRoot)
   const res = await resolveOne(root, String(rel ?? ''))
-  if (res.status !== 'ok' || !res.rel) return { ok: false, error: res.status === 'ambiguous' ? 'ambiguous' : 'missing', candidates: res.candidates }
+  if (res.status !== 'ok' || !res.rel || res.dir || !isTextPath(res.rel)) return { ok: false, error: res.status === 'ambiguous' ? 'ambiguous' : 'missing', candidates: res.candidates }
   const real = await realInside(root, join(root, res.rel))
   if (!real) return { ok: false, error: 'missing' }
   const st = await fsp.stat(real)

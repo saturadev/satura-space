@@ -420,7 +420,7 @@ function Details({ project, row, s }: { project: string; row: AssetRow; s: Panel
                 <Check className="h-3.5 w-3.5 text-accent" strokeWidth={2.5} />
                 In the project
               </span>
-              <span className="break-all font-mono text-[10.5px] text-ink-3">{importedPath}</span>
+              <button type="button" data-assets-open={importedPath} onClick={() => plugin.openFile(importedPath, project)} className="break-all text-left font-mono text-[10.5px] text-ink-3 underline decoration-white/20 underline-offset-2 hover:text-ink">{importedPath}</button>
               {result?.tris !== undefined && result.size && (
                 <span className="text-ink-3">
                   {result.tris.toLocaleString()} tris · {result.size.map((n) => n.toFixed(2)).join(' × ')} m
@@ -512,7 +512,7 @@ function PhoneDetails({ project, row, s }: { project: string; row: AssetRow; s: 
                 In the project
                 {result?.tris !== undefined && result.size && <span className="ml-auto truncate pl-2 font-normal text-ink-3">{result.tris.toLocaleString()} tris</span>}
               </span>
-              <span className="line-clamp-2 break-all font-mono text-[11px] text-ink-3">{importedPath}</span>
+              <button type="button" data-assets-open={importedPath} onClick={() => plugin.openFile(importedPath, project)} className="line-clamp-2 break-all text-left font-mono text-[11px] text-ink-3 underline decoration-white/20 underline-offset-2 active:text-ink">{importedPath}</button>
             </div>
           )}
           {failed && (

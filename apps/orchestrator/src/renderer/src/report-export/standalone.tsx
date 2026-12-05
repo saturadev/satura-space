@@ -269,6 +269,7 @@ function PageView({ page, loc, go }: { page: Page; loc: ReportLocation | null; g
         if (!goRef.current(f, l)) setToast((prev) => ({ text: "That report isn't in this export", n: (prev?.n ?? 0) + 1 }))
       },
       openFile: () => {},
+      exported: true,
       showImage: (u: string, alt?: string, gallery?: ImageGallery, hint?: ImageHint) => setOverlay({ kind: 'image', url: u, alt: alt ?? '', gallery, path: hint?.path, size: hint?.size }),
       showCode: (target) => setOverlay({ kind: 'code', ...target }),
       copyLink

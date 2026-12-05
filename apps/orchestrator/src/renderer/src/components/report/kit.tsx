@@ -30,7 +30,7 @@ import { Activatable } from './Activatable'
 import { ExpandButton, Fullscreen } from './Fullscreen'
 import { SavedChip } from './saved-chip'
 import { CardFooter, CardHeader, CardRow, CardRows, CopyAction, HoverCard } from '../ui/HoverCard'
-import { CodeRef, linkify, linkifyText, remarkCodeRefs } from './code-ref'
+import { CodeRef, linkify, linkifyText, openRefIn, remarkCodeRefs } from './code-ref'
 import { imageAspect, noteImageAspect } from './report-view-state'
 import { fmtTime } from './zoom-pan'
 import { VideoSyncContext } from './video-sync'
@@ -1191,9 +1191,7 @@ export function Log({ lines, title, video, height }: { lines: LogLine[] | string
   })
   let cur = -1
   if (frame != null) rows.forEach((r, i) => r.f != null && r.f <= frame && (cur = i))
-  const open = (rel: string, line: number): void => {
-    api.host.showCode({ ref: rel, line })
-  }
+  const open = (rel: string, line: number): void => openRefIn(api, rel, line)
   return (
     <Card title={title ?? (all.length > MAX_LOG_LINES ? `Last ${MAX_LOG_LINES} of ${all.length} lines` : undefined)}>
       <Activatable kind="scroll">
@@ -1856,7 +1854,11 @@ function FileRow({ f }: { f: FileChange }): ReactElement {
           {st.letter}
         </span>
         <span className="rk-file-path" onClick={(e) => e.stopPropagation()}>
-          {f.from && <span className="rk-file-from">{f.from} → </span>}
+          {f.from && (
+            <span className="rk-file-from">
+              <CodeRef path={f.from} /> →{' '}
+            </span>
+          )}
           {f.status === 'deleted' ? <span>{f.path}</span> : <CodeRef path={f.path} />}
         </span>
         <span className="rk-file-diff">
@@ -2287,7 +2289,9 @@ function GitFileRow({ f, data, open, onToggle, sideBySide }: { f: GitFile; data:
           {st.letter}
         </span>
         <span className="rk-file-path" title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
-          <span className="rk-gd-base">{base}</span>
+          <span className="rk-gd-base" onClick={(e) => e.stopPropagation()}>
+            {f.status === 'deleted' ? base : <CodeRef path={f.path}>{base}</CodeRef>}
+          </span>
           <span className="rk-file-from"> {f.oldPath ? `${f.oldPath} → ${dir}` : dir}</span>
         </span>
         <span className="rk-file-diff">

@@ -17,11 +17,22 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Row({ icon, name, path, note }: { icon: ReactNode; name: string; path: string; note?: string }) {
+function Row({ icon, name, path, note, onOpen }: { icon: ReactNode; name: string; path: string; note?: string; onOpen?: (path: string) => void }) {
   return (
     <div className="flex min-w-0 items-center gap-1.5 py-0.5" data-unsaved-item={path} title={path}>
       <span className="shrink-0 text-zinc-500">{icon}</span>
-      <span className="truncate text-xs text-zinc-200">{name}</span>
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={() => onOpen(path)}
+          title={`Open ${path}`}
+          className="min-w-0 cursor-pointer truncate text-left text-xs text-zinc-200 underline decoration-white/20 underline-offset-2 hover:text-zinc-50 hover:decoration-white/60"
+        >
+          {name}
+        </button>
+      ) : (
+        <span className="truncate text-xs text-zinc-200">{name}</span>
+      )}
       {note && <span className="shrink-0 rounded bg-white/5 px-1 text-[10px] text-zinc-400">{note}</span>}
     </div>
   )
@@ -33,7 +44,8 @@ export function UnsavedMarker({
   busy,
   compact = false,
   onSave,
-  onDiscard
+  onDiscard,
+  onOpen
 }: {
   unsaved: TunerUnsaved
   playing: boolean
@@ -41,6 +53,7 @@ export function UnsavedMarker({
   compact?: boolean
   onSave: () => void
   onDiscard: (el: HTMLElement) => void
+  onOpen?: (path: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -48,6 +61,12 @@ export function UnsavedMarker({
   useDismiss(ref, () => setOpen(false), open)
   const n = unsavedCount(unsaved)
   useFloating(ref.current, listRef, { placement: 'top-end', gap: 4 }, open && n > 0)
+  const openItem = onOpen
+    ? (p: string): void => {
+        setOpen(false)
+        onOpen(p)
+      }
+    : undefined
   const items = [...unsaved.scenes, ...unsaved.prefabs, ...unsaved.assets.map((a) => a.path)]
   const saveTip =
     n === 0
@@ -86,21 +105,21 @@ export function UnsavedMarker({
           {unsaved.scenes.length > 0 && (
             <Group title={unsaved.scenes.length === 1 ? 'Scene' : 'Scenes'}>
               {unsaved.scenes.map((s) => (
-                <Row key={s} icon={<UnitySceneIcon className="h-3 w-3" />} name={sceneName(s)} path={s} />
+                <Row key={s} icon={<UnitySceneIcon className="h-3 w-3" />} name={sceneName(s)} path={s} onOpen={openItem} />
               ))}
             </Group>
           )}
           {unsaved.prefabs.length > 0 && (
             <Group title={unsaved.prefabs.length === 1 ? 'Prefab' : 'Prefabs'}>
               {unsaved.prefabs.map((p) => (
-                <Row key={p} icon={<Box className="h-3 w-3" />} name={fileName(p).replace(/\.prefab$/, '')} path={p} />
+                <Row key={p} icon={<Box className="h-3 w-3" />} name={fileName(p).replace(/\.prefab$/, '')} path={p} onOpen={openItem} />
               ))}
             </Group>
           )}
           {unsaved.assets.length > 0 && (
             <Group title={unsaved.assets.length === 1 ? 'Asset' : 'Assets'}>
               {unsaved.assets.map((a) => (
-                <Row key={a.path} icon={<FileBox className="h-3 w-3" />} name={fileName(a.path)} path={a.path} note={a.created ? 'new' : undefined} />
+                <Row key={a.path} icon={<FileBox className="h-3 w-3" />} name={fileName(a.path)} path={a.path} note={a.created ? 'new' : undefined} onOpen={openItem} />
               ))}
             </Group>
           )}

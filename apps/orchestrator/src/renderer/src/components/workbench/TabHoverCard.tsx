@@ -16,6 +16,7 @@ import { useScratchpadPick } from '../../lib/unity/scratchpads'
 import { useScratchpadView } from '../scratchpad/scratchpad-status'
 import type { ScratchpadInfo } from '@shared/scratchpads'
 import { CardFooter, CardHeader, CardRow, CardRows, CopyAction } from '../ui/HoverCard'
+import { PathLink } from '../ui/PathLink'
 import { usePtyAgent } from './agent-line'
 import { PanelIcon } from './PanelIcon'
 
@@ -64,7 +65,9 @@ function shownPath(path: string, root: string, home: string): string {
 function PathRow({ label, path, root, home }: { label: string; path: string; root: string; home: string }): ReactElement {
   return (
     <CardRow label={label} mono nowrap full={path}>
-      {shortenPath(shownPath(path, root, home), 40)}
+      <PathLink path={path} className="max-w-full">
+        {shortenPath(shownPath(path, root, home), 40)}
+      </PathLink>
     </CardRow>
   )
 }

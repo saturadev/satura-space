@@ -112,6 +112,7 @@ export interface ReportHost {
   setTitle: (title: string) => void
   openReport: (file: string, loc: ReportLocation) => void
   openFile: (path: string, line?: number, column?: number) => void
+  exported?: boolean
   showImage: (src: string, alt?: string, gallery?: ImageGallery, hint?: ImageHint) => void
   showCode: (target: { ref: string; line?: number; endLine?: number }) => void
   copyLink: (url: string) => void

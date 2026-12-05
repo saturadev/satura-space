@@ -65,6 +65,7 @@ import { BarXScroll } from '../../workbench/BarXScroll'
 import { noteRender } from '../../../lib/tuner/perf'
 import { zoomOf } from '../../../lib/css-zoom'
 import { PendingState } from '../../ui/PendingState'
+import { PathLink } from '../../ui/PathLink'
 
 const RULER_H = 22
 const CLIP_PICK_MAX_MS = 8000
@@ -2067,7 +2068,8 @@ export function AnimatorTimeline({
             {owner && (
               <span className="min-w-0 truncate" data-anim-owner-label>
                 {owner.name} · {owner.kind === 'animator' ? `Animator${owner.note === 'override' ? ' (override)' : ''}` : 'Animation (legacy)'}
-                {clip?.path ? ` · ${clip.path}` : ''}
+                {clip?.path ? ' · ' : ''}
+                {clip?.path && (clip.path.includes('/') ? <PathLink path={clip.path} projectPath={projectPath} title={`Open ${clip.path}`} className="inline max-w-full align-bottom" /> : clip.path)}
               </span>
             )}
             {Object.keys(anim.pending).length > 0 && (
