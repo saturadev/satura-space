@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Activity as ActivityIcon, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Gamepad2, GitCompare, Hammer, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench } from 'lucide-react'
+import { Activity as ActivityIcon, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, GitCompare, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench } from 'lucide-react'
 import { debugLog, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin } from '@satura/plugin'
 import type { Finding, FindingStatus, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
 
@@ -81,14 +81,12 @@ function onUpdate(ev: UpdateEvent): void {
   }
 }
 
-const ROLE: Record<StepRole, { label: string; icon: typeof Hammer; cls: string }> = {
+const ROLE: Record<StepRole, { label: string; icon: typeof Wrench; cls: string }> = {
   research: { label: 'Research', icon: Search, cls: 'bg-slate-400/15 text-slate-200 ring-slate-300/25' },
-  build: { label: 'Build', icon: Hammer, cls: 'bg-sky-400/15 text-sky-200 ring-sky-300/25' },
-  logic: { label: 'Logic', icon: Wrench, cls: 'bg-amber-400/15 text-amber-200 ring-amber-300/25' },
+  code: { label: 'Code', icon: Wrench, cls: 'bg-sky-400/15 text-sky-200 ring-sky-300/25' },
   visual: { label: 'Visual', icon: Palette, cls: 'bg-pink-400/15 text-pink-200 ring-pink-300/25' },
   fix: { label: 'Fix', icon: Bug, cls: 'bg-orange-400/15 text-orange-200 ring-orange-300/25' },
-  'critic-diff': { label: 'Diff critic', icon: GitCompare, cls: 'bg-violet-400/15 text-violet-200 ring-violet-300/25' },
-  'critic-gameplay': { label: 'Gameplay critic', icon: Gamepad2, cls: 'bg-violet-400/15 text-violet-200 ring-violet-300/25' },
+  'critic-code': { label: 'Code critic', icon: GitCompare, cls: 'bg-violet-400/15 text-violet-200 ring-violet-300/25' },
   'critic-visual': { label: 'Visual critic', icon: Eye, cls: 'bg-violet-400/15 text-violet-200 ring-violet-300/25' }
 }
 
@@ -304,7 +302,7 @@ function Chip({ children, className = '' }: { children: ReactNode; className?: s
 }
 
 function RoleChip({ role }: { role: StepRole }) {
-  const r = ROLE[role]
+  const r = ROLE[role] ?? ROLE.code
   const Icon = r.icon
   return (
     <Chip className={`ring-1 ring-inset ${r.cls}`}>
@@ -729,7 +727,7 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
       <VisualBlock task={task} projectPath={projectPath} />
       <div className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-4">
         <Stat label="Steps" value={`${done} / ${task.steps.length}`} />
-        <Stat label="Current step" value={current ? `${current.id} · ${ROLE[current.role].label}` : shown === 'done' ? 'Finished' : '—'} />
+        <Stat label="Current step" value={current ? `${current.id} · ${(ROLE[current.role] ?? ROLE.code).label}` : shown === 'done' ? 'Finished' : '—'} />
         <Stat label="Open findings" value={String(open.length)} tone={open.length ? 'warn' : undefined} />
         <Stat label="Blockers" value={String(blockers)} tone={blockers ? 'error' : undefined} />
       </div>

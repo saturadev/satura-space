@@ -1,6 +1,6 @@
 ---
 name: ai-gamedev-complextask
-description: Runs a complex game task (one that needs several agents) inside Satura Space. Interviews the user with the Claude Code questionnaire, writes the plan as a report tab, gets it approved in chat, runs fresh subagents in the planned order with a diff critic, a gameplay critic driven by handles and a code-blind visual critic, routes findings to fixers and reports live to the Complex Task tab. Use on /ai-gamedev-complextask or for a feature that spans code, visuals and checks.
+description: Runs a complex game task (one that needs several agents) inside Satura Space. Interviews the user with the Claude Code questionnaire, writes the plan as a report tab, gets it approved in chat, runs fresh subagents in the planned order with a code critic that reviews the diff and plays the game through handles, and a code-blind visual critic, routes findings to fixers and reports live to the Complex Task tab. Use on /ai-gamedev-complextask or for a feature that spans code, visuals and checks.
 ---
 
 # AI gamedev: complex task
@@ -45,20 +45,17 @@ current. You never write game code while a plan runs: every change is made by a 
 | role | does | writes |
 |---|---|---|
 | `research` | finds and compares solutions | nothing |
-| `build` | a rough end-to-end slice | its owned paths |
-| `logic` | gameplay code, state, rules, from a repro or scenario | code only |
+| `code` | gameplay code, state, rules: the first rough end-to-end slice and every change after it, from a brief, repro or scenario | its owned code |
 | `visual` | materials, shaders, VFX, UI layout, animation, lighting, from references and captures | presentation only |
 | `fix` | a batch of findings of one area from one critic round | the files of its findings |
-| `critic-diff` | reviews `git diff` of the owned paths plus the brief; every finding has file:line | nothing |
-| `critic-gameplay` | plays via `unity.play`, handles, scenarios; builds an anomaly analyzer instead of reading logs; every finding has a repro and observed vs expected | nothing |
+| `critic-code` | reviews `git diff` of the owned paths against the brief (every such finding has file:line), then plays via `unity.play`, handles and scenarios and builds an anomaly analyzer instead of reading logs (every such finding has a repro and observed vs expected) | nothing |
 | `critic-visual` | sees only the brief, references and captures, never code; every finding has a capture and a target | nothing |
 
 - One writer at a time. Read-only steps may run in parallel; parallel writing only in scratchpads, merged back in its
   own step.
 - Order is `after`: no `after` = after the previous step, `after: []` starts at once, a shared `after` = parallel.
 - Each step owns its paths; two steps never own the same file at once.
-- Critics after every build stage: diff always, gameplay when behaviour changed, visual when the look changed. Visual
-  work also gets the gameplay critic.
+- Critics after every code or visual stage: `critic-code` always, `critic-visual` when the look changed.
 
 ## Running a step
 
@@ -94,19 +91,19 @@ on save.
 
 ## Routing findings
 
-Route by cause, not by where it shows (a sprite in the wrong place because the position is wrong is `logic`).
+Route by cause, not by where it shows (a sprite in the wrong place because the position is wrong is `code`).
 Fix in batches, not one fixer per finding: when the critics of a stage are done, group the findings to fix now into as
-few fix steps as possible. One batch per area (logic and gameplay fixers get repros, visual fixers get captures, so
-the two never share a fixer); split an area only when its files fall into groups that share nothing, and findings
+few fix steps as possible. One batch per area (code fixers get repros, visual fixers get captures, so the two never
+share a fixer); split an area only when its files fall into groups that share nothing, and findings
 that touch the same file always go to the same fixer. Batches with disjoint files may run in parallel in scratchpads.
 `const fix = await complextask.addStep(id, { title, role: 'fix', owns, before: '<next step>' })` with `owns` = the
 union of the batch's files, then `complextask.resolve(id, findingId, 'routed', { fixStep: fix })` for every finding in
-it. The fixer's brief lists every finding of the batch with its evidence and target. Logic fixers get the repros, no
+it. The fixer's brief lists every finding of the batch with its evidence and target. Code fixers get the repros, no
 screenshots; visual fixers get captures and presentation files only. Re-run once each critic that raised a finding in
-the batch, then `resolve(..., 'fixed' | 'regressed')` per finding. Blockers and majors before the next build step; minor and polish at the end. A finding two fix steps
+the batch, then `resolve(..., 'fixed' | 'regressed')` per finding. Blockers and majors before the next code step; minor and polish at the end. A finding two fix steps
 did not close goes back to the user with a rewritten brief.
 
-Finding fields: `area` logic | gameplay | visual; `severity` blocker | major | minor | polish. Full API: the
+Finding fields: `area` code | visual; `severity` blocker | major | minor | polish. Full API: the
 complextask page of the agent guide.
 
 ## Rules for you and every brief

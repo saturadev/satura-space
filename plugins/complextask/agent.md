@@ -12,14 +12,13 @@ await complextask.show(id, { title: 'Pick a rope look', html: '<style>…</style
 await complextask.hide(id)
 await complextask.plan(id, { report: '.sspace/reports/complextask-<id>/report.tsx', steps: [
   { id: 'r1', title: 'Find rope and hook solutions', role: 'research', after: [] },
-  { id: 'b1', title: 'Rough hook: aim, fire, pull', role: 'build', owns: ['Assets/Scripts/Hook/'] },
-  { id: 'c1', title: 'Review the diff', role: 'critic-diff', after: ['b1'] },
-  { id: 'c2', title: 'Play the hook scenarios', role: 'critic-gameplay', after: ['b1'] }
+  { id: 'b1', title: 'Rough hook: aim, fire, pull', role: 'code', owns: ['Assets/Scripts/Hook/'] },
+  { id: 'c1', title: 'Review the diff, play the hook scenarios', role: 'critic-code', after: ['b1'] }
 ] })
 await complextask.step(id, 'b1', 'running')
 await complextask.log(id, 'Hook fires and attaches', 'b1')
 await complextask.step(id, 'b1', 'done', 'Hook attaches to any collider in range')
-const f = await complextask.finding(id, { step: 'c2', area: 'gameplay', severity: 'major', title: 'Pull overshoots the anchor', evidence: 'scenario HookPull: 1.8 m past', target: '< 0.2 m', files: ['Assets/Scripts/Hook/HookPull.cs'] })
+const f = await complextask.finding(id, { step: 'c1', area: 'code', severity: 'major', title: 'Pull overshoots the anchor', evidence: 'scenario HookPull: 1.8 m past', target: '< 0.2 m', files: ['Assets/Scripts/Hook/HookPull.cs'] })
 const fix = await complextask.addStep(id, { title: 'Fix overshoot', role: 'fix', owns: ['Assets/Scripts/Hook/HookPull.cs'], before: 'v1' })
 await complextask.resolve(id, f, 'routed', { fixStep: fix })   // one fix step takes a batch: resolve each finding of the batch to it
 await complextask.finish(id, 'Hook playable, 2 polish findings left')
@@ -29,9 +28,9 @@ await complextask.finish(id, 'Hook playable, 2 polish findings left')
   `after` run in parallel. `after` may name only steps listed earlier. `addStep(id, { …, before: 'v1' })` takes v1's
   `after`, and v1 then runs after the new step. The tab draws the steps as a flowchart from `after`, parallel steps
   side by side.
-- Roles: `research`, `build`, `logic`, `visual`, `fix`, `critic-diff`, `critic-gameplay`, `critic-visual`.
+- Roles: `research`, `code`, `visual`, `fix`, `critic-code`, `critic-visual`.
 - Step status: `pending`, `running`, `done`, `failed`, `skipped`, `blocked`. A note is one line.
-- Findings: `area` `logic` | `gameplay` | `visual`; `severity` `blocker` | `major` | `minor` | `polish`;
+- Findings: `area` `code` | `visual`; `severity` `blocker` | `major` | `minor` | `polish`;
   status `open`, `routed`, `fixed`, `wontfix`, `regressed`.
 - Also `start(id)`, `pause(id, why)`, `fail(id, why)`, `get(id?)` (the whole task, latest when no id) and `list()`.
 - `archive(id)` / `unarchive(id)` move a task in and out of the Archived section of the Complex Task Manager; the user

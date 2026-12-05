@@ -4,6 +4,8 @@ import type { MainPlugin, PluginCtx } from '@satura/plugin'
 import {
   AREAS,
   FINDING_STATUSES,
+  OLD_AREAS,
+  OLD_ROLES,
   LOG_KEPT,
   SEVERITIES,
   STEP_ROLES,
@@ -62,7 +64,13 @@ export default function setup(p: MainPlugin): void {
     if (!ID.test(id)) throw new Error(`"${id}" is not a task id. complextask.list() shows the tasks.`)
     const text = await readFile(fileOf(project, id), 'utf8').catch(() => null)
     if (text === null) throw new Error(`There is no task ${id} in this project. complextask.list() shows the tasks.`)
-    return JSON.parse(text) as Task
+    return migrate(JSON.parse(text) as Task)
+  }
+
+  function migrate(t: Task): Task {
+    for (const s of t.steps ?? []) s.role = OLD_ROLES[s.role] ?? s.role
+    for (const f of t.findings ?? []) f.area = OLD_AREAS[f.area] ?? f.area
+    return t
   }
 
   async function save(project: string, task: Task): Promise<void> {
@@ -105,7 +113,7 @@ export default function setup(p: MainPlugin): void {
     return {
       id,
       title,
-      role: oneOf<StepRole>(`Step ${id} role`, o.role, STEP_ROLES),
+      role: oneOf<StepRole>(`Step ${id} role`, OLD_ROLES[String(o.role)] ?? o.role, STEP_ROLES),
       agent: str(o.agent, 120),
       owns: list(o.owns),
       after: o.after === undefined || o.after === null ? (index > 0 ? ['<prev>'] : []) : list(o.after),
@@ -156,7 +164,7 @@ export default function setup(p: MainPlugin): void {
     const tasks = await Promise.all(
       names
         .filter((n) => n.endsWith('.json'))
-        .map((n) => readFile(join(project, DIR, n), 'utf8').then((t) => JSON.parse(t) as Task).catch(() => null))
+        .map((n) => readFile(join(project, DIR, n), 'utf8').then((t) => migrate(JSON.parse(t) as Task)).catch(() => null))
     )
     return tasks.filter((t): t is Task => !!t && typeof t.id === 'string').sort((a, b) => b.updatedAt - a.updatedAt)
   }
@@ -274,7 +282,7 @@ export default function setup(p: MainPlugin): void {
       const f: Finding = {
         id: `F${task.findings.length + 1}`,
         step: s.id,
-        area: oneOf<FindingArea>('area', o.area, AREAS),
+        area: oneOf<FindingArea>('area', OLD_AREAS[String(o.area)] ?? o.area, AREAS),
         severity: oneOf<Severity>('severity', o.severity, SEVERITIES),
         title,
         evidence: str(o.evidence, 1000),
