@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AgentActivity, AgentMedia } from '@shared/api'
+import type { AgentActivity, AgentMedia, SubagentRun } from '@shared/api'
 import { mediaUrlForPath } from '@shared/media-url'
 import { useAppStore } from '../store'
 import { openClaudeSessionTab, pickTargetFor } from '../lib/claude-sessions/launch-restore'
@@ -41,6 +41,8 @@ export function pluginPanels(): PluginPanel[] {
 export function pluginPanel(key: string | null | undefined): PluginPanel | null {
   return (key && panels.get(key)) || null
 }
+
+const mediaBySession = new Map<string, AgentMedia[]>()
 
 function agentTab(s: ReturnType<typeof useAppStore.getState>, ptyId?: string | null, session?: string | null) {
   const terms = Object.values(s.tabsByWorkspace).flat().filter((t) => t.contentType === 'terminal')
@@ -207,6 +209,11 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       const owner = tabs.find((t) => t.id === tabs.find((x) => x.id === tabId)?.attachedTo)
       return owner?.contentType === 'terminal' ? owner.claudeSessionId ?? null : null
     },
+    agentAlive: (ptyId) => {
+      if (!ptyId) return false
+      const s = useAppStore.getState()
+      return !!agentTab(s, ptyId, null) && !s.exitedPtyIds.includes(ptyId)
+    },
     useAgentStatus: (ptyId, session) =>
       useAppStore((s) => {
         if (!ptyId && !session) return null
@@ -241,14 +248,59 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       }, [live])
       return activity
     },
+    useAgentLaunch: (agent, projectRoot) => {
+      const tab = useAppStore((s) => agentTab(s, agent.ptyId, agent.session))
+      const config = useAppStore((s) => (tab?.agentId ? s.settings?.agents[tab.agentId] : undefined))
+      const session = tab?.claudeSessionId ?? agent.session ?? null
+      const [seen, setSeen] = useState<{ model: string | null; effort: string | null }>({ model: null, effort: null })
+      useEffect(() => {
+        if (!session) return
+        let alive = true
+        const tick = (): void => {
+          void window.api.pty.sessionLaunch(session, projectRoot).then((v) => {
+            if (alive && v) setSeen((p) => (p.model === v.model && p.effort === v.effort ? p : v))
+          })
+        }
+        tick()
+        const t = setInterval(tick, 5000)
+        return () => {
+          alive = false
+          clearInterval(t)
+        }
+      }, [session, projectRoot])
+      return { model: seen.model ?? tab?.agentModel ?? config?.model ?? null, effort: seen.effort ?? tab?.agentEffort ?? config?.effort ?? null }
+    },
+    useAgentSubagents: (agent, projectRoot) => {
+      const session = useAppStore((s) => agentTab(s, agent.ptyId, agent.session)?.claudeSessionId ?? agent.session ?? null)
+      const [runs, setRuns] = useState<SubagentRun[]>([])
+      useEffect(() => {
+        if (!session) return
+        let alive = true
+        const tick = (): void => {
+          void window.api.pty.sessionSubagents(session, projectRoot).then((r) => {
+            if (alive) setRuns((p) => (JSON.stringify(p) === JSON.stringify(r) ? p : r))
+          })
+        }
+        tick()
+        const t = setInterval(tick, 5000)
+        return () => {
+          alive = false
+          clearInterval(t)
+        }
+      }, [session, projectRoot])
+      return session ? runs : []
+    },
     useAgentMedia: (agent, projectRoot, active) => {
       const session = useAppStore((s) => agentTab(s, agent.ptyId, agent.session)?.claudeSessionId ?? agent.session ?? null)
-      const [items, setItems] = useState<AgentMedia[] | null>(null)
+      const [items, setItems] = useState<AgentMedia[] | null>(() => (session ? mediaBySession.get(session) ?? null : null))
       useEffect(() => {
         if (!session || !active) return
         let alive = true
+        const known = mediaBySession.get(session)
+        if (known) setItems(known)
         const tick = (): void => {
           void window.api.pty.sessionMedia(session, projectRoot).then((m) => {
+            mediaBySession.set(session, m)
             if (alive) setItems(m)
           })
         }
@@ -363,9 +415,9 @@ defineHandle({
     const name = String(p.name ?? '').trim()
     const project = String(p.project ?? '').trim() || ctx.projectRoot
     if (!name) throw new Error('Pass the plugin name.')
-    const builtIn = [...panels.values()].find((x) => x.plugin === name)
-    const key = builtIn && !p.title ? builtIn.key : projectPluginKey(name)
     const owner = String(p.owner ?? '').trim()
+    const builtIn = (owner ? panels.get(panelKey(name, name)) : undefined) ?? [...panels.values()].find((x) => x.plugin === name)
+    const key = builtIn && !p.title ? builtIn.key : projectPluginKey(name)
     if (owner && builtIn) {
       const s = useAppStore.getState()
       const ownerTab = Object.values(s.tabsByWorkspace).flat().find((t) => t.ptyId === owner && t.contentType === 'terminal')

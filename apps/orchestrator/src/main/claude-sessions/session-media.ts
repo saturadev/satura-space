@@ -1,9 +1,9 @@
 import { ipcMain } from 'electron'
 import { statSync } from 'node:fs'
-import { open, readdir, stat } from 'node:fs/promises'
+import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import type { AgentMedia } from '@shared/api'
+import type { AgentMedia, SubagentRun } from '@shared/api'
 import { censusTrack } from '@shared/census'
 import { claudeProjectsDir, resolveClaudeProjectDir } from './transcripts'
 
@@ -214,7 +214,17 @@ async function findTranscript(session: string, cwd: string): Promise<string | nu
   return null
 }
 
-export async function sessionMedia(session: string, cwd: string): Promise<AgentMedia[]> {
+const mediaScans = new Map<string, Promise<AgentMedia[]>>()
+
+export function sessionMedia(session: string, cwd: string): Promise<AgentMedia[]> {
+  const running = mediaScans.get(session)
+  if (running) return running
+  const scan = scanSessionMedia(session, cwd).finally(() => mediaScans.delete(session))
+  mediaScans.set(session, scan)
+  return scan
+}
+
+async function scanSessionMedia(session: string, cwd: string): Promise<AgentMedia[]> {
   if (!/^[\w-]{8,}$/.test(session)) return []
   let s = sessions.get(session)
   if (!s) {
@@ -258,6 +268,123 @@ export function sessionMediaFiles(): string[] {
   return out
 }
 
+export async function sessionLaunch(session: string, cwd: string): Promise<{ model: string | null; effort: string | null }> {
+  const none = { model: null, effort: null }
+  if (!/^[\w-]{8,}$/.test(session)) return none
+  const path = await findTranscript(session, cwd)
+  if (!path) return none
+  const fh = await open(path, 'r').catch(() => null)
+  if (!fh) return none
+  try {
+    const size = (await fh.stat()).size
+    let model: string | null = null
+    let span = 256 * 1024
+    while (true) {
+      const start = Math.max(0, size - span)
+      const buf = Buffer.alloc(size - start)
+      await fh.read(buf, 0, buf.length, start)
+      const lines = buf.toString('utf8').split('\n')
+      for (let i = lines.length - 1; i >= (start > 0 ? 1 : 0); i--) {
+        const line = lines[i]
+        if (line.startsWith('{"type":"api-request"')) {
+          const effort = /"output_config":\{[^}]*"effort":"(\w+)"/.exec(line)?.[1] ?? null
+          const m = /"model":"(claude-[^"]+)"/.exec(line)?.[1] ?? null
+          if (effort) return { model: model ?? m, effort }
+          continue
+        }
+        if (!model && line.includes('"type":"assistant"')) model = /"model":"(claude-[^"]+)"/.exec(line)?.[1] ?? null
+      }
+      if (start === 0 || (model && span >= 1024 * 1024)) return { model, effort: null }
+      span *= 4
+    }
+  } finally {
+    await fh.close().catch(() => {})
+  }
+}
+
+const subagentCache = new Map<string, { size: number; run: SubagentRun }>()
+const agentCallInput = new Map<string, Record<string, unknown> | null>()
+
+async function agentCall(main: string, toolUseId: string): Promise<Record<string, unknown> | null> {
+  const key = `${main}#${toolUseId}`
+  if (agentCallInput.has(key)) return agentCallInput.get(key) ?? null
+  const text = await readFile(main, 'utf8').catch(() => '')
+  const at = text.indexOf(`"id":"${toolUseId}"`)
+  let input: Record<string, unknown> | null = null
+  if (at >= 0) {
+    const start = text.lastIndexOf('\n', at) + 1
+    const end = text.indexOf('\n', at)
+    try {
+      const line = JSON.parse(text.slice(start, end < 0 ? undefined : end)) as { message?: { content?: { type?: string; id?: string; input?: Record<string, unknown> }[] } }
+      input = line.message?.content?.find((c) => c.type === 'tool_use' && c.id === toolUseId)?.input ?? null
+    } catch {
+      input = null
+    }
+  }
+  if (input || at >= 0) agentCallInput.set(key, input)
+  return input
+}
+
+async function readSubagent(file: string, main: string): Promise<SubagentRun | null> {
+  const fh = await open(file, 'r').catch(() => null)
+  if (!fh) return null
+  try {
+    const st = await fh.stat()
+    const hit = subagentCache.get(file)
+    if (hit && hit.size === st.size) return hit.run
+    const head = Buffer.alloc(Math.min(st.size, 8192))
+    await fh.read(head, 0, head.length, 0)
+    const raw = /"content":"((?:[^"\\]|\\.){0,600})/.exec(head.toString('utf8'))?.[1] ?? ''
+    let prompt = raw
+    try {
+      prompt = JSON.parse(`"${raw.replace(/\\$/, '')}"`) as string
+    } catch {
+    }
+    const meta = (await readFile(file.replace(/\.jsonl$/, '.meta.json'), 'utf8').then((t) => JSON.parse(t) as Record<string, unknown>).catch(() => null)) ?? {}
+    let model: string | null = null
+    let effort: string | null = null
+    let span = 256 * 1024
+    while (true) {
+      const start = Math.max(0, st.size - span)
+      const buf = Buffer.alloc(st.size - start)
+      await fh.read(buf, 0, buf.length, start)
+      const lines = buf.toString('utf8').split('\n')
+      for (let i = lines.length - 1; i >= (start > 0 ? 1 : 0) && (!model || !effort); i--) {
+        const line = lines[i]
+        if (!effort && line.includes('"output_config"')) effort = /"output_config":\{[^}]*"effort":"(\w+)"/.exec(line)?.[1] ?? null
+        if (!model && line.includes('"type":"assistant"')) model = /"model":"(claude-[^"]+)"/.exec(line)?.[1] ?? null
+      }
+      if ((model && effort) || start === 0) break
+      span *= 4
+    }
+    const input = typeof meta.toolUseId === 'string' ? await agentCall(main, meta.toolUseId) : null
+    const run: SubagentRun = {
+      agentId: file.replace(/^.*agent-|\.jsonl$/g, ''),
+      description: typeof meta.description === 'string' ? meta.description : '',
+      prompt,
+      model: model ?? (typeof meta.pickedEffortModel === 'string' ? meta.pickedEffortModel : typeof meta.model === 'string' ? meta.model : null),
+      effort,
+      modelInherited: meta.launchedOnNamedModel !== true && !input?.model,
+      effortInherited: !input?.effort,
+      at: st.birthtimeMs || st.mtimeMs
+    }
+    subagentCache.set(file, { size: st.size, run })
+    return run
+  } finally {
+    await fh.close().catch(() => {})
+  }
+}
+
+export async function sessionSubagents(session: string, cwd: string): Promise<SubagentRun[]> {
+  if (!/^[\w-]{8,}$/.test(session)) return []
+  const main = await findTranscript(session, cwd)
+  if (!main) return []
+  const dir = join(main.replace(/\.jsonl$/, ''), 'subagents')
+  const names = await readdir(dir).catch(() => [] as string[])
+  const runs = await Promise.all(names.filter((n) => /^agent-[\w-]+\.jsonl$/.test(n)).map((n) => readSubagent(join(dir, n), main).catch(() => null)))
+  return runs.filter((r): r is SubagentRun => !!r).sort((a, b) => a.at - b.at)
+}
+
 export async function sessionModel(session: string, cwd: string): Promise<string | null> {
   if (!/^[\w-]{8,}$/.test(session)) return null
   const path = await findTranscript(session, cwd)
@@ -287,6 +414,8 @@ export async function sessionModel(session: string, cwd: string): Promise<string
 }
 
 export function registerSessionMedia(): void {
+  ipcMain.handle('pty:sessionSubagents', (_e, session: unknown, cwd: unknown) => sessionSubagents(String(session ?? ''), String(cwd ?? '')).catch(() => []))
+  ipcMain.handle('pty:sessionLaunch', (_e, session: unknown, cwd: unknown) => sessionLaunch(String(session ?? ''), String(cwd ?? '')).catch(() => ({ model: null, effort: null })))
   ipcMain.handle('pty:sessionModel', (_e, session: unknown, cwd: unknown) => sessionModel(String(session ?? ''), String(cwd ?? '')).catch(() => null))
   ipcMain.handle('pty:sessionExists', async (_e, session: unknown, cwd: unknown) => {
     const id = String(session ?? '')

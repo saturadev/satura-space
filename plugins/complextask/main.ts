@@ -232,13 +232,82 @@ export default function setup(p: MainPlugin): void {
       }
     })
     return change(root(ctx), str(id), (task) => {
-      if (task.steps.some((s) => s.status !== 'pending')) throw new Error(`Task ${task.id} has started; add steps with addStep() instead.`)
+      const old = new Map(task.steps.map((s) => [s.id, s] as const))
+      let kept = 0
+      for (const s of steps) {
+        const was = old.get(s.id)
+        if (!was) continue
+        kept++
+        s.status = was.status
+        s.note = was.note
+        s.startedAt = was.startedAt
+        s.endedAt = was.endedAt
+      }
       task.steps = steps
+      dropRoutes(task)
       if (o.report !== undefined) task.plan = str(o.report, 400) || null
       if (o.brief !== undefined) task.brief = str(o.brief, 20000)
-      task.status = 'planning'
-      task.log.push({ at: Date.now(), step: null, text: `Plan: ${steps.length} steps` })
+      settleStatus(task)
+      task.log.push({ at: Date.now(), step: null, text: kept ? `Plan changed: ${steps.length} steps, ${kept} kept` : `Plan: ${steps.length} steps` })
       return `ok, ${steps.length} steps`
+    })
+  }
+
+  function dropRoutes(task: Task): void {
+    const ids = new Set(task.steps.map((s) => s.id))
+    for (const f of task.findings) {
+      if (!f.fixStep || ids.has(f.fixStep)) continue
+      f.fixStep = null
+      if (f.status === 'routed') f.status = 'open'
+    }
+  }
+
+  function settleStatus(task: Task): void {
+    const started = task.steps.some((s) => s.status !== 'pending')
+    const finished = task.steps.length > 0 && task.steps.every((s) => s.status === 'done' || s.status === 'skipped')
+    if (!started) task.status = 'planning'
+    else if (finished) task.status = 'done'
+    else if (task.status === 'done' || task.status === 'planning' || task.status === 'interview') task.status = 'running'
+  }
+
+  function editStep(ctx: PluginCtx, id: string, stepId: unknown, raw: unknown): Promise<string> {
+    const patch = obj(raw, 'editStep() takes the fields to change: { id?, title?, role?, metrics?, round?, agent?, owns?, after?, scratchpad?, note? }')
+    return change(root(ctx), str(id), (task) => {
+      const was = stepOf(task, stepId)
+      const at = task.steps.indexOf(was)
+      const taken = new Set(task.steps.filter((s) => s !== was).map((s) => s.id))
+      const next = toStep({ ...was, ...patch, id: str(patch.id) || was.id, after: patch.after ?? was.after }, at, taken)
+      for (const a of next.after) {
+        const ai = task.steps.findIndex((x) => x.id === a)
+        if (ai < 0 || a === was.id) throw new Error(`Step ${next.id} runs after "${a}", which is not another step.`)
+        if (ai > at) throw new Error(`Step ${next.id} runs after ${a}, which comes later in the list. Call plan() with the whole list in the new order.`)
+      }
+      next.status = was.status
+      next.note = patch.note !== undefined ? str(patch.note, 2000) : was.note
+      next.startedAt = was.startedAt
+      next.endedAt = was.endedAt
+      task.steps[at] = next
+      if (next.id !== was.id) {
+        for (const s of task.steps) s.after = s.after.map((a) => (a === was.id ? next.id : a))
+        for (const f of task.findings) {
+          if (f.step === was.id) f.step = next.id
+          if (f.fixStep === was.id) f.fixStep = next.id
+        }
+      }
+      task.log.push({ at: Date.now(), step: next.id, text: `Step changed: ${next.title}` })
+      return 'ok'
+    })
+  }
+
+  function removeStep(ctx: PluginCtx, id: string, stepId: unknown): Promise<string> {
+    return change(root(ctx), str(id), (task) => {
+      const gone = stepOf(task, stepId)
+      task.steps = task.steps.filter((s) => s !== gone)
+      for (const s of task.steps) if (s.after.includes(gone.id)) s.after = [...new Set(s.after.flatMap((a) => (a === gone.id ? gone.after : [a])))]
+      dropRoutes(task)
+      settleStatus(task)
+      task.log.push({ at: Date.now(), step: null, text: `Step removed: ${gone.id} ${gone.title}` })
+      return 'ok'
     })
   }
 
@@ -396,6 +465,8 @@ export default function setup(p: MainPlugin): void {
   p.exec('hide', hide)
   p.exec('plan', plan)
   p.exec('addStep', addStep)
+  p.exec('editStep', editStep)
+  p.exec('removeStep', removeStep)
   p.exec('start', (ctx, id) => setStatus(ctx, id, 'running'))
   p.exec('pause', (ctx, id, why) => setStatus(ctx, id, 'paused', why))
   p.exec('finish', (ctx, id, summary) => setStatus(ctx, id, 'done', summary))
@@ -427,14 +498,15 @@ export default function setup(p: MainPlugin): void {
   })
   p.handle({
     name: 'bind',
-    description: 'Binds tasks to an agent: every task owned by owner (a pane id) or by session (a Claude session id) gets this owner and session. Called by the tab when an agent tab is opened or resumed. Returns the number of tasks changed.',
-    params: { owner: '', session: '' },
+    description: 'Binds tasks to an agent: every task owned by owner (a pane id) or by session (a Claude session id) gets this owner and session; ids (comma-separated) limits it to those tasks. Called by the tab of a live agent when it is opened or resumed, never for a task another live agent owns. Returns the number of tasks changed.',
+    params: { owner: '', session: '', ids: '' },
     run: async (params, ctx) => {
       const owner = String(params.owner ?? '')
       const session = String(params.session ?? '')
+      const only = new Set(String(params.ids ?? '').split(',').filter(Boolean))
       if (!owner) return 0
       const project = root(ctx)
-      const hits = (await all(project)).filter((t) => t.owner === owner || (!!session && t.session === session)).filter((t) => t.owner !== owner || (!!session && t.session !== session))
+      const hits = (await all(project)).filter((t) => (!only.size || only.has(t.id)) && (t.owner === owner || (!!session && t.session === session))).filter((t) => t.owner !== owner || (!!session && t.session !== session))
       for (const t of hits) {
         await change(project, t.id, (task) => {
           task.owner = owner

@@ -1,8 +1,8 @@
 import type { ComponentType } from 'react'
 import type { HandleParams } from '@shared/app-handles'
-import type { AgentActivity, AgentMedia } from '@shared/api'
+import type { AgentActivity, AgentMedia, SubagentRun } from '@shared/api'
 
-export type { AgentActivity, AgentActivityItem, AgentMedia, AgentTodo } from '@shared/api'
+export type { AgentActivity, AgentActivityItem, AgentMedia, AgentTodo, SubagentRun } from '@shared/api'
 
 export { Select, type SelectOption } from '../components/ui/Select'
 export { Tooltip } from '../components/ui/Tooltip'
@@ -59,8 +59,11 @@ export interface RendererPlugin {
   openPanel(id: string, projectRoot: string): { tabId: string; reused: boolean } | null
   ownerOf(tabId: string): string | null
   sessionOf(tabId: string): string | null
+  agentAlive(ptyId: string | null | undefined): boolean
   useAgentStatus(ptyId: string | null, session?: string | null): 'working' | 'idle' | 'needs-input' | 'gone' | null
   useAgentActivity(ptyId: string | null, session?: string | null): AgentActivity | null
+  useAgentLaunch(agent: { ptyId?: string | null; session?: string | null }, projectRoot: string): { model: string | null; effort: string | null }
+  useAgentSubagents(agent: { ptyId?: string | null; session?: string | null }, projectRoot: string): SubagentRun[]
   focusAgent(agent: { ptyId?: string | null; session?: string | null }): boolean
   openWithAgent(file: string, projectRoot: string, agent: { ptyId?: string | null; session?: string | null }): boolean
   resumeAgent(session: string, projectRoot: string): boolean

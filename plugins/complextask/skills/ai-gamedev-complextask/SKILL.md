@@ -110,7 +110,9 @@ on save.
 - Rounds: steps grouped by round in the rows and the Flow diagram; each new round's builders name the findings they
   take. One line per finished round: what changed and by whom, what was reverted. That is the task's history.
 - The locked references, once there are any.
-- A change of plan while running: the new steps and one line on why.
+- A change of plan while running: the new steps and one line on why. The user can change anything at any time: replace
+  the plan with `plan()` (kept ids keep their state, left-out steps are removed) or use `addStep`, `editStep`,
+  `removeStep`. Remove dropped steps; never keep them as `skipped`.
 
 ## Findings
 

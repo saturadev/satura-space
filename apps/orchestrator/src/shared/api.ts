@@ -302,6 +302,17 @@ export interface AgentMedia {
   tool: string
 }
 
+export interface SubagentRun {
+  agentId: string
+  description: string
+  prompt: string
+  model: string | null
+  effort: string | null
+  modelInherited: boolean
+  effortInherited: boolean
+  at: number
+}
+
 export interface AgentTodo {
   text: string
   status: 'pending' | 'in_progress' | 'completed'
@@ -927,6 +938,8 @@ export interface PreloadApi {
     sessionMedia: (session: string, cwd: string) => Promise<AgentMedia[]>
     sessionExists: (session: string, cwd: string) => Promise<boolean>
     sessionModel: (session: string, cwd: string) => Promise<string | null>
+    sessionLaunch: (session: string, cwd: string) => Promise<{ model: string | null; effort: string | null }>
+    sessionSubagents: (session: string, cwd: string) => Promise<SubagentRun[]>
     sessionMediaData: (session: string, cwd: string, id: string) => Promise<string | null>
     reportAgentPanes: (panes: AgentPaneReport[]) => void
     onFocusAgent: (cb: (event: { id: string }) => void) => () => void

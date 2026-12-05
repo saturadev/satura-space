@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Activity as ActivityIcon, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Hammer, Image as ImageIcon, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench } from 'lucide-react'
-import { debugLog, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin } from '@satura/plugin'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Activity as ActivityIcon, Bot, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Hammer, Image as ImageIcon, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench } from 'lucide-react'
+import { debugLog, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin, type SubagentRun } from '@satura/plugin'
 import type { Finding, FindingStatus, Metric, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
 
 interface PanelState {
@@ -61,7 +61,8 @@ async function refresh(key: string, select?: string | null): Promise<void> {
     const mine = e.state.owner ? all.filter((r) => r.owner === e.state.owner || (!!e.state.session && r.session === e.state.session)) : all
     const newest = [...mine].sort((a, b) => b.createdAt - a.createdAt)[0]
     const rows = e.state.owner ? (newest ? [newest] : []) : all
-    if (e.state.owner && mine.some((r) => r.owner !== e.state.owner || (!!e.state.session && r.session !== e.state.session))) void plugin.call('bind', project, { owner: e.state.owner, session: e.state.session ?? '' }).catch(() => undefined)
+    const claim = e.state.owner && plugin.agentAlive(e.state.owner) ? mine.filter((r) => (r.owner !== e.state.owner || (!!e.state.session && r.session !== e.state.session)) && !(r.owner && r.owner !== e.state.owner && plugin.agentAlive(r.owner))) : []
+    if (claim.length) void plugin.call('bind', project, { owner: e.state.owner, session: e.state.session ?? '', ids: claim.map((r) => r.id).join(',') }).catch(() => undefined)
     const want = select !== undefined ? select : e.state.selected
     const selected = want && rows.some((r) => r.id === want) ? want : rows[0]?.id ?? null
     const task = selected ? await plugin.call<Task>('get', project, { id: selected }) : null
@@ -308,6 +309,51 @@ function Chip({ children, className = '' }: { children: ReactNode; className?: s
   return <span className={`inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium ${className}`}>{children}</span>
 }
 
+function modelLabel(model: string): string {
+  const parts = model.replace(/^claude-/i, '').replace(/\[.*\]$/, '').split('-')
+  const family = parts[0] ? parts[0][0].toUpperCase() + parts[0].slice(1) : model
+  const version = parts.slice(1).filter((x) => /^\d{1,2}$/.test(x)).join('.')
+  return version ? `${family} ${version}` : family
+}
+
+function effortLabel(effort: string): string {
+  return effort === 'xhigh' ? 'XHigh' : effort ? effort[0].toUpperCase() + effort.slice(1) : effort
+}
+
+function AgentChip({ model, effort, who, inherits }: { model: string | null | undefined; effort: string | null | undefined; who: string; inherits?: { model: boolean; effort: boolean } }) {
+  if (!model && !effort) return null
+  const m = model ? modelLabel(model) : ''
+  const e = effort ? effortLabel(effort) : ''
+  const both = !!inherits?.model && !!inherits.effort
+  const text = both ? `inherits ${[m, e].filter(Boolean).join(' · ')}` : [m && inherits?.model ? `${m} inherited` : m, e && inherits?.effort ? `${e} inherited` : e].filter(Boolean).join(' · ')
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-start gap-1 rounded bg-white/[0.05] px-1.5 py-[3px] text-[11px] font-medium leading-[14px] text-ink-2 ring-1 ring-inset ring-white/10">
+      <Bot className="mt-px h-3 w-3 shrink-0" strokeWidth={2.2} />
+      <span className="min-w-0 break-words">
+        {who ? `${who} · ` : ''}
+        {text}
+      </span>
+    </span>
+  )
+}
+
+function stepRuns(runs: SubagentRun[], task: Pick<Task, 'id' | 'steps'>): Map<string, SubagentRun> {
+  const out = new Map<string, SubagentRun>()
+  const ids = new Set(task.steps.map((s) => s.id))
+  for (const r of runs) {
+    const forTask = /complex task ([a-z0-9][a-z0-9-]*)/.exec(r.prompt)?.[1]
+    if (forTask && forTask !== task.id) continue
+    const id = /You are step ([A-Za-z0-9][A-Za-z0-9_.-]*)/.exec(r.prompt)?.[1] ?? r.description.split(/\s/)[0]
+    if (id && ids.has(id)) out.set(id, r)
+  }
+  return out
+}
+
+function OrchestratorChip({ task, projectPath }: { task: Pick<Task, 'owner' | 'session'>; projectPath: string }) {
+  const launch = plugin.useAgentLaunch({ ptyId: task.owner, session: task.session }, projectPath)
+  return <AgentChip model={launch.model} effort={launch.effort} who="Orchestrator" />
+}
+
 function RoleChip({ step }: { step: Pick<Step, 'role' | 'metrics'> }) {
   const r = ROLE[step.role] ?? ROLE.builder
   const Icon = r.icon
@@ -327,7 +373,7 @@ function levelsOf(steps: Step[]): Step[][] {
   return rows.filter(Boolean)
 }
 
-function FlowNode({ step, index, findings, now, live, nodeRef }: { step: Step; index: number; findings: Finding[]; now: number; live: boolean; nodeRef: (el: HTMLDivElement | null) => void }) {
+function FlowNode({ step, index, findings, now, live, run, nodeRef }: { step: Step; index: number; findings: Finding[]; now: number; live: boolean; run?: SubagentRun; nodeRef: (el: HTMLDivElement | null) => void }) {
   const stopped = step.status === 'running' && !live
   const st = stopped ? { icon: CirclePause, cls: 'text-amber-300', label: 'Stopped' } : STEP_ICON[step.status]
   const Icon = st.icon
@@ -341,6 +387,7 @@ function FlowNode({ step, index, findings, now, live, nodeRef }: { step: Step; i
       ref={nodeRef}
       data-complextask-step={step.id}
       data-status={step.status}
+      data-agent={run ? [run.model, run.effort].filter(Boolean).join(' ') : ''}
       style={running ? { animation: 'ct-glow 2s ease-in-out infinite' } : undefined}
       className={`relative min-w-0 max-w-[230px] flex-1 basis-0 overflow-hidden rounded-lg border px-3 py-2 ${tone} ${step.status === 'pending' ? 'opacity-80' : ''}`}
     >
@@ -360,8 +407,9 @@ function FlowNode({ step, index, findings, now, live, nodeRef }: { step: Step; i
           </span>
         )}
       </div>
-      <div className="mt-1.5">
+      <div className="mt-1.5 flex flex-wrap gap-1">
         <RoleChip step={step} />
+        {run && <AgentChip who="Subagent" model={run.model} effort={run.effort} inherits={{ model: run.modelInherited, effort: run.effortInherited }} />}
       </div>
       <div className={`mt-1.5 line-clamp-2 text-[12.5px] font-medium leading-snug ${step.status === 'skipped' ? 'text-ink-3 line-through' : 'text-ink'}`}>{step.title}</div>
       {(step.agent || step.scratchpad) && (
@@ -403,7 +451,7 @@ interface Edge {
   state: 'live' | 'done' | 'wait'
 }
 
-function Flowchart({ steps, findings, now, live }: { steps: Step[]; findings: Finding[]; now: number; live: boolean }) {
+function Flowchart({ steps, findings, now, live, runs }: { steps: Step[]; findings: Finding[]; now: number; live: boolean; runs: Map<string, SubagentRun> }) {
   const rows = levelsOf(steps)
   const box = useRef<HTMLDivElement>(null)
   const nodes = useRef(new Map<string, HTMLDivElement>())
@@ -488,6 +536,7 @@ function Flowchart({ steps, findings, now, live }: { steps: Step[]; findings: Fi
                 index={order.get(s.id)!}
                 findings={findings}
                 now={now}
+                run={runs.get(s.id)}
                 nodeRef={(el) => {
                   if (el) nodes.current.set(s.id, el)
                   else nodes.current.delete(s.id)
@@ -695,6 +744,9 @@ function StartingView({ owner, session, projectPath }: { owner: string; session:
         <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold text-ink">Complex task is starting</h1>
         <Chip className="bg-white/[0.06] text-ink-2">Setting up</Chip>
       </div>
+      <div className="mt-1.5">
+        <OrchestratorChip task={{ owner, session }} projectPath={projectPath} />
+      </div>
       <div className="mt-1 text-[12.5px] text-ink-3">The agent is reading the request, interviewing you and drafting the plan. This tab fills in as the orchestrator creates the task and moves through it.</div>
       <AgentLive task={{ owner, session }} projectPath={projectPath} agent={agent} />
       <div className="mt-3 grid grid-cols-2 gap-2 opacity-50 @2xl:grid-cols-4">
@@ -720,6 +772,8 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
   const current = task.steps.find((s) => s.status === 'running')
   const tone = TASK_TONE[shown]
   const reportPath = task.plan ? task.plan.replace(/[^/\\]*$/, 'report.tsx') : null
+  const subagents = plugin.useAgentSubagents({ ptyId: task.owner, session: task.session }, projectPath)
+  const runs = useMemo(() => stepRuns(subagents, task), [subagents, task])
   return (
     <div className="mx-auto w-full max-w-[980px] px-4 pb-8 pt-4" data-complextask-task={task.id} data-status={task.status}>
       <div className="flex flex-wrap items-center gap-2">
@@ -729,6 +783,9 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
           {tone.label}
         </Chip>
         <Chip className="bg-white/[0.06] text-ink-2">{task.kind === 'gameplay' ? 'Gameplay' : 'Other'}</Chip>
+      </div>
+      <div className="mt-1.5">
+        <OrchestratorChip task={task} projectPath={projectPath} />
       </div>
       <AgentLive task={task} projectPath={projectPath} agent={agent} lost={lost} />
       <VisualBlock task={task} projectPath={projectPath} />
@@ -758,7 +815,7 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
       <AgentMediaSection task={task} projectPath={projectPath} />
       <Section title="Pipeline" count={task.steps.length}>
         {task.steps.length ? (
-          <Flowchart steps={task.steps} findings={task.findings} now={now} live={live} />
+          <Flowchart steps={task.steps} findings={task.findings} now={now} live={live} runs={runs} />
         ) : (
           <div className="text-[12px] text-ink-4">{task.status === 'interview' ? 'Interview in progress. The plan comes next.' : 'No steps yet.'}</div>
         )}
@@ -1070,7 +1127,7 @@ function summary(project: string) {
     tasks: s.rows.length,
     selected: s.selected,
     status: s.task?.status ?? null,
-    steps: el ? [...el.querySelectorAll('[data-complextask-step]')].map((n) => `${n.getAttribute('data-complextask-step')}:${n.getAttribute('data-status')}`) : [],
+    steps: el ? [...el.querySelectorAll('[data-complextask-step]')].map((n) => `${n.getAttribute('data-complextask-step')}:${n.getAttribute('data-status')}${n.getAttribute('data-agent') ? `:${n.getAttribute('data-agent')}` : ''}`) : [],
     findings: el ? el.querySelectorAll('[data-complextask-finding]').length : 0,
     error: s.error
   }

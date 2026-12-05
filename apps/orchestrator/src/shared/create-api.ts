@@ -444,6 +444,8 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       sessionMedia: (session, cwd) => t.invoke('pty:sessionMedia', session, cwd),
       sessionExists: (session, cwd) => t.invoke('pty:sessionExists', session, cwd),
       sessionModel: (session, cwd) => t.invoke('pty:sessionModel', session, cwd),
+      sessionLaunch: (session, cwd) => t.invoke('pty:sessionLaunch', session, cwd),
+      sessionSubagents: (session, cwd) => t.invoke('pty:sessionSubagents', session, cwd),
       sessionMediaData: (session, cwd, id) => t.invoke('pty:sessionMediaData', session, cwd, id),
       reportAgentPanes: (panes) => t.send('pty:agentPanes', panes),
       onFocusAgent: (cb) => t.on('pty:focusAgent', (payload: { id: string }) => cb(payload)),

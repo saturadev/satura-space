@@ -22,10 +22,15 @@ await complextask.log(id, 'Hook fires and attaches', 'b1')
 await complextask.step(id, 'b1', 'done', 'Hook attaches to any collider in range')
 const f = await complextask.finding(id, { step: 'c1', metric: 'gameplay', severity: 'major', title: 'Pull overshoots the anchor', evidence: 'scenario HookPull: 1.8 m past', target: '< 0.2 m', files: ['Assets/Scripts/Hook/HookPull.cs'] })
 const b2 = await complextask.addStep(id, { title: 'Round 2: pull stops at the anchor, rope sag', role: 'builder', round: 2, owns: ['Assets/Scripts/Hook/'] })
+await complextask.editStep(id, 'c2', { title: 'Rope look and swing vs the refs', metrics: ['style', 'motion', 'design'] })   // any field, id too
+await complextask.removeStep(id, 'c1')                   // gone from the plan; steps after it take its after
 await complextask.resolve(id, f, 'routed', { fixStep: b2 })   // the next round's builder takes the findings
 await complextask.finish(id, 'Hook playable, 2 polish findings left')
 ```
 
+- The plan changes any way, any time, whenever the user asks: `plan()` again with the whole new list replaces it
+  (steps that keep their id keep their status, note and timing; steps left out are removed), or `addStep`,
+  `editStep` and `removeStep` for one step. Remove a dropped step; never leave it as `skipped` to fake a change.
 - Order: a step without `after` runs after the step listed before it; `after: []` starts at once; steps that share an
   `after` run in parallel. `after` may name only steps listed earlier. `addStep(id, { …, before: 'v1' })` takes v1's
   `after`, and v1 then runs after the new step. The tab draws the steps as a flowchart from `after`, parallel steps
