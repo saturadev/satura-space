@@ -1,6 +1,6 @@
 ---
 name: ai-gamedev-complextask
-description: Runs a complex game task (one that needs several agents) inside Satura Space. Interviews the user with the Claude Code questionnaire, writes the plan as a report tab, gets it approved in chat, runs fresh subagents: research, locked references, then rounds of builders and specialist critics, and reports live to the Complex Task tab. Use on /ai-gamedev-complextask or for a feature that spans code, visuals and checks.
+description: "Runs a complex game task (one that needs several agents) inside Satura Space. Interviews the user with the Claude Code questionnaire, writes the plan as a report tab, gets it approved in chat, runs fresh subagents: research, locked references, then rounds of builders and specialist critics, and reports live to the Complex Task tab. Use on /ai-gamedev-complextask or for a feature that spans code, visuals and checks."
 ---
 
 # AI gamedev: complex task
