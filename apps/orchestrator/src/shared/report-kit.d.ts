@@ -117,6 +117,7 @@ export function Popover(props: {
 }): ReactElement
 
 export function Markdown(props: { children: string }): ReactElement
+export function Html(props: { html: string; style?: CSSProperties }): ReactElement
 
 export function Code(props: { children: string; lang?: string; title?: string }): ReactElement
 

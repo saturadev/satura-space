@@ -114,7 +114,7 @@ export async function projectPluginsCall(args: Record<string, unknown>, ctx: Ctx
     const own = project ? (await listProjectPlugins(project, names)).find((p) => p.name === name) : undefined
     const base = builtIn.find((b) => b.name === name)
     if (base && (!own || own.problem)) {
-      const opened = await openPanel(ctx, { name, project })
+      const opened = await openPanel(ctx, { name, project, owner: ctx.paneKey || '' })
       return { name, source: 'built-in', title: base.title, ...opened }
     }
     if (!own) throw new Error(`No plugin "${name}" in ${project || 'this project'}. A project plugin is a folder .sspace/plugins/${name}/ with plugin.json; plugins.list() shows what there is.`)

@@ -1,0 +1,332 @@
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { MainPlugin, PluginCtx } from '@satura/plugin'
+import {
+  AREAS,
+  FINDING_STATUSES,
+  LOG_KEPT,
+  SEVERITIES,
+  STEP_ROLES,
+  STEP_STATUSES,
+  TASK_STATUSES,
+  type Finding,
+  type FindingArea,
+  type FindingStatus,
+  type Severity,
+  type Step,
+  type StepRole,
+  type StepStatus,
+  type Task,
+  type TaskKind,
+  type TaskRow,
+  type TaskStatus
+} from './shared'
+
+const DIR = join('.sspace', 'complextask')
+const ID = /^[a-z0-9][a-z0-9-]{0,63}$/
+const STEP_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/
+
+type Obj = Record<string, unknown>
+
+const str = (v: unknown, max = 4000): string => (typeof v === 'string' ? v.trim().slice(0, max) : v == null ? '' : String(v).trim().slice(0, max))
+const list = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => str(x, 400)).filter(Boolean) : typeof v === 'string' && v.trim() ? [v.trim()] : [])
+
+function oneOf<T extends string>(what: string, v: unknown, allowed: readonly T[], fallback?: T): T {
+  const s = str(v) as T
+  if (!s && fallback) return fallback
+  if (!allowed.includes(s)) throw new Error(`${what} is "${s}"; use one of ${allowed.join(', ')}.`)
+  return s
+}
+
+function obj(v: unknown, what: string): Obj {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${what} must be an object.`)
+  return v as Obj
+}
+
+function slug(title: string): string {
+  const base = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'task'
+  return `${base}-${Date.now().toString(36).slice(-5)}`
+}
+
+export default function setup(p: MainPlugin): void {
+  const queues = new Map<string, Promise<unknown>>()
+
+  function root(ctx: PluginCtx): string {
+    if (!ctx.projectRoot) throw new Error('There is no project. Run this from a terminal of a Satura Space project.')
+    return ctx.projectRoot
+  }
+
+  const fileOf = (project: string, id: string): string => join(project, DIR, `${id}.json`)
+
+  async function load(project: string, id: string): Promise<Task> {
+    if (!ID.test(id)) throw new Error(`"${id}" is not a task id. complextask.list() shows the tasks.`)
+    const text = await readFile(fileOf(project, id), 'utf8').catch(() => null)
+    if (text === null) throw new Error(`There is no task ${id} in this project. complextask.list() shows the tasks.`)
+    return JSON.parse(text) as Task
+  }
+
+  async function save(project: string, task: Task): Promise<void> {
+    await mkdir(join(project, DIR), { recursive: true })
+    const path = fileOf(project, task.id)
+    const tmp = `${path}.${process.pid}.tmp`
+    await writeFile(tmp, JSON.stringify(task, null, 2) + '\n')
+    await rename(tmp, path)
+  }
+
+  function change<T>(project: string, id: string, fn: (task: Task) => T): Promise<T> {
+    const key = fileOf(project, id)
+    const run = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const task = await load(project, id)
+      const out = fn(task)
+      task.updatedAt = Date.now()
+      if (task.log.length > LOG_KEPT) task.log = task.log.slice(-LOG_KEPT)
+      await save(project, task)
+      p.emit('update', { project, id })
+      return out
+    })
+    queues.set(key, run)
+    return run
+  }
+
+  function stepOf(task: Task, id: unknown): Step {
+    const s = task.steps.find((x) => x.id === str(id))
+    if (!s) throw new Error(`Task ${task.id} has no step "${str(id)}". Its steps: ${task.steps.map((x) => x.id).join(', ') || 'none yet'}.`)
+    return s
+  }
+
+  function toStep(raw: unknown, index: number, taken: Set<string>): Step {
+    const o = obj(raw, `Step ${index + 1}`)
+    const id = str(o.id) || `s${index + 1}`
+    if (!STEP_ID.test(id)) throw new Error(`Step id "${id}" may hold letters, digits, dot, dash and underscore.`)
+    if (taken.has(id)) throw new Error(`Two steps have the id ${id}.`)
+    taken.add(id)
+    const title = str(o.title, 200)
+    if (!title) throw new Error(`Step ${id} needs a title.`)
+    return {
+      id,
+      title,
+      role: oneOf<StepRole>(`Step ${id} role`, o.role, STEP_ROLES),
+      agent: str(o.agent, 120),
+      owns: list(o.owns),
+      after: o.after === undefined || o.after === null ? (index > 0 ? ['<prev>'] : []) : list(o.after),
+      scratchpad: str(o.scratchpad, 120) || null,
+      status: 'pending',
+      note: '',
+      startedAt: null,
+      endedAt: null
+    }
+  }
+
+  function row(t: Task): TaskRow {
+    return {
+      id: t.id,
+      title: t.title,
+      kind: t.kind,
+      status: t.status,
+      updatedAt: t.updatedAt,
+      steps: t.steps.length,
+      done: t.steps.filter((s) => s.status === 'done' || s.status === 'skipped').length,
+      running: t.steps.find((s) => s.status === 'running')?.id ?? null,
+      open: t.findings.filter((f) => f.status === 'open' || f.status === 'routed' || f.status === 'regressed').length,
+      owner: t.owner ?? null
+    }
+  }
+
+  async function all(project: string): Promise<Task[]> {
+    const names = await readdir(join(project, DIR)).catch(() => [] as string[])
+    const tasks = await Promise.all(
+      names
+        .filter((n) => n.endsWith('.json'))
+        .map((n) => readFile(join(project, DIR, n), 'utf8').then((t) => JSON.parse(t) as Task).catch(() => null))
+    )
+    return tasks.filter((t): t is Task => !!t && typeof t.id === 'string').sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  async function create(ctx: PluginCtx, raw: unknown): Promise<string> {
+    const project = root(ctx)
+    const o = obj(raw, 'create() takes { title, kind, brief }')
+    const title = str(o.title, 200)
+    if (!title) throw new Error('create() needs a title.')
+    const now = Date.now()
+    const task: Task = {
+      id: slug(title),
+      title,
+      kind: oneOf<TaskKind>('kind', o.kind, ['gameplay', 'other'], 'gameplay'),
+      brief: str(o.brief, 20000),
+      status: 'interview',
+      owner: ctx.paneKey || null,
+      plan: null,
+      summary: '',
+      createdAt: now,
+      updatedAt: now,
+      steps: [],
+      findings: [],
+      log: [{ at: now, step: null, text: 'Task created' }]
+    }
+    await save(project, task)
+    p.emit('update', { project, id: task.id })
+    ctx.log(`created ${task.id}`)
+    return task.id
+  }
+
+  function plan(ctx: PluginCtx, id: string, raw: unknown): Promise<string> {
+    const o = obj(raw, 'plan() takes { steps, report?, brief? }')
+    if (!Array.isArray(o.steps) || !o.steps.length) throw new Error('plan() needs steps: [{ id?, title, role, agent?, owns?, after?, scratchpad? }, ...].')
+    const taken = new Set<string>()
+    const steps = o.steps.map((s, i) => toStep(s, i, taken))
+    steps.forEach((s, i) => {
+      s.after = s.after.map((a) => (a === '<prev>' ? steps[i - 1].id : a))
+      for (const a of s.after) {
+        const at = steps.findIndex((x) => x.id === a)
+        if (at < 0) throw new Error(`Step ${s.id} runs after "${a}", which is not a step.`)
+        if (at >= i) throw new Error(`Step ${s.id} runs after ${a}, which comes later in the list. List steps in the order they can start.`)
+      }
+    })
+    return change(root(ctx), str(id), (task) => {
+      if (task.steps.some((s) => s.status !== 'pending')) throw new Error(`Task ${task.id} has started; add steps with addStep() instead.`)
+      task.steps = steps
+      if (o.report !== undefined) task.plan = str(o.report, 400) || null
+      if (o.brief !== undefined) task.brief = str(o.brief, 20000)
+      task.status = 'planning'
+      task.log.push({ at: Date.now(), step: null, text: `Plan: ${steps.length} steps` })
+      return `ok, ${steps.length} steps`
+    })
+  }
+
+  function addStep(ctx: PluginCtx, id: string, raw: unknown): Promise<string> {
+    return change(root(ctx), str(id), (task) => {
+      const taken = new Set(task.steps.map((s) => s.id))
+      const o = obj(raw, 'addStep() takes { title, role, ... }')
+      const s = toStep({ ...o, id: str(o.id) || `s${task.steps.length + 1}` }, task.steps.length, taken)
+      const before = str(o.before)
+      const at = before ? task.steps.findIndex((x) => x.id === before) : -1
+      if (before && at < 0) throw new Error(`There is no step "${before}" to put ${s.id} before.`)
+      const explicit = o.after !== undefined && o.after !== null
+      if (!explicit) s.after = at >= 0 ? [...task.steps[at].after] : task.steps.length ? [task.steps[task.steps.length - 1].id] : []
+      const earlier = new Set((at >= 0 ? task.steps.slice(0, at) : task.steps).map((x) => x.id))
+      for (const a of s.after) if (!earlier.has(a)) throw new Error(`Step ${s.id} runs after "${a}", which is not a step before it.`)
+      if (at >= 0) {
+        task.steps.splice(at, 0, s)
+        task.steps[at + 1].after = [s.id]
+      } else task.steps.push(s)
+      task.log.push({ at: Date.now(), step: s.id, text: `Step added: ${s.title}` })
+      return s.id
+    })
+  }
+
+  function setStatus(ctx: PluginCtx, id: string, status: unknown, summary?: unknown): Promise<string> {
+    const next = oneOf<TaskStatus>('status', status, TASK_STATUSES)
+    return change(root(ctx), str(id), (task) => {
+      task.status = next
+      if (summary !== undefined) task.summary = str(summary, 4000)
+      task.log.push({ at: Date.now(), step: null, text: `Task ${next}${task.summary && (next === 'done' || next === 'failed') ? `: ${task.summary}` : ''}` })
+      return 'ok'
+    })
+  }
+
+  function step(ctx: PluginCtx, id: string, stepId: unknown, status: unknown, note?: unknown): Promise<string> {
+    const next = oneOf<StepStatus>('step status', status, STEP_STATUSES)
+    return change(root(ctx), str(id), (task) => {
+      const s = stepOf(task, stepId)
+      const now = Date.now()
+      if (next === 'running') {
+        s.startedAt = now
+        s.endedAt = null
+        if (task.status === 'planning' || task.status === 'interview' || task.status === 'paused') task.status = 'running'
+      } else if (next !== 'pending' && next !== 'blocked') s.endedAt = now
+      s.status = next
+      if (note !== undefined && str(note)) s.note = str(note, 2000)
+      task.log.push({ at: now, step: s.id, text: `${next}${str(note) ? `: ${str(note, 300)}` : ''}` })
+      if (task.status === 'running' && task.steps.every((x) => x.status === 'done' || x.status === 'skipped')) {
+        task.status = 'done'
+        task.log.push({ at: now, step: null, text: 'Task done: every step finished' })
+      }
+      return 'ok'
+    })
+  }
+
+  function finding(ctx: PluginCtx, id: string, raw: unknown): Promise<string> {
+    const o = obj(raw, 'finding() takes { step, area, severity, title, evidence?, target?, files? }')
+    return change(root(ctx), str(id), (task) => {
+      const s = stepOf(task, o.step)
+      const title = str(o.title, 300)
+      if (!title) throw new Error('A finding needs a title.')
+      const f: Finding = {
+        id: `F${task.findings.length + 1}`,
+        step: s.id,
+        area: oneOf<FindingArea>('area', o.area, AREAS),
+        severity: oneOf<Severity>('severity', o.severity, SEVERITIES),
+        title,
+        evidence: str(o.evidence, 1000),
+        target: str(o.target, 400),
+        files: list(o.files),
+        status: 'open',
+        fixStep: null,
+        note: '',
+        at: Date.now()
+      }
+      task.findings.push(f)
+      task.log.push({ at: f.at, step: s.id, text: `${f.id} ${f.severity} ${f.area}: ${f.title}` })
+      return f.id
+    })
+  }
+
+  function resolve(ctx: PluginCtx, id: string, findingId: unknown, status: unknown, extra?: unknown): Promise<string> {
+    const next = oneOf<FindingStatus>('finding status', status, FINDING_STATUSES)
+    const o = extra && typeof extra === 'object' && !Array.isArray(extra) ? (extra as Obj) : { note: extra }
+    return change(root(ctx), str(id), (task) => {
+      const f = task.findings.find((x) => x.id === str(findingId))
+      if (!f) throw new Error(`Task ${task.id} has no finding "${str(findingId)}".`)
+      f.status = next
+      if (o.fixStep !== undefined) f.fixStep = stepOf(task, o.fixStep).id
+      if (o.note !== undefined && str(o.note)) f.note = str(o.note, 1000)
+      task.log.push({ at: Date.now(), step: f.fixStep, text: `${f.id} ${next}${f.note ? `: ${str(f.note, 200)}` : ''}` })
+      return 'ok'
+    })
+  }
+
+  function log(ctx: PluginCtx, id: string, text: unknown, stepId?: unknown): Promise<string> {
+    const t = str(text, 500)
+    if (!t) throw new Error('log() needs text.')
+    return change(root(ctx), str(id), (task) => {
+      const s = stepId === undefined || stepId === null || stepId === '' ? null : stepOf(task, stepId).id
+      task.log.push({ at: Date.now(), step: s, text: t })
+      return 'ok'
+    })
+  }
+
+  async function get(ctx: PluginCtx, id?: unknown): Promise<Task> {
+    const project = root(ctx)
+    if (str(id)) return load(project, str(id))
+    const latest = (await all(project))[0]
+    if (!latest) throw new Error('There are no complex tasks in this project yet. complextask.create({ title, kind, brief }) starts one.')
+    return latest
+  }
+
+  p.exec('create', create)
+  p.exec('plan', plan)
+  p.exec('addStep', addStep)
+  p.exec('start', (ctx, id) => setStatus(ctx, id, 'running'))
+  p.exec('pause', (ctx, id, why) => setStatus(ctx, id, 'paused', why))
+  p.exec('finish', (ctx, id, summary) => setStatus(ctx, id, 'done', summary))
+  p.exec('fail', (ctx, id, summary) => setStatus(ctx, id, 'failed', summary))
+  p.exec('step', step)
+  p.exec('finding', finding)
+  p.exec('resolve', resolve)
+  p.exec('log', log)
+  p.exec('get', get)
+  p.exec('list', async (ctx) => (await all(root(ctx))).map(row))
+
+  p.handle({
+    name: 'list',
+    description: 'Lists the complex tasks of the project, newest change first: id, title, kind, status, step counts, the running step and the open findings.',
+    params: {},
+    run: async (_params, ctx) => (await all(root(ctx))).map(row)
+  })
+  p.handle({
+    name: 'get',
+    description: 'Returns one complex task with its steps, findings and log. id empty means the task changed last.',
+    params: { id: '' },
+    run: (params, ctx) => get(ctx, params.id)
+  })
+}

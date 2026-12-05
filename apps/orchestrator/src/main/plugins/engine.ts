@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { resolveResource } from '../bundled-resources'
 import { syncTreeIncremental } from '../unity/engine-sync'
 
@@ -16,6 +16,7 @@ interface EnginePlugin {
   unity: string | null
   guide: string | null
   pages: string | null
+  skills: string | null
 }
 
 function pluginsRoot(): string {
@@ -41,7 +42,8 @@ function enginePlugins(): EnginePlugin[] {
       description: manifest.description || '',
       unity: existsSync(join(dir, 'unity')) ? join(dir, 'unity') : null,
       guide: existsSync(join(dir, 'agent.md')) ? join(dir, 'agent.md') : null,
-      pages: existsSync(join(dir, 'pages')) ? join(dir, 'pages') : null
+      pages: existsSync(join(dir, 'pages')) ? join(dir, 'pages') : null,
+      skills: existsSync(join(dir, 'skills')) ? join(dir, 'skills') : null
     })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name))
@@ -65,9 +67,21 @@ function guideWithPlugins(base: string, plugins: EnginePlugin[]): string {
   return `${base.replace(/\s+$/, '')}\n\nPlugins add their own pages, and some add globals to \`satura_exec\`:\n\n| File | What's in it |\n|---|---|\n${rows.join('\n')}\n`
 }
 
+async function syncPluginSkills(plugins: EnginePlugin[], project: string): Promise<void> {
+  if (!existsSync(join(project, 'Assets'))) return
+  for (const p of plugins.filter((x) => x.skills)) {
+    for (const e of readdirSync(p.skills!, { withFileTypes: true })) {
+      if (!e.isDirectory() || !existsSync(join(p.skills!, e.name, 'SKILL.md'))) continue
+      const r = await syncTreeIncremental(join(p.skills!, e.name), join(project, '.claude', 'skills', e.name))
+      if (r.copied.length || r.removed.length) console.log(`[plugin] ${p.name}: skill ${e.name} synced to ${project}/.claude/skills (${r.copied.length} updated, ${r.removed.length} removed)`)
+    }
+  }
+}
+
 export async function syncEnginePlugins(engineSrc: string, dest: string): Promise<string[]> {
   const plugins = enginePlugins()
   const changed: string[] = []
+  await syncPluginSkills(plugins, dirname(dirname(dest))).catch((e: unknown) => console.warn(`[plugin] skills not synced to ${dirname(dirname(dest))}: ${(e as Error)?.message ?? e}`))
   const pluginsDest = join(dest, PLUGINS_DIR)
   const withUnity = plugins.filter((p) => p.unity)
   if (withUnity.length) {

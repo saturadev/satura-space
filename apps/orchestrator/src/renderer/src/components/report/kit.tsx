@@ -1484,6 +1484,10 @@ export function BeforeAfter({
   )
 }
 
+export function Html({ html, style }: { html: string; style?: CSSProperties }): ReactElement {
+  return <div className="rk-html" style={style} dangerouslySetInnerHTML={{ __html: String(html ?? '') }} />
+}
+
 export function Callout({ tone = 'info', title, children }: { tone?: Tone; title?: ReactNode; children?: ReactNode }): ReactElement {
   return (
     <div className={`rk-summary rk-callout ${toneClass(tone)}`}>
@@ -2670,6 +2674,7 @@ export const kit = {
   Text,
   Badge,
   Markdown,
+  Html,
   Code,
   Table,
   Checks,

@@ -1,0 +1,5 @@
+{
+  "name": "complextask",
+  "title": "Complex Task",
+  "description": "Runs a complex game task with several Claude Code subagents: interview, a plan report, sequential build steps and critics, with a live progress tab the subagents report to"
+}

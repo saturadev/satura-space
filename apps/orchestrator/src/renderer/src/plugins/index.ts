@@ -1,4 +1,6 @@
 import { useAppStore } from '../store'
+import { agentRunStatusFor } from '../lib/agent-status'
+import { handleExternalOpenFile } from '../lib/editor/open-file'
 import { defineHandle, workspaceByPath } from '../handles/registry'
 import { debugLog } from '@shared/debug-log'
 import { remoteLink } from '../lib/remote-link'
@@ -80,6 +82,22 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       })
     },
     openPanel: (id, projectRoot) => openPluginPanel(panelKey(name, id), projectRoot),
+    ownerOf: (tabId) => {
+      const tabs = Object.values(useAppStore.getState().tabsByWorkspace).flat()
+      const owner = tabs.find((t) => t.id === tabs.find((x) => x.id === tabId)?.attachedTo)
+      return owner?.contentType === 'terminal' ? owner.ptyId : null
+    },
+    useAgentStatus: (ptyId) =>
+      useAppStore((s) => {
+        if (!ptyId) return null
+        const tab = Object.values(s.tabsByWorkspace).flat().find((t) => t.ptyId === ptyId && t.contentType === 'terminal')
+        if (!tab || s.exitedPtyIds.includes(ptyId)) return 'gone'
+        return agentRunStatusFor(tab, false, s.agentHookStatusByPty[ptyId])
+      }),
+    openFile: (file, projectRoot, owner) => {
+      const abs = /^([a-zA-Z]:)?[\\/]/.test(file) ? file : `${projectRoot.replace(/[\\/]+$/, '')}/${file}`
+      void handleExternalOpenFile({ file: abs, ptyId: owner || undefined, projectPath: projectRoot, source: 'link' })
+    },
     openExternal: (url) => {
       if (!/^https:\/\//.test(url)) return
       if (!remoteLink()) return void window.api.shell.openExternal(url)
@@ -96,13 +114,34 @@ defineHandle({
   released: true,
   description:
     "Opens a plugin's panel the way Plugins in the New session menu does: a built-in plugin (name: assets) or a project plugin from .sspace/plugins/<name>/ (title is its tab label). project is the folder, default the call's project. Reuses an open tab of that panel. Returns the panel key, the tab id and whether it was reused. satura_exec plugins.open() calls this after compiling the panel.",
-  params: { name: '', project: '', title: '' },
+  params: { name: '', project: '', title: '', owner: '' },
   run(p, ctx) {
     const name = String(p.name ?? '').trim()
     const project = String(p.project ?? '').trim() || ctx.projectRoot
     if (!name) throw new Error('Pass the plugin name.')
     const builtIn = [...panels.values()].find((x) => x.plugin === name)
     const key = builtIn && !p.title ? builtIn.key : projectPluginKey(name)
+    const owner = String(p.owner ?? '').trim()
+    if (owner && builtIn) {
+      const s = useAppStore.getState()
+      const ownerTab = Object.values(s.tabsByWorkspace).flat().find((t) => t.ptyId === owner && t.contentType === 'terminal')
+      const had = ownerTab ? Object.values(s.tabsByWorkspace).flat().some((t) => t.attachedTo === ownerTab.id && t.contentType === 'plugin' && t.plugin === key) : false
+      const tabId = ownerTab ? s.attachPluginSegment(ownerTab.id, key, builtIn.title, { activate: true }) : null
+      if (tabId) {
+        const loose = Object.values(useAppStore.getState().tabsByWorkspace).flat().filter((t) => t.contentType === 'plugin' && t.plugin === key && !t.attachedTo)
+        for (const t of loose) useAppStore.getState().closeTab(t.id)
+        debugLog(`[plugin] ${key} attached to agent tab ${ownerTab!.id}${loose.length ? `, closed ${loose.length} loose tab(s)` : ''}`)
+        return { key, tabId, reused: had, attachedTo: ownerTab!.id }
+      }
+    }
+    if (!owner && builtIn) {
+      const s = useAppStore.getState()
+      const bound = Object.values(s.tabsByWorkspace).flat().filter((t) => t.contentType === 'plugin' && t.plugin === key && t.attachedTo).sort((a, b) => b.createdAt - a.createdAt)[0]
+      if (bound) {
+        s.activateTab(bound.id)
+        return { key, tabId: bound.id, reused: true, attachedTo: bound.attachedTo }
+      }
+    }
     const opened = openPluginPanel(key, project, String(p.title ?? '').trim() || name)
     if (!opened) throw new Error(`No workspace has ${project || 'this project'} open, so there is nowhere to show the panel.`)
     return { key, ...opened }

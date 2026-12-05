@@ -29,9 +29,9 @@ await report.open(path, { exportHtml: true })                       // also one 
 await report.export(path, out)
 ```
 
-- Import only from 'react' and '@satura/report'. Style with the `style` prop. No Tailwind, CSS files, `<style>`, `<script>`, `<iframe>`, dangerouslySetInnerHTML, window, document or fetch.
+- Import only from 'react' and '@satura/report'. Style with the `style` prop, a `<style>` element, or custom markup: `<Html html={…} />` or `dangerouslySetInnerHTML` take any HTML and CSS (diagrams, flow charts, layouts the kit lacks). Scripts in that HTML don't run and nothing loads from the network. No Tailwind, CSS files, `<script>`, `<iframe>`, window, document or fetch.
 - Leave out the `session` prop; the app writes it.
-- Media paths are relative to the report folder or absolute. Copy files in or point at .sspace/videos/.
+- Media paths are relative to the report folder or absolute, and every file must be inside the project: a file outside it is not shown, the report says "This file is outside the report's project" instead. Record or copy media into the project (next to the report or under .sspace/) or point at .sspace/videos/.
 - `Bite.cs:48` in text becomes a link. A video's id defaults to its src.
 - Use BeforeAfter or DiffTable for before and after, not separate checks.
 - Film the result so it's plain to see: [video](video.md).
@@ -45,7 +45,7 @@ VideoEvent = { label, frame? | t?, kind? }      LogLine = { msg, level?, frame? 
 Report title, subtitle?, status?: 'pass'|'fail'|'partial'|'info'      Summary tone?
 Section title?, description?      Grid min?, gap?      Row gap?, align?, justify?
 Stat label, value, hint?, tone?, info?      Text tone?, size?, mono?      Badge tone?, info?
-Popover children, title?, rows?, content?, copy?      Markdown      Code lang?, title?
+Popover children, title?, rows?, content?, copy?      Markdown      Html html, style?      Code lang?, title?
 Table columns, rows, title?      Values values, title?      Callout tone?, title?      Spoiler title, open?
 Checks > Check name, status: 'pass'|'fail'|'skip', detail?, group?, ms?, log?, video?, frame? | t?
 Steps > Step name, status?, call?, detail?, ms?, video?, frame? | t?

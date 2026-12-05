@@ -62,6 +62,10 @@ export function planReportGroups(list: ReportEntry[], terminals: Tab[]): ReportP
   return plan
 }
 
+export function isPlanReport(file: string): boolean {
+  return /(^|[\\/.])plan\.report\.tsx$/i.test(file)
+}
+
 export interface SegmentView {
   tab: Tab
   file: string
@@ -120,8 +124,11 @@ export function layoutSegments(owner: Tab, attached: Tab[], plan: ReportPlan, vi
   for (const t of attached) {
     if (used.has(t.id)) continue
     const file = viewerFileByTab[t.id] ?? ''
-    roots.push({ tab: t, file, depth: 0, parentFile: null, parentTabId: null, trail: [plan.titleOf.get(file) ?? (file ? reportFallbackTitle(file) : 'Report')], childCount: 0, children: [] })
+    const title = t.contentType === 'plugin' ? t.customLabel || t.label : plan.titleOf.get(file) ?? (file ? reportFallbackTitle(file) : 'Report')
+    roots.push({ tab: t, file, depth: 0, parentFile: null, parentTabId: null, trail: [title], childCount: 0, children: [] })
   }
+  const rank = (v: SegmentView): number => (isPlanReport(v.file) ? 0 : v.tab.contentType === 'plugin' ? 1 : 2)
+  roots.sort((a, b) => rank(a) - rank(b))
   const settle = (v: SegmentView): number => {
     const total = v.children.reduce((n, c) => n + 1 + settle(c), 0)
     v.childCount = total

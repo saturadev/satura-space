@@ -51,6 +51,9 @@ export interface RendererPlugin {
   call<T = unknown>(handle: string, projectRoot: string, params?: HandleParams): Promise<T>
   on<T = unknown>(event: string, cb: (data: T) => void): () => void
   openPanel(id: string, projectRoot: string): { tabId: string; reused: boolean } | null
+  ownerOf(tabId: string): string | null
+  useAgentStatus(ptyId: string | null): 'working' | 'idle' | 'needs-input' | 'gone' | null
+  openFile(file: string, projectRoot: string, owner?: string | null): void
   openExternal(url: string): void
 }
 

@@ -102,6 +102,7 @@ export interface TabsSlice {
   moveTab: (tabId: string, targetGroupId: string, beforeTabId?: string) => void
   moveSingleTab: (tabId: string, targetGroupId: string, beforeTabId?: string) => void
   attachReportSegment: (ownerTabId: string, file: string, opts: { activate: boolean }) => string | null
+  attachPluginSegment: (ownerTabId: string, plugin: string, label: string, opts: { activate: boolean }) => string | null
   setReportGroup: (ownerTabId: string, patch: ReportGroupPrefs) => void
   dropReportSegments: (ownerTabId: string) => void
   moveTabToSplit: (
@@ -625,6 +626,51 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
       }
     }))
     get().setViewerFile(id, file)
+    if (opts.activate) get().activateTab(id)
+    return id
+  },
+
+  attachPluginSegment: (ownerTabId, plugin, label, opts) => {
+    const st = get()
+    const loc = locateTab(st, ownerTabId)
+    if (!loc || loc.tab.contentType !== 'terminal') return null
+    const { workspaceId, tab: owner } = loc
+    const tabs = st.tabsByWorkspace[workspaceId] ?? []
+    const existing = tabs.find((t) => t.attachedTo === ownerTabId && t.contentType === 'plugin' && t.plugin === plugin)
+    if (existing) {
+      if (existing.groupId !== owner.groupId) get().moveSingleTab(existing.id, owner.groupId)
+      if (opts.activate) get().activateTab(existing.id)
+      return existing.id
+    }
+    const id = uid()
+    const tab: Tab = {
+      id,
+      worktreeId: owner.worktreeId,
+      groupId: owner.groupId,
+      contentType: 'plugin',
+      plugin,
+      ptyId: uid(),
+      label,
+      customLabel: null,
+      agentId: null,
+      attachedTo: ownerTabId,
+      preview: false,
+      sortOrder: tabs.length + 1,
+      createdAt: Date.now()
+    }
+    set((s) => ({
+      tabsByWorkspace: { ...s.tabsByWorkspace, [workspaceId]: [...(s.tabsByWorkspace[workspaceId] ?? []), tab] },
+      groupsByWorkspace: {
+        ...s.groupsByWorkspace,
+        [workspaceId]: (s.groupsByWorkspace[workspaceId] ?? []).map((g) => {
+          if (g.id !== owner.groupId) return g
+          const at = g.tabOrder.indexOf(ownerTabId)
+          let end = at
+          while (end + 1 < g.tabOrder.length && tabs.some((t) => t.id === g.tabOrder[end + 1] && t.attachedTo === ownerTabId)) end++
+          return { ...g, tabOrder: [...g.tabOrder.slice(0, end + 1), id, ...g.tabOrder.slice(end + 1)] }
+        })
+      }
+    }))
     if (opts.activate) get().activateTab(id)
     return id
   },

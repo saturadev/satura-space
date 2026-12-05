@@ -29,14 +29,10 @@ const SHADOWED = [
   'Reflect'
 ]
 
-const BLOCKED_TAGS = new Set(['style', 'link', 'script', 'iframe', 'meta', 'base', 'object', 'embed', 'frame', 'frameset'])
+const BLOCKED_TAGS = new Set(['link', 'script', 'iframe', 'meta', 'base', 'object', 'embed', 'frame', 'frameset'])
 
 function guard(type: unknown, props: unknown): unknown {
   if (typeof type === 'string' && BLOCKED_TAGS.has(type.toLowerCase())) throw new Error(`<${type}> isn't allowed in a report.`)
-  if (props && typeof props === 'object' && 'dangerouslySetInnerHTML' in props) {
-    const { dangerouslySetInnerHTML: _drop, ...rest } = props as Record<string, unknown>
-    return rest
-  }
   return props
 }
 

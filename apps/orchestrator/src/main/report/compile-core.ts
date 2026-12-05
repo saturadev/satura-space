@@ -76,6 +76,8 @@ const DOM_ESCAPES = new Set(['ownerDocument', 'defaultView', 'view', 'getRootNod
 
 const BLOCKED_TAGS = new Set(['style', 'link', 'script', 'iframe', 'meta', 'base', 'object', 'embed', 'frame', 'frameset'])
 
+const REPORT_ALLOWED_TAGS = new Set(['style'])
+
 let typesLoad: Promise<typeof import('./report-types')> | null = null
 
 function loadTypes(): Promise<typeof import('./report-types')> {
@@ -192,8 +194,8 @@ function lint(ts: Ts, program: TS.Program, sf: TS.SourceFile, kind: Kind, push: 
       push(node.moduleSpecifier, `${words.some} can't re-export other modules.`)
     } else if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && ts.isIdentifier(node.tagName)) {
       const tag = node.tagName.text
-      if (BLOCKED_TAGS.has(tag)) push(node.tagName, `<${tag}> isn't allowed in ${words.one}. Style elements with the style prop instead.`)
-    } else if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && node.name.text === 'dangerouslySetInnerHTML') {
+      if (BLOCKED_TAGS.has(tag) && !(kind === 'report' && REPORT_ALLOWED_TAGS.has(tag))) push(node.tagName, `<${tag}> isn't allowed in ${words.one}. ${kind === 'report' ? 'Use <style>, <Html> or dangerouslySetInnerHTML for custom markup.' : 'Style elements with the style prop instead.'}`)
+    } else if (kind !== 'report' && ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && node.name.text === 'dangerouslySetInnerHTML') {
       push(node.name, `dangerouslySetInnerHTML isn't allowed in ${words.one}. Use <Markdown> for formatted text.`)
     } else if (ts.isIdentifier(node) && BLOCKED_GLOBALS.has(node.text) && !isPropertyName(ts, node)) {
       const sym = ts.isShorthandPropertyAssignment(node.parent)

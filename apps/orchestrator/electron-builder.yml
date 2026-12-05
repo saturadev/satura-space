@@ -93,6 +93,7 @@ extraResources:
       - '*/plugin.json'
       - '*/agent.md'
       - '*/unity/**'
+      - '*/skills/**'
   - from: ../../LICENSE
     to: LICENSE
   - from: ../../NOTICE

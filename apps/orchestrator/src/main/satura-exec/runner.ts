@@ -93,7 +93,7 @@ interface RunnerDeps {
   unity?(args: Record<string, unknown>, projectRoot: string, signal: AbortSignal): Promise<unknown>
   plugins?(projectRoot: string): Promise<{ builtIn: Record<string, string[]>; project: { name: string; code?: string; error?: string }[] }>
   pluginsApi?(args: Record<string, unknown>, ctx: { window: number; projectRoot: string; paneKey: string; workspace: string | null }): Promise<unknown>
-  plugin?(args: Record<string, unknown>, ctx: { window: number | null; projectRoot: string; signal: AbortSignal }): Promise<unknown>
+  plugin?(args: Record<string, unknown>, ctx: { window: number | null; projectRoot: string; paneKey: string; signal: AbortSignal }): Promise<unknown>
   requireGraphics?(call: string, path: string): void
   unityNotes?(projectRoot: string, paneKey: string): string[]
   restart?(op: string, params: Record<string, unknown>, ctx: { project: string; run: number; pane: string; by: string }): Promise<unknown>
@@ -458,7 +458,7 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
           const key = ++nextCall
           inflight.set(key, { label, t0 })
           try {
-            const value = await deps.plugin(params, { window: caller.window, projectRoot, signal: abort.signal })
+            const value = await deps.plugin(params, { window: caller.window, projectRoot, paneKey, signal: abort.signal })
             if (steps.length < 200) steps.push({ label, ok: true, ms: deps.now() - t0 })
             return value
           } catch (e) {

@@ -7,6 +7,7 @@ import {
   FileCode2,
   FileText,
   LayoutDashboard,
+  ListTodo,
   Puzzle,
   Film,
   FlaskConical,
@@ -29,6 +30,7 @@ import { UnityPrefabIcon, UnityPrefabVariantIcon, UnitySceneIcon, UnityStagingPr
 import { useAppStore } from '../../store'
 import { hasUndelivered, useDashboardAlerts } from '../../lib/dashboard/alerts-store'
 import { pluginPanel } from '../../plugins'
+import { isPlanReport } from '../../lib/terminal/report-groups'
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|tga|psd|svg|ico|exr|hdr)$/i
 const TEXT_EXT = /\.(md|markdown|txt|rst)$/i
@@ -53,6 +55,7 @@ export const PANEL_KIND = {
   git: { icon: GitBranch, name: 'Git' },
   dashboard: { icon: LayoutDashboard, name: 'Dashboard' },
   report: { icon: ClipboardCheck, name: 'Report' },
+  plan: { icon: ListTodo, name: 'Plan' },
   page: { icon: Globe, name: 'Page' },
   video: { icon: Film, name: 'Video' },
   audio: { icon: Music, name: 'Audio' },
@@ -89,6 +92,7 @@ export function panelKind(tab: Tab, file?: string): Kind {
     case 'file-viewer': {
       const f = file ?? ''
       if (!f) return PANEL_KIND.code
+      if (isPlanReport(f)) return PANEL_KIND.plan
       if (isReactReport(f)) return PANEL_KIND.report
       if (isHtmlPage(f)) return PANEL_KIND.page
       if (isPlayableVideo(f)) return PANEL_KIND.video

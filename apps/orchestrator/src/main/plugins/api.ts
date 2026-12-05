@@ -12,6 +12,7 @@ export interface PluginManifest {
 export interface PluginCtx {
   projectRoot: string
   window: number | null
+  paneKey?: string
   signal?: AbortSignal
   log(line: string): void
 }
