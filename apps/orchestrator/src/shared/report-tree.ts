@@ -1,4 +1,4 @@
-import type { ReportEntry } from './report-compile'
+import { isPlanReport, type ReportEntry } from './report-compile'
 
 export interface ReportNode {
   r: ReportEntry
@@ -36,6 +36,7 @@ export function buildReportTree(list: ReportEntry[]): ReportNode[] {
     return false
   }
   for (const r of list) {
+    if (isPlanReport(r.file)) continue
     const candidates = list.filter((a) => a.file !== r.file && oneWay(a.file, r.file))
     const deepest = candidates.filter((a) => !candidates.some((b) => b !== a && reaches(a.file, b.file) && !reaches(b.file, a.file)))
     const pick = (deepest.length ? deepest : candidates)
