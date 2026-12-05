@@ -213,12 +213,35 @@ function printHandleResult(r, limit) {
   if (r.status === 'running') console.log(`still running: satura result ${r.run} --wait 60`)
 }
 
-function printList(list) {
+async function listHandles(opts, filter) {
+  const ep = endpoint(endpointFile(opts), opts.app ? '' : opts.instance)
+  const page = 40
+  const all = []
+  for (let start = 0; ; start += page) {
+    const code = filter
+      ? `return (await app.handles(${JSON.stringify(filter)})).slice(${start}, ${start + page})`
+      : `return (await app.handles('')).slice(${start}, ${start + page}).map((h) => ({ name: h.name, side: h.side, params: h.params, long: h.long }))`
+    const reply = await call(opts, ep, 'list', code, opts.timeout || 120)
+    if (!reply.ok || start === 0 && reply.result === undefined) return report(opts, 'list', reply)
+    const part = JSON.parse(reply.result)
+    if (!Array.isArray(part)) return report(opts, 'list', reply)
+    all.push(...part)
+    if (part.length < page) break
+  }
+  printList(all, !!filter)
+  return 0
+}
+
+function printList(list, filtered) {
+  if (!Array.isArray(list)) {
+    console.log(typeof list === 'string' ? list : pretty(list))
+    return
+  }
   for (const h of list) {
     console.log(`${h.name}${h.long ? ' (long)' : ''}  [${h.side}]  ${JSON.stringify(h.params)}`)
-    console.log(`  ${h.description}`)
+    if (h.description) console.log(`  ${h.description}`)
   }
-  console.log(`${list.length} handle(s)`)
+  console.log(`${list.length} handle(s)${filtered ? '' : '; handles <filter> shows descriptions'}`)
 }
 
 async function main() {
@@ -244,8 +267,7 @@ async function main() {
   } else if (command === 'quit') {
     code = `return await app.handle('app.quit', { keepTerminals: ${opts.keepTerminals === true} })`
   } else if (command === 'handles') {
-    code = `return await app.handles(${JSON.stringify(args[0] ?? '')})`
-    kind = 'list'
+    return listHandles(opts, args[0] ?? '')
   } else if (command === 'handle') {
     if (!args[0]) throw new Error('handle needs a name. List them with: handles')
     const params = args[1] ? JSON.parse(args[1]) : {}
@@ -339,7 +361,7 @@ function report(opts, kind, reply) {
     if (reply.failure?.stack) console.log(reply.failure.stack)
   } else {
     const value = reply.result === undefined ? undefined : JSON.parse(reply.result)
-    if (kind === 'list') printList(value ?? [])
+    if (kind === 'list') printList(value ?? [], true)
     else if (kind === 'handle' && value && typeof value === 'object' && 'status' in value) {
       printHandleResult(value, opts.logs)
       failed = value.status === 'error' || value.status === 'blocked'
