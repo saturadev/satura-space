@@ -1,7 +1,7 @@
 # Complex Task
 
 A live progress tab for a task that several Claude Code subagents carry out one step after another, with critics
-between the steps. The process itself is the `/ai-gamedev-complextask` skill (in `.claude/skills/` of this
+between the steps. It is the user's overview of what the subagents are busy with, not a log: keep calls high-level. The process itself is the `/ai-gamedev-complextask` skill (in `.claude/skills/` of this
 project): interview, a plan report, approval in chat, the steps, the critics, routing of their findings. This page is
 the API the orchestrator and its subagents call to keep the tab current.
 
@@ -21,7 +21,7 @@ await complextask.log(id, 'Hook fires and attaches', 'b1')
 await complextask.step(id, 'b1', 'done', 'Hook attaches to any collider in range')
 const f = await complextask.finding(id, { step: 'c2', area: 'gameplay', severity: 'major', title: 'Pull overshoots the anchor', evidence: 'scenario HookPull: 1.8 m past', target: '< 0.2 m', files: ['Assets/Scripts/Hook/HookPull.cs'] })
 const fix = await complextask.addStep(id, { title: 'Fix overshoot', role: 'fix', owns: ['Assets/Scripts/Hook/HookPull.cs'], before: 'v1' })
-await complextask.resolve(id, f, 'routed', { fixStep: fix })
+await complextask.resolve(id, f, 'routed', { fixStep: fix })   // one fix step takes a batch: resolve each finding of the batch to it
 await complextask.finish(id, 'Hook playable, 2 polish findings left')
 ```
 

@@ -67,6 +67,10 @@ function guideWithPlugins(base: string, plugins: EnginePlugin[]): string {
   return `${base.replace(/\s+$/, '')}\n\nPlugins add their own pages, and some add globals to \`satura_exec\`:\n\n| File | What's in it |\n|---|---|\n${rows.join('\n')}\n`
 }
 
+export async function syncProjectSkills(project: string): Promise<void> {
+  await syncPluginSkills(enginePlugins(), project).catch((e: unknown) => console.warn(`[plugin] skills not synced to ${project}: ${(e as Error)?.message ?? e}`))
+}
+
 async function syncPluginSkills(plugins: EnginePlugin[], project: string): Promise<void> {
   if (!existsSync(join(project, 'Assets'))) return
   for (const p of plugins.filter((x) => x.skills)) {

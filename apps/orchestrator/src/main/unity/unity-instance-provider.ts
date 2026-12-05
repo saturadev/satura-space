@@ -62,7 +62,7 @@ import { classifyHotReloadLine, hotReloadNote, STARTED_SUPPRESS_MS } from './hot
 import { editedOnlyByOthers } from '../agent-hooks/edited-files'
 import { withMonoInlineDisabled } from './mono-env'
 import { syncTreeIncremental } from './engine-sync'
-import { enginePluginKeep, syncEnginePlugins } from '../plugins/engine'
+import { enginePluginKeep, syncEnginePlugins, syncProjectSkills } from '../plugins/engine'
 import { EDITOR_QUIT_TIMINGS, describeQuit, quitEditor } from './editor-quit'
 import { ProjectStops } from './project-stops'
 import { SURFACE_PACKET, parseSurfacePacket, presentSurface, releaseHeld, resendSurface, launchWithHook, assignToKillJob, setJobKillOnClose } from './shared-surface'
@@ -3663,6 +3663,7 @@ class UnityInstanceProvider {
       await ensureUnityRuntime()
       this.ensureSspace(root)
       this.writeAppStamp(root)
+      await syncProjectSkills(root)
       this.ensureClaudeMcpConfig(root)
       this.ensureCursorMcpConfig(root)
       if (!sharedConfigOwner()) this.ensureCodexMcpConfig()

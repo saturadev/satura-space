@@ -11,7 +11,8 @@ current. You never write game code while a plan runs: every change is made by a 
 ## Flow
 
 1. **Create the task first, before the interview.** The status tab opens by itself next to your agent tab the moment
-   this skill starts, empty; it fills in from your calls, so keep it current at every phase, step and finding:
+   this skill starts, empty; it fills in from your calls. It is the user's overview of what the subagents are doing,
+   so keep it current at every phase and step, briefly:
    `const id = await complextask.create({ title, kind: 'gameplay' | 'other', brief: '<request verbatim>' }); await plugins.open('complextask')`
 2. **Interview, always with the questionnaire tool (AskUserQuestion), never plain-text questions.** Rounds of up to
    four questions, two to four options each, your recommendation first. Ask only what changes the plan; read the
@@ -35,7 +36,7 @@ current. You never write game code while a plan runs: every change is made by a 
    `<BeforeAfter>`, `<Video>`, `<Html>`), short captions instead of paragraphs. Keep its media in
    `.sspace/reports/complextask-<id>/` so the exported HTML carries it. The final report follows the same rule.
 5. **Discuss in chat** until the user says go. Update the report and call `plan()` again. Nothing runs before that.
-6. **Run** the steps (below).
+6. **Run** the steps (below), and keep the plan report current the whole time (see "Keeping the plan current").
 7. **Finish** with `.sspace/reports/complextask-<id>/report.tsx` (what was made, what each critic checked, what is
    open, what was not verified), then `complextask.finish(id, '<one line>')` or `complextask.fail(id, why)`.
 
@@ -47,7 +48,7 @@ current. You never write game code while a plan runs: every change is made by a 
 | `build` | a rough end-to-end slice | its owned paths |
 | `logic` | gameplay code, state, rules, from a repro or scenario | code only |
 | `visual` | materials, shaders, VFX, UI layout, animation, lighting, from references and captures | presentation only |
-| `fix` | one finding | the finding's files |
+| `fix` | a batch of findings of one area from one critic round | the files of its findings |
 | `critic-diff` | reviews `git diff` of the owned paths plus the brief; every finding has file:line | nothing |
 | `critic-gameplay` | plays via `unity.play`, handles, scenarios; builds an anomaly analyzer instead of reading logs; every finding has a repro and observed vs expected | nothing |
 | `critic-visual` | sees only the brief, references and captures, never code; every finding has a capture and a target | nothing |
@@ -63,7 +64,7 @@ current. You never write game code while a plan runs: every change is made by a 
 
 `complextask.step(id, stepId, 'running')`, then the Agent tool with `subagent_type: "general-purpose"` (never fork).
 Independent read-only steps go as several Agent calls in one message. Check the result against its evidence, then
-`complextask.step(id, stepId, 'done' | 'failed', '<one line>')`.
+`complextask.step(id, stepId, 'done' | 'failed', '<one line>')` and update the plan report.
 
 Brief template:
 
@@ -77,13 +78,32 @@ Report only through satura_exec, tiny calls:
 Reply in at most 15 lines: what you did, the evidence, what you did not verify.
 ```
 
+## Keeping the plan current
+
+The plan and the status tab are an overview, not a log: they let the user see at a glance what the subagents are busy
+with and where the task stands. Keep them short and high-level, no micromanagement and no detail the user would not
+look at. The plan changes with the task: update the plan file when the picture changes (a step starts or ends, a
+stage ends, fix steps are added, the plan changes), together with the `complextask` call; the open plan tab reloads
+on save.
+
+- One status line at the top: the phase and what runs now, steps done of total, open findings.
+- Each step row's `status` (`wait` planned, `info` running, `pass` done, `fail` failed, `skip` skipped) with
+  a few words of result, and the same state on its node in the Flow diagram.
+- Fix steps you add appear as rows and nodes too, each naming the findings it takes.
+- A change of plan while running: the new steps and one line on why.
+
 ## Routing findings
 
 Route by cause, not by where it shows (a sprite in the wrong place because the position is wrong is `logic`).
-`const fix = await complextask.addStep(id, { title, role: 'fix', owns, before: '<next step>' })`,
-`complextask.resolve(id, findingId, 'routed', { fixStep: fix })`. Logic fixers get the repro, no screenshots; visual
-fixers get captures and presentation files only. Re-run only the critic that raised it, then `resolve(..., 'fixed' |
-'regressed')`. Blockers and majors before the next build step; minor and polish at the end. A finding two fix steps
+Fix in batches, not one fixer per finding: when the critics of a stage are done, group the findings to fix now into as
+few fix steps as possible. One batch per area (logic and gameplay fixers get repros, visual fixers get captures, so
+the two never share a fixer); split an area only when its files fall into groups that share nothing, and findings
+that touch the same file always go to the same fixer. Batches with disjoint files may run in parallel in scratchpads.
+`const fix = await complextask.addStep(id, { title, role: 'fix', owns, before: '<next step>' })` with `owns` = the
+union of the batch's files, then `complextask.resolve(id, findingId, 'routed', { fixStep: fix })` for every finding in
+it. The fixer's brief lists every finding of the batch with its evidence and target. Logic fixers get the repros, no
+screenshots; visual fixers get captures and presentation files only. Re-run once each critic that raised a finding in
+the batch, then `resolve(..., 'fixed' | 'regressed')` per finding. Blockers and majors before the next build step; minor and polish at the end. A finding two fix steps
 did not close goes back to the user with a rewritten brief.
 
 Finding fields: `area` logic | gameplay | visual; `severity` blocker | major | minor | polish. Full API: the
