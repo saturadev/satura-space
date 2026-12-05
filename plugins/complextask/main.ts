@@ -2,8 +2,8 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { join } from 'node:path'
 import type { MainPlugin, PluginCtx } from '@satura/plugin'
 import {
-  AREAS,
   FINDING_STATUSES,
+  METRICS,
   OLD_AREAS,
   OLD_ROLES,
   LOG_KEPT,
@@ -12,7 +12,7 @@ import {
   STEP_STATUSES,
   TASK_STATUSES,
   type Finding,
-  type FindingArea,
+  type Metric,
   type FindingStatus,
   type Severity,
   type Step,
@@ -68,8 +68,17 @@ export default function setup(p: MainPlugin): void {
   }
 
   function migrate(t: Task): Task {
-    for (const s of t.steps ?? []) s.role = OLD_ROLES[s.role] ?? s.role
-    for (const f of t.findings ?? []) f.area = OLD_AREAS[f.area] ?? f.area
+    for (const s of t.steps ?? []) {
+      const old = OLD_ROLES[s.role]
+      if (!old) continue
+      s.role = old.role
+      if (old.metrics && !s.metrics?.length) s.metrics = old.metrics
+    }
+    for (const f of t.findings ?? []) {
+      const legacy = f as Finding & { area?: string }
+      if (!f.metric) f.metric = OLD_AREAS[legacy.area ?? ''] ?? 'code'
+      delete legacy.area
+    }
     return t
   }
 
@@ -102,6 +111,13 @@ export default function setup(p: MainPlugin): void {
     return s
   }
 
+  function metricsOf(id: string, raw: unknown): Metric[] {
+    const items = Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw]
+    const out = items.map((m) => oneOf<Metric>(`Step ${id} metric`, m, METRICS))
+    if (!out.length) throw new Error(`Critic step ${id} needs metrics: one or more of ${METRICS.join(', ')}.`)
+    return [...new Set(out)]
+  }
+
   function toStep(raw: unknown, index: number, taken: Set<string>): Step {
     const o = obj(raw, `Step ${index + 1}`)
     const id = str(o.id) || `s${index + 1}`
@@ -110,10 +126,15 @@ export default function setup(p: MainPlugin): void {
     taken.add(id)
     const title = str(o.title, 200)
     if (!title) throw new Error(`Step ${id} needs a title.`)
+    const old = OLD_ROLES[String(o.role)]
+    const role = oneOf<StepRole>(`Step ${id} role`, old?.role ?? o.role, STEP_ROLES)
+    const metrics = role === 'critic' ? metricsOf(id, o.metrics ?? o.metric ?? old?.metrics) : []
     return {
       id,
       title,
-      role: oneOf<StepRole>(`Step ${id} role`, OLD_ROLES[String(o.role)] ?? o.role, STEP_ROLES),
+      role,
+      metrics,
+      round: typeof o.round === 'number' && o.round > 0 ? Math.floor(o.round) : null,
       agent: str(o.agent, 120),
       owns: list(o.owns),
       after: o.after === undefined || o.after === null ? (index > 0 ? ['<prev>'] : []) : list(o.after),
@@ -274,7 +295,7 @@ export default function setup(p: MainPlugin): void {
   }
 
   function finding(ctx: PluginCtx, id: string, raw: unknown): Promise<string> {
-    const o = obj(raw, 'finding() takes { step, area, severity, title, evidence?, target?, files? }')
+    const o = obj(raw, 'finding() takes { step, metric, severity, title, evidence?, target?, files? }')
     return change(root(ctx), str(id), (task) => {
       const s = stepOf(task, o.step)
       const title = str(o.title, 300)
@@ -282,7 +303,7 @@ export default function setup(p: MainPlugin): void {
       const f: Finding = {
         id: `F${task.findings.length + 1}`,
         step: s.id,
-        area: oneOf<FindingArea>('area', OLD_AREAS[String(o.area)] ?? o.area, AREAS),
+        metric: oneOf<Metric>('metric', o.metric ?? OLD_AREAS[String(o.area)] ?? s.metrics?.[0], METRICS),
         severity: oneOf<Severity>('severity', o.severity, SEVERITIES),
         title,
         evidence: str(o.evidence, 1000),
@@ -294,7 +315,7 @@ export default function setup(p: MainPlugin): void {
         at: Date.now()
       }
       task.findings.push(f)
-      task.log.push({ at: f.at, step: s.id, text: `${f.id} ${f.severity} ${f.area}: ${f.title}` })
+      task.log.push({ at: f.at, step: s.id, text: `${f.id} ${f.severity} ${f.metric}: ${f.title}` })
       return f.id
     })
   }

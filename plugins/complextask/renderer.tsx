@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Activity as ActivityIcon, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, GitCompare, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench } from 'lucide-react'
+import { Activity as ActivityIcon, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Hammer, Image as ImageIcon, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench } from 'lucide-react'
 import { debugLog, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin } from '@satura/plugin'
-import type { Finding, FindingStatus, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
+import type { Finding, FindingStatus, Metric, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
 
 interface PanelState {
   owner: string | null
@@ -83,11 +83,17 @@ function onUpdate(ev: UpdateEvent): void {
 
 const ROLE: Record<StepRole, { label: string; icon: typeof Wrench; cls: string }> = {
   research: { label: 'Research', icon: Search, cls: 'bg-slate-400/15 text-slate-200 ring-slate-300/25' },
-  code: { label: 'Code', icon: Wrench, cls: 'bg-sky-400/15 text-sky-200 ring-sky-300/25' },
-  visual: { label: 'Visual', icon: Palette, cls: 'bg-pink-400/15 text-pink-200 ring-pink-300/25' },
-  fix: { label: 'Fix', icon: Bug, cls: 'bg-orange-400/15 text-orange-200 ring-orange-300/25' },
-  'critic-code': { label: 'Code critic', icon: GitCompare, cls: 'bg-violet-400/15 text-violet-200 ring-violet-300/25' },
-  'critic-visual': { label: 'Visual critic', icon: Eye, cls: 'bg-violet-400/15 text-violet-200 ring-violet-300/25' }
+  reference: { label: 'Reference', icon: ImageIcon, cls: 'bg-pink-400/15 text-pink-200 ring-pink-300/25' },
+  builder: { label: 'Builder', icon: Hammer, cls: 'bg-sky-400/15 text-sky-200 ring-sky-300/25' },
+  tools: { label: 'Tools', icon: Wrench, cls: 'bg-amber-400/15 text-amber-200 ring-amber-300/25' },
+  critic: { label: 'Critic', icon: Eye, cls: 'bg-violet-400/15 text-violet-200 ring-violet-300/25' }
+}
+
+const METRIC_LABEL: Record<Metric, string> = { code: 'code', gameplay: 'gameplay', style: 'style', design: 'design', motion: 'motion', performance: 'performance' }
+
+function roleLabel(step: Pick<Step, 'role' | 'metrics'>): string {
+  const r = ROLE[step.role] ?? ROLE.builder
+  return step.role === 'critic' && step.metrics?.length ? `Critic · ${step.metrics.map((m) => METRIC_LABEL[m] ?? m).join(', ')}` : r.label
 }
 
 const STEP_ICON: Record<StepStatus, { icon: typeof Circle; cls: string; label: string }> = {
@@ -151,7 +157,8 @@ const FINDING_TONE: Record<FindingStatus, string> = {
   routed: 'text-sky-300',
   fixed: 'text-emerald-300',
   wontfix: 'text-ink-3',
-  regressed: 'text-orange-300'
+  regressed: 'text-orange-300',
+  reverted: 'text-ink-3'
 }
 
 function ago(at: number, now: number): string {
@@ -301,13 +308,13 @@ function Chip({ children, className = '' }: { children: ReactNode; className?: s
   return <span className={`inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium ${className}`}>{children}</span>
 }
 
-function RoleChip({ role }: { role: StepRole }) {
-  const r = ROLE[role] ?? ROLE.code
+function RoleChip({ step }: { step: Pick<Step, 'role' | 'metrics'> }) {
+  const r = ROLE[step.role] ?? ROLE.builder
   const Icon = r.icon
   return (
     <Chip className={`ring-1 ring-inset ${r.cls}`}>
       <Icon className="h-3 w-3" strokeWidth={2.2} />
-      {r.label}
+      {roleLabel(step)}
     </Chip>
   )
 }
@@ -354,7 +361,7 @@ function FlowNode({ step, index, findings, now, live, nodeRef }: { step: Step; i
         )}
       </div>
       <div className="mt-1.5">
-        <RoleChip role={step.role} />
+        <RoleChip step={step} />
       </div>
       <div className={`mt-1.5 line-clamp-2 text-[12.5px] font-medium leading-snug ${step.status === 'skipped' ? 'text-ink-3 line-through' : 'text-ink'}`}>{step.title}</div>
       {(step.agent || step.scratchpad) && (
@@ -610,7 +617,7 @@ function Findings({ findings, projectPath, owner }: { findings: Finding[]; proje
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[11px] text-ink-3">{f.id}</span>
             <Chip className={SEVERITY[f.severity]}>{f.severity}</Chip>
-            <Chip className="bg-white/[0.06] text-ink-2">{f.area}</Chip>
+            <Chip className="bg-white/[0.06] text-ink-2">{f.metric}</Chip>
             <span className="min-w-0 flex-1 text-[12.5px] text-ink">{f.title}</span>
             <span className={`text-[11.5px] font-medium ${FINDING_TONE[f.status]}`}>
               {f.status}
@@ -727,7 +734,7 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
       <VisualBlock task={task} projectPath={projectPath} />
       <div className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-4">
         <Stat label="Steps" value={`${done} / ${task.steps.length}`} />
-        <Stat label="Current step" value={current ? `${current.id} · ${(ROLE[current.role] ?? ROLE.code).label}` : shown === 'done' ? 'Finished' : '—'} />
+        <Stat label="Current step" value={current ? `${current.id} · ${roleLabel(current)}` : shown === 'done' ? 'Finished' : '—'} />
         <Stat label="Open findings" value={String(open.length)} tone={open.length ? 'warn' : undefined} />
         <Stat label="Blockers" value={String(blockers)} tone={blockers ? 'error' : undefined} />
       </div>

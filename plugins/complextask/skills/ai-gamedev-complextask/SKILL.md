@@ -1,6 +1,6 @@
 ---
 name: ai-gamedev-complextask
-description: Runs a complex game task (one that needs several agents) inside Satura Space. Interviews the user with the Claude Code questionnaire, writes the plan as a report tab, gets it approved in chat, runs fresh subagents in the planned order with a code critic that reviews the diff and plays the game through handles, and a code-blind visual critic, routes findings to fixers and reports live to the Complex Task tab. Use on /ai-gamedev-complextask or for a feature that spans code, visuals and checks.
+description: Runs a complex game task (one that needs several agents) inside Satura Space. Interviews the user with the Claude Code questionnaire, writes the plan as a report tab, gets it approved in chat, runs fresh subagents: research, locked references, then rounds of builders and specialist critics, and reports live to the Complex Task tab. Use on /ai-gamedev-complextask or for a feature that spans code, visuals and checks.
 ---
 
 # AI gamedev: complex task
@@ -40,22 +40,43 @@ current. You never write game code while a plan runs: every change is made by a 
 7. **Finish** with `.sspace/reports/complextask-<id>/report.tsx` (what was made, what each critic checked, what is
    open, what was not verified), then `complextask.finish(id, '<one line>')` or `complextask.fail(id, why)`.
 
-## Roles and pipeline rules
+## Roles
 
 | role | does | writes |
 |---|---|---|
-| `research` | finds and compares solutions | nothing |
-| `code` | gameplay code, state, rules: the first rough end-to-end slice and every change after it, from a brief, repro or scenario | its owned code |
-| `visual` | materials, shaders, VFX, UI layout, animation, lighting, from references and captures | presentation only |
-| `fix` | a batch of findings of one area from one critic round | the files of its findings |
-| `critic-code` | reviews `git diff` of the owned paths against the brief (every such finding has file:line), then plays via `unity.play`, handles and scenarios and builds an anomaly analyzer instead of reading logs (every such finding has a repro and observed vs expected) | nothing |
-| `critic-visual` | sees only the brief, references and captures, never code; every finding has a capture and a target | nothing |
+| `research` | how such games and features are made: mechanics, camera, world and level design, techniques, existing games as references; compares options | nothing |
+| `reference` | the look and the design: theme, story, characters, places, objects; makes several variants of each (image and video models when available), the user or a critic picks, the picks are locked and become the source of truth; new references are made from the locked ones | its reference folder |
+| `builder` | builds what the plan asks (code, art, animation, levels, UI) to the brief and the locked references | its owned paths |
+| `tools` | builds the tools the builders need (asset pipelines, generators, debug views, analyzers) and upgrades or fixes a tool that does not do its job | its tool paths |
+| `critic` | checks strictly against the locked references and the brief, only on its `metrics`, never edits | nothing |
 
-- One writer at a time. Read-only steps may run in parallel; parallel writing only in scratchpads, merged back in its
-  own step.
+Critic metrics and the evidence each finding carries:
+
+| metric | checks | evidence |
+|---|---|---|
+| `code` | `git diff` of the round against the brief | file:line |
+| `gameplay` | plays via `unity.play`, handles and scenarios; builds an anomaly analyzer instead of reading logs | repro, observed vs expected |
+| `style` | captures against the locked references: palette, lighting, rendering | capture and the reference |
+| `design` | layout, readability, world and level design against the references | capture and the reference |
+| `motion` | animation, camera, timing, from clips | clip and the reference |
+| `performance` | frame time, memory, load, measured | numbers against a target |
+
+## Pipeline
+
+- Research, then reference, then rounds of build and review. Reference comes before any build where the look matters;
+  pure code work skips it.
+- A round: builders (and `tools` when a tool is missing or weak) on disjoint paths, then critics, each with the
+  metrics the round touched. Give every step its `round`. Builders and critics of a round may run in parallel.
+- One writer per file: two steps never own the same file at once; parallel writes go to scratchpads and are merged in
+  their own step.
 - Order is `after`: no `after` = after the previous step, `after: []` starts at once, a shared `after` = parallel.
-- Each step owns its paths; two steps never own the same file at once.
-- Critics after every code or visual stage: `critic-code` always, `critic-visual` when the look changed.
+- After every round, diagnose: what got better, what got worse, what blocks. Its findings go into the builder briefs
+  of the next round together with the new work; there are no separate fix steps. Blockers and majors in the very next
+  round, minor and polish once the main work stands.
+- Revert what makes it worse: a change the critics show as a regression is reverted, not patched on top.
+- Back to research: when builders are stuck on a bad reference or missing information, the next round starts with a
+  `research` or `reference` step instead of another build attempt.
+- A finding two rounds did not close goes back to the user with a rewritten brief.
 
 ## Running a step
 
@@ -71,7 +92,7 @@ Goal: <one paragraph>. Decisions: <list>. You own: <paths>; edit nothing else (c
 Input: <files, captures, diff command, scenarios>. Done when: <check>. Rules: <the ones below that apply>.
 Report only through satura_exec, tiny calls:
   complextask.log('<taskId>', '<one line>', '<stepId>')   at real milestones only
-  complextask.finding('<taskId>', { step, area, severity, title, evidence, target, files })   critics only
+  complextask.finding('<taskId>', { step, metric, severity, title, evidence, target, files })   critics only
 Reply in at most 15 lines: what you did, the evidence, what you did not verify.
 ```
 
@@ -80,30 +101,24 @@ Reply in at most 15 lines: what you did, the evidence, what you did not verify.
 The plan and the status tab are an overview, not a log: they let the user see at a glance what the subagents are busy
 with and where the task stands. Keep them short and high-level, no micromanagement and no detail the user would not
 look at. The plan changes with the task: update the plan file when the picture changes (a step starts or ends, a
-stage ends, fix steps are added, the plan changes), together with the `complextask` call; the open plan tab reloads
+round ends, the next round is added, the plan changes), together with the `complextask` call; the open plan tab reloads
 on save.
 
 - One status line at the top: the phase and what runs now, steps done of total, open findings.
 - Each step row's `status` (`wait` planned, `info` running, `pass` done, `fail` failed, `skip` skipped) with
   a few words of result, and the same state on its node in the Flow diagram.
-- Fix steps you add appear as rows and nodes too, each naming the findings it takes.
+- Rounds: steps grouped by round in the rows and the Flow diagram; each new round's builders name the findings they
+  take. One line per finished round: what changed and by whom, what was reverted. That is the task's history.
+- The locked references, once there are any.
 - A change of plan while running: the new steps and one line on why.
 
-## Routing findings
+## Findings
 
-Route by cause, not by where it shows (a sprite in the wrong place because the position is wrong is `code`).
-Fix in batches, not one fixer per finding: when the critics of a stage are done, group the findings to fix now into as
-few fix steps as possible. One batch per area (code fixers get repros, visual fixers get captures, so the two never
-share a fixer); split an area only when its files fall into groups that share nothing, and findings
-that touch the same file always go to the same fixer. Batches with disjoint files may run in parallel in scratchpads.
-`const fix = await complextask.addStep(id, { title, role: 'fix', owns, before: '<next step>' })` with `owns` = the
-union of the batch's files, then `complextask.resolve(id, findingId, 'routed', { fixStep: fix })` for every finding in
-it. The fixer's brief lists every finding of the batch with its evidence and target. Code fixers get the repros, no
-screenshots; visual fixers get captures and presentation files only. Re-run once each critic that raised a finding in
-the batch, then `resolve(..., 'fixed' | 'regressed')` per finding. Blockers and majors before the next code step; minor and polish at the end. A finding two fix steps
-did not close goes back to the user with a rewritten brief.
-
-Finding fields: `area` code | visual; `severity` blocker | major | minor | polish. Full API: the
+Critics report `complextask.finding(id, { step, metric, severity, title, evidence, target, files })`. When a round's
+critics are done, add the next round's builder steps with `addStep(id, { title, role: 'builder', round, owns, before })`
+and route every finding it takes: `resolve(id, findingId, 'routed', { fixStep: <that step> })`. Findings that touch the
+same file go to the same builder. After the next review, `resolve` each one `fixed`, `regressed`, `reverted` (its
+change was undone) or `wontfix` (with the reason). Severity: blocker | major | minor | polish. Full API: the
 complextask page of the agent guide.
 
 ## Rules for you and every brief
