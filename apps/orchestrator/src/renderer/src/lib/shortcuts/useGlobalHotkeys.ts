@@ -58,7 +58,8 @@ export function useGlobalHotkeys(enabled: boolean): void {
         return
       }
 
-      const inReport = e.target instanceof Element && !!e.target.closest('[data-viewer-report], [data-dashboard-panel]')
+      const inReport =
+        pane === 'plugin' || (e.target instanceof Element && !!e.target.closest('[data-viewer-report], [data-dashboard-panel], [data-plugin-panel]'))
       if (inReport && !e.shiftKey) {
         if (isIncrease(e)) return handle(e, () => s.adjustReportZoom(+1))
         if (isDecrease(e)) return handle(e, () => s.adjustReportZoom(-1))

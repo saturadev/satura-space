@@ -7,6 +7,9 @@ import { notifyPtyOwner, ptyOwnerWebContentsId, tapPtyExit, tapPtyInput, tapPtyO
 import { loadState } from '../persistence'
 import { normalizeHookEvent } from './agent-events'
 import { forgetAgentEdits, noteAgentEdit } from './edited-files'
+import { activityOf, forgetActivity, noteActivity } from './agent-activity'
+import { pluginsForSkill } from '../plugins'
+import { parseJsonObject, readString } from './agent-events'
 import { AgentStateMachine, type AgentState, type AgentTransition } from './agent-state'
 import { AgentNotifier, type AgentNotificationKind, type AgentPaneInfo } from './agent-notifier'
 import { TerminalTitleTracker } from './terminal-title'
@@ -118,10 +121,22 @@ function apply(pane: string, t: AgentTransition | null, via: string): void {
   else if (t && (t.to === 'working' || t.to === 'idle') && t.from !== t.to) agentSeen(pane, t.to === 'working' ? 'the agent went on' : 'the agent is idle')
 }
 
+function startedSkill(signal: NonNullable<ReturnType<typeof normalizeHookEvent>>, payload: string): string {
+  if (signal.type === 'tool' && signal.phase === 'start' && signal.tool === 'Skill' && !signal.child) {
+    const input = signal.input as { skill?: unknown } | null
+    return typeof input?.skill === 'string' ? input.skill : ''
+  }
+  if (signal.type === 'prompt') return /^\s*\/([\w:.-]+)/.exec(readString(parseJsonObject(payload), 'prompt'))?.[1] ?? ''
+  return ''
+}
+
 export function onAgentHook(ptyId: string, agent: string, event: string, payload: string): void {
   const signal = normalizeHookEvent(agent, event, payload)
   noteAgentEdit(ptyId, signal)
+  noteActivity(ptyId, signal, payload)
   if (!signal) return
+  const skill = startedSkill(signal, payload)
+  if (skill) for (const plugin of pluginsForSkill(skill)) notifyPtyOwner(ptyId, 'pty:plugin-attach', { ptyId, plugin })
   apply(ptyId, machine.hook(ptyId, agent, signal), `hook ${event || signal.type}`)
 }
 
@@ -160,6 +175,12 @@ export function registerAgentAttention(): void {
     titles.forget(id)
     notifier.forget(id)
     forgetAgentEdits(id)
+    forgetActivity(id)
+  })
+  ipcMain.handle('pty:agentActivity', (_e, id: unknown) => {
+    if (typeof id !== 'string') return null
+    const snap = machine.snapshot().find((p) => p.pane === id)
+    return activityOf(id, snap ? { state: snap.state, since: snap.since, title: snap.title } : null)
   })
   ipcMain.handle('pty:agentStates', (): AgentHookEvent[] =>
     machine

@@ -84,6 +84,14 @@ function pluginFor(name: string, manifest: PluginManifest): MainPlugin {
   }
 }
 
+export function pluginsForSkill(skill: string): string[] {
+  const name = skill.split(':').pop()?.trim() ?? ''
+  if (!name) return []
+  return Object.entries(manifests)
+    .filter(([, m]) => m.attachOnSkill?.includes(name))
+    .map(([k]) => folderOf(k))
+}
+
 export function pluginGlobals(): Record<string, string[]> {
   return Object.fromEntries([...execs].filter(([, fns]) => fns.size > 0).map(([name, fns]) => [name, [...fns.keys()]]))
 }

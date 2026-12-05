@@ -8,6 +8,7 @@ import { registerPtyHandlers, notifyPtyOwner } from './pty'
 import { initDaemonPtyProvider } from '../daemon/daemon-init'
 import { initAgentHooks, registerAgentHookHandlers } from '../agent-hooks'
 import { onAgentHook, registerAgentAttention } from '../agent-hooks/attention'
+import { registerSessionMedia } from '../claude-sessions/session-media'
 import { registerGitHandlers } from './git'
 import { registerGitScmHandlers } from './git-scm'
 import { registerRecentsHandlers } from './recents'
@@ -43,6 +44,7 @@ export function registerCoreHandlers(): void {
   registerPtyHandlers()
   void initDaemonPtyProvider()
   registerAgentAttention()
+  registerSessionMedia()
   registerAgentHookHandlers()
   void initAgentHooks(onAgentHook, (ptyId, info) =>
     notifyPtyOwner(ptyId, 'pty:claude-session', { id: ptyId, ...info })

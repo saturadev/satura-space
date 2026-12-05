@@ -48,6 +48,7 @@ export interface Task {
   brief: string
   status: TaskStatus
   owner: string | null
+  session?: string | null
   plan: string | null
   summary: string
   createdAt: number
@@ -55,6 +56,8 @@ export interface Task {
   steps: Step[]
   findings: Finding[]
   log: LogEntry[]
+  visual?: { title: string; html: string; at: number } | null
+  archivedAt?: number | null
 }
 
 export interface TaskRow {
@@ -62,12 +65,17 @@ export interface TaskRow {
   title: string
   kind: TaskKind
   status: TaskStatus
+  createdAt: number
   updatedAt: number
   steps: number
   done: number
   running: string | null
   open: number
   owner: string | null
+  session: string | null
+  plan: string | null
+  reports: string[]
+  archivedAt: number | null
 }
 
 export interface UpdateEvent {

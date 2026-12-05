@@ -7,6 +7,7 @@ export interface PluginManifest {
   name: string
   title: string
   description: string
+  attachOnSkill?: string[]
 }
 
 export interface PluginCtx {

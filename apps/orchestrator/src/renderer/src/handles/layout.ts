@@ -137,7 +137,7 @@ defineHandle({
     const worktreeId = (worktrees.find((w) => w.path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === want) ?? worktrees[0])?.id
     if (!worktreeId) throw new Error('The workspace has no folder to open the panel for.')
     const existing = kind.single
-      ? (s.tabsByWorkspace[ws] ?? []).find((t) => t.contentType === kind.type && t.worktreeId === worktreeId && (t.plugin ?? undefined) === kind.plugin)
+      ? (s.tabsByWorkspace[ws] ?? []).find((t) => t.contentType === kind.type && t.worktreeId === worktreeId && (t.plugin ?? undefined) === kind.plugin && !t.attachedTo)
       : kind.type === 'tuner'
         ? sceneTunerTab(s.tabsByWorkspace[ws] ?? [], worktreeId, undefined, s.groupsByWorkspace[ws] ?? []) ?? undefined
         : undefined

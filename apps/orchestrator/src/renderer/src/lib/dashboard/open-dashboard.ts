@@ -49,7 +49,7 @@ function target(s: AppState, project: string, ptyId?: string): { workspaceId: st
   return null
 }
 
-export function openDashboard(req: { projectPath: string; page?: string; ptyId?: string; workspaceId?: string; groupId?: string }): boolean {
+export function openDashboard(req: { projectPath: string; page?: string; ptyId?: string; workspaceId?: string; groupId?: string; here?: boolean }): boolean {
   if (req.page) setDashboardPage(req.projectPath, req.page)
   const s = useAppStore.getState()
   const open = dashboardTabOf(s, req.projectPath)
@@ -68,7 +68,9 @@ export function openDashboard(req: { projectPath: string; page?: string; ptyId?:
   const groupId = req.groupId ?? t.groupId ?? st.activeGroupIdByWorkspace[workspaceId] ?? st.ensureWorkbench(workspaceId)
   const full = st.fullscreenGroupIdByWorkspace[workspaceId]
   if (full) st.exitFullscreen(workspaceId)
-  const tab = st.openTabBeside(workspaceId, groupId, t.worktreeId, { label: DASHBOARD_TAB_LABEL, contentType: 'dashboard' })
+  const tab = req.here
+    ? st.createTab(workspaceId, t.worktreeId, { groupId, label: DASHBOARD_TAB_LABEL, contentType: 'dashboard' })
+    : st.openTabBeside(workspaceId, groupId, t.worktreeId, { label: DASHBOARD_TAB_LABEL, contentType: 'dashboard' })
   useAppStore.getState().activateTab(tab.id)
   return true
 }

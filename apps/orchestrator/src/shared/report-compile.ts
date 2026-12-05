@@ -37,6 +37,10 @@ export function reportFallbackTitle(path: string): string {
   return own.replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
 }
 
+export function isPlanReport(file: string): boolean {
+  return /(^|[\\/.])plan\.report\.tsx$/i.test(file)
+}
+
 export function isReactReport(path: string): boolean {
   return /(^|[\\/.])report\.tsx$/i.test(path)
 }

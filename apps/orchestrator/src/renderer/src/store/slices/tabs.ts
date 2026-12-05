@@ -36,6 +36,7 @@ import { forgetTuner } from '../../lib/tuner/session-memory'
 import { forgetDriftTab } from '../../lib/agent-exec/drift-tabs'
 import { consoleTabFor, duplicateConsoleTabIds } from '../../lib/unity/console-tabs'
 import { placeChildTab } from '../../lib/agent-exec/placement'
+import { isPlanReport } from '@shared/report-compile'
 import { withCurrentTabLabel } from '../../lib/tab-label'
 import { duplicateTunerTabIds, withCurrentTunerTab } from '../../lib/tuner/tuner-target'
 import { isKnownTabType } from '../../lib/tab-types'
@@ -150,6 +151,7 @@ export interface TabsSlice {
   setExternalDropTarget: (target: ResolvedDropTarget | null) => void
   setLayoutRatio: (workspaceId: string, path: string[], ratio: number) => void
   setTabLabel: (tabId: string, label: string) => void
+  setTabPlugin: (tabId: string, plugin: string, label: string) => void
   setTabTuner: (tabId: string, tuner: TunerTarget | null, label: string, scratchpadId?: string | null) => void
   setTabContent: (tabId: string, contentType: 'file-viewer' | 'tuner', tuner: TunerTarget | null, label: string) => void
   setTabScratchpad: (tabId: string, scratchpadId: string | null) => void
@@ -573,6 +575,12 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
     const tabs = st.tabsByWorkspace[workspaceId] ?? []
     const shows = (t: Tab): boolean => t.contentType === 'file-viewer' && !!st.viewerFileByTab[t.id] && norm(st.viewerFileByTab[t.id]) === want
     const existing = tabs.find((t) => t.attachedTo === ownerTabId && shows(t)) ?? tabs.find((t) => shows(t) && t.id !== ownerTabId)
+    const planTab = !existing && isPlanReport(want) ? tabs.find((t) => t.attachedTo === ownerTabId && t.contentType === 'file-viewer' && !!st.viewerFileByTab[t.id] && isPlanReport(norm(st.viewerFileByTab[t.id]))) : undefined
+    if (planTab) {
+      get().setViewerFile(planTab.id, file)
+      if (opts.activate) get().activateTab(planTab.id)
+      return planTab.id
+    }
     if (existing) {
       if (existing.groupId !== owner.groupId) {
         const prevActive = (st.groupsByWorkspace[workspaceId] ?? []).find((g) => g.id === owner.groupId)?.activeTabId ?? null
@@ -665,9 +673,7 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
         [workspaceId]: (s.groupsByWorkspace[workspaceId] ?? []).map((g) => {
           if (g.id !== owner.groupId) return g
           const at = g.tabOrder.indexOf(ownerTabId)
-          let end = at
-          while (end + 1 < g.tabOrder.length && tabs.some((t) => t.id === g.tabOrder[end + 1] && t.attachedTo === ownerTabId)) end++
-          return { ...g, tabOrder: [...g.tabOrder.slice(0, end + 1), id, ...g.tabOrder.slice(end + 1)] }
+          return { ...g, tabOrder: [...g.tabOrder.slice(0, at + 1), id, ...g.tabOrder.slice(at + 1)] }
         })
       }
     }))
@@ -1232,6 +1238,18 @@ export const createTabsSlice: StateCreator<AppState, [], [], TabsSlice> = (set, 
       layoutByWorkspace: {
         ...s.layoutByWorkspace,
         [workspaceId]: updateSplitRatio(layout, path, ratio)
+      }
+    }))
+  },
+
+  setTabPlugin: (tabId, plugin, label) => {
+    const loc = locateTab(get(), tabId)
+    if (!loc) return
+    const { workspaceId } = loc
+    set((s) => ({
+      tabsByWorkspace: {
+        ...s.tabsByWorkspace,
+        [workspaceId]: (s.tabsByWorkspace[workspaceId] ?? []).map((t) => (t.id === tabId ? { ...t, plugin, label } : t))
       }
     }))
   },

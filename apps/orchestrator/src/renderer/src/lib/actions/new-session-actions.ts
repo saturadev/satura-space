@@ -74,7 +74,7 @@ export function newSessionModel(s: AppState, ctx: NewSessionContext) {
   }
   const openTerminal = (): void => {
     if (!targetWorktreeId) return
-    s.openTabBeside(workspaceId, groupId, targetWorktreeId)
+    s.createTab(workspaceId, targetWorktreeId, { groupId })
     onClose()
   }
   const openSingle = (found: { id: string } | undefined, allowed: boolean, label: string, contentType: 'unity-instance-player' | 'unity-console' | 'git-scm' | 'unity-scratchpad') => (): void => {
@@ -85,7 +85,7 @@ export function newSessionModel(s: AppState, ctx: NewSessionContext) {
       return
     }
     if (!allowed) return
-    s.openTabBeside(workspaceId, groupId, targetWorktreeId, { label, contentType })
+    s.createTab(workspaceId, targetWorktreeId, { groupId, label, contentType })
     onClose()
   }
   const openUnity = openSingle(existingUnityTab, canOpenUnity, 'Unity Player', 'unity-instance-player')
@@ -100,16 +100,16 @@ export function newSessionModel(s: AppState, ctx: NewSessionContext) {
   const openDashboardPanel = (): void => {
     if (!targetWorktreeId || !targetPath) return
     if (existingDashboardTab) s.activateTab(existingDashboardTab.id)
-    else openDashboard({ projectPath: targetPath, workspaceId, groupId })
+    else openDashboard({ projectPath: targetPath, workspaceId, groupId, here: true })
     onClose()
   }
   const plugins = pluginPanels().map((panel) => {
-    const found = tabs.find((t) => t.contentType === 'plugin' && t.plugin === panel.key && !!targetPath && pathByWorktreeId.get(t.worktreeId) === targetPath)
+    const found = tabs.find((t) => t.contentType === 'plugin' && t.plugin === panel.key && !t.attachedTo && !!targetPath && pathByWorktreeId.get(t.worktreeId) === targetPath)
     const enabled = !!targetPath && (!!found || !panel.unityOnly || isUnityProject === true)
     const open = (): void => {
       if (!targetWorktreeId || !enabled) return
       if (found) s.activateTab(found.id)
-      else s.openTabBeside(workspaceId, groupId, targetWorktreeId, { label: panel.title, contentType: 'plugin', plugin: panel.key })
+      else s.createTab(workspaceId, targetWorktreeId, { groupId, label: panel.title, contentType: 'plugin', plugin: panel.key })
       onClose()
     }
     return { panel, existing: !!found, enabled, open }
@@ -121,7 +121,7 @@ export function newSessionModel(s: AppState, ctx: NewSessionContext) {
     const open = (): void => {
       if (!targetWorktreeId || !enabled) return
       if (found) s.activateTab(found.id)
-      else s.openTabBeside(workspaceId, groupId, targetWorktreeId, { label: info.title, contentType: 'plugin', plugin: key })
+      else s.createTab(workspaceId, targetWorktreeId, { groupId, label: info.title, contentType: 'plugin', plugin: key })
       onClose()
     }
     const note = info.problem ? 'has a problem' : !info.panel ? 'no panel' : ''
@@ -146,7 +146,7 @@ export function newSessionModel(s: AppState, ctx: NewSessionContext) {
       onClose()
       return
     }
-    s.openTabBeside(workspaceId, groupId, targetWorktreeId, { label: 'Tuner', contentType: 'tuner' })
+    s.createTab(workspaceId, targetWorktreeId, { groupId, label: 'Tuner', contentType: 'tuner' })
     onClose()
   }
 

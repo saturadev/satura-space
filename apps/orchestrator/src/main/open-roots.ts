@@ -2,6 +2,7 @@ import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path'
 import { listSessionWindows } from './session-registry'
 import { isInside } from './safe-fs'
+import { sessionMediaFiles } from './claude-sessions/session-media'
 
 export interface OpenScope {
   roots: string[]
@@ -28,6 +29,7 @@ export function openScope(): OpenScope {
     for (const f of Object.values(snapshot.session?.files?.viewerFileByTab ?? {}))
       if (typeof f === 'string' && isAbsolute(f)) files.add(resolve(f))
   }
+  for (const f of sessionMediaFiles()) files.add(f)
   return { roots: [...roots], files: [...files] }
 }
 

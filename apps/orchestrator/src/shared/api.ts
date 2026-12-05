@@ -283,6 +283,45 @@ export interface AgentHookEvent {
   kind: AgentHookKind
 }
 
+export interface AgentActivityItem {
+  id: string
+  tool: string
+  label: string
+  detail: string
+  child: string
+  at: number
+  end: number | null
+}
+
+export interface AgentMedia {
+  id: string
+  kind: 'image' | 'video'
+  source: 'you' | 'made' | 'viewed'
+  at: number
+  path: string | null
+  tool: string
+}
+
+export interface AgentTodo {
+  text: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+export interface AgentActivity {
+  state: 'working' | 'waiting' | 'done' | 'idle'
+  since: number
+  title: string
+  prompt: string
+  turnAt: number
+  stopAt: number
+  outcome: 'finished' | 'failed' | 'interrupted' | null
+  lastMessage: string
+  active: AgentActivityItem[]
+  recent: AgentActivityItem[]
+  todos: AgentTodo[]
+  wait: { kind: 'permission' | 'question' | 'input'; label: string; detail: string; since: number } | null
+}
+
 export interface AgentPaneReport {
   ptyId: string
   agentId: string | null
@@ -884,8 +923,13 @@ export interface PreloadApi {
     onExit: (cb: (event: PtyExitEvent) => void) => () => void
     onAgentHook: (cb: (event: AgentHookEvent) => void) => () => void
     agentStates: () => Promise<AgentHookEvent[]>
+    agentActivity: (id: string) => Promise<AgentActivity | null>
+    sessionMedia: (session: string, cwd: string) => Promise<AgentMedia[]>
+    sessionExists: (session: string, cwd: string) => Promise<boolean>
+    sessionMediaData: (session: string, cwd: string, id: string) => Promise<string | null>
     reportAgentPanes: (panes: AgentPaneReport[]) => void
     onFocusAgent: (cb: (event: { id: string }) => void) => () => void
+    onPluginAttach: (cb: (event: { ptyId: string; plugin: string }) => void) => () => void
     onClaudeSession: (cb: (event: ClaudeSessionEvent) => void) => () => void
     onSizeOwner: (cb: (event: { id: string; owner: 'desktop' | 'phone'; cols: number | null; rows: number | null }) => void) => () => void
   }

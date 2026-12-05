@@ -1,6 +1,11 @@
+import { useEffect, useState } from 'react'
+import type { AgentActivity, AgentMedia } from '@shared/api'
+import { mediaUrlForPath } from '@shared/media-url'
 import { useAppStore } from '../store'
+import { openClaudeSessionTab, pickTargetFor } from '../lib/claude-sessions/launch-restore'
 import { agentRunStatusFor } from '../lib/agent-status'
 import { handleExternalOpenFile } from '../lib/editor/open-file'
+import { resolvePath, revealFolder } from '../lib/editor/open-path'
 import { defineHandle, workspaceByPath } from '../handles/registry'
 import { debugLog } from '@shared/debug-log'
 import { remoteLink } from '../lib/remote-link'
@@ -30,11 +35,121 @@ export function panelKey(plugin: string, id: string): string {
 }
 
 export function pluginPanels(): PluginPanel[] {
-  return [...panels.values()]
+  return [...panels.values()].filter((p) => !p.hidden)
 }
 
 export function pluginPanel(key: string | null | undefined): PluginPanel | null {
   return (key && panels.get(key)) || null
+}
+
+function agentTab(s: ReturnType<typeof useAppStore.getState>, ptyId?: string | null, session?: string | null) {
+  const terms = Object.values(s.tabsByWorkspace).flat().filter((t) => t.contentType === 'terminal')
+  return (ptyId ? terms.find((t) => t.ptyId === ptyId) : undefined) ?? (session ? terms.find((t) => t.claudeSessionId === session) : undefined) ?? null
+}
+
+const SEGMENTS_KEY = 'satura.pluginSegmentsBySession'
+
+function readSegments(): Record<string, string[]> {
+  try {
+    const v = JSON.parse(localStorage.getItem(SEGMENTS_KEY) ?? '{}') as unknown
+    return v && typeof v === 'object' ? (v as Record<string, string[]>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeSegments(map: Record<string, string[]>): void {
+  const keys = Object.keys(map)
+  const kept = keys.length > 200 ? Object.fromEntries(keys.slice(-200).map((k) => [k, map[k]])) : map
+  try {
+    localStorage.setItem(SEGMENTS_KEY, JSON.stringify(kept))
+  } catch {
+    return
+  }
+}
+
+function settleLoosePanels(): void {
+  const run = (): void => {
+    const s = useAppStore.getState()
+    for (const t of Object.values(s.tabsByWorkspace).flat()) {
+      if (t.contentType !== 'plugin' || !t.plugin || t.attachedTo) continue
+      const panel = panels.get(t.plugin)
+      if (!panel?.looseAs) continue
+      const key = panelKey(panel.plugin, panel.looseAs)
+      const target = panels.get(key)
+      if (!target || key === t.plugin) continue
+      queueMicrotask(() => useAppStore.getState().setTabPlugin(t.id, key, target.title))
+      debugLog(`[plugin] loose ${t.plugin} tab ${t.id} shown as ${key}`)
+    }
+  }
+  useAppStore.subscribe((state, prev) => {
+    if (state.tabsByWorkspace !== prev.tabsByWorkspace) run()
+  })
+  run()
+}
+
+function restorePluginSegments(): void {
+  settleLoosePanels()
+  window.api.pty.onPluginAttach(({ ptyId, plugin }) => {
+    const key = panelKey(plugin, plugin)
+    if (!panels.has(key)) return
+    const s = useAppStore.getState()
+    const tab = Object.values(s.tabsByWorkspace).flat().find((t) => t.contentType === 'terminal' && t.ptyId === ptyId)
+    if (!tab) return
+    s.attachPluginSegment(tab.id, key, panels.get(key)?.title ?? plugin, { activate: false })
+    debugLog(`[plugin] ${key} attached to agent tab ${tab.id} as its skill started`)
+  })
+  useAppStore.subscribe((state, prev) => {
+    if (state.tabsByWorkspace === prev.tabsByWorkspace) return
+    const now = Object.values(state.tabsByWorkspace).flat()
+    const before = Object.values(prev.tabsByWorkspace).flat()
+    const nowIds = new Set(now.map((t) => t.id))
+    const beforeById = new Map(before.map((t) => [t.id, t] as const))
+    let map: Record<string, string[]> | null = null
+    let dirty = false
+    for (const t of now) {
+      if (t.contentType !== 'terminal' || !t.claudeSessionId) continue
+      const keys = [...new Set(now.filter((x) => x.attachedTo === t.id && x.contentType === 'plugin' && x.plugin).map((x) => x.plugin as string))]
+      if (!keys.length) continue
+      map ??= readSegments()
+      const had = map[t.claudeSessionId] ?? []
+      if (keys.some((k) => !had.includes(k))) {
+        map[t.claudeSessionId] = [...new Set([...had, ...keys])]
+        dirty = true
+      }
+    }
+    if (map && dirty) writeSegments(map)
+    for (const t of before) {
+      if (t.contentType !== 'plugin' || !t.plugin || !t.attachedTo || nowIds.has(t.id) || !nowIds.has(t.attachedTo)) continue
+      const owner = beforeById.get(t.attachedTo)
+      const session = owner?.claudeSessionId
+      if (!owner || !session) continue
+      const key = t.plugin
+      setTimeout(() => {
+        const alive = Object.values(useAppStore.getState().tabsByWorkspace).flat().some((x) => x.id === owner.id)
+        if (!alive) return
+        const m = readSegments()
+        const left = (m[session] ?? []).filter((k) => k !== key)
+        if (left.length) m[session] = left
+        else delete m[session]
+        writeSegments(m)
+      }, 0)
+    }
+    for (const t of now) {
+      if (t.contentType !== 'terminal' || !t.claudeSessionId) continue
+      const old = beforeById.get(t.id)
+      if (old && old.claudeSessionId === t.claudeSessionId) continue
+      const keys = readSegments()[t.claudeSessionId] ?? []
+      for (const key of keys) {
+        if (!panels.has(key)) continue
+        if (now.some((x) => x.attachedTo === t.id && x.contentType === 'plugin' && x.plugin === key)) continue
+        queueMicrotask(() => {
+          useAppStore.getState().attachPluginSegment(t.id, key, panels.get(key)?.title ?? key, { activate: false })
+          debugLog(`[plugin] ${key} reopened with agent tab ${t.id} (session ${t.claudeSessionId})`)
+        })
+      }
+    }
+  })
 }
 
 export function openPluginPanel(key: string, projectRoot: string, title?: string): { tabId: string; reused: boolean } | null {
@@ -87,17 +202,146 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       const owner = tabs.find((t) => t.id === tabs.find((x) => x.id === tabId)?.attachedTo)
       return owner?.contentType === 'terminal' ? owner.ptyId : null
     },
-    useAgentStatus: (ptyId) =>
-      useAppStore((s) => {
-        if (!ptyId) return null
-        const tab = Object.values(s.tabsByWorkspace).flat().find((t) => t.ptyId === ptyId && t.contentType === 'terminal')
-        if (!tab || s.exitedPtyIds.includes(ptyId)) return 'gone'
-        return agentRunStatusFor(tab, false, s.agentHookStatusByPty[ptyId])
-      }),
-    openFile: (file, projectRoot, owner) => {
-      const abs = /^([a-zA-Z]:)?[\\/]/.test(file) ? file : `${projectRoot.replace(/[\\/]+$/, '')}/${file}`
-      void handleExternalOpenFile({ file: abs, ptyId: owner || undefined, projectPath: projectRoot, source: 'link' })
+    sessionOf: (tabId) => {
+      const tabs = Object.values(useAppStore.getState().tabsByWorkspace).flat()
+      const owner = tabs.find((t) => t.id === tabs.find((x) => x.id === tabId)?.attachedTo)
+      return owner?.contentType === 'terminal' ? owner.claudeSessionId ?? null : null
     },
+    useAgentStatus: (ptyId, session) =>
+      useAppStore((s) => {
+        if (!ptyId && !session) return null
+        const tab = agentTab(s, ptyId, session)
+        if (!tab || s.exitedPtyIds.includes(tab.ptyId)) return 'gone'
+        return agentRunStatusFor(tab, false, s.agentHookStatusByPty[tab.ptyId])
+      }),
+    useAgentActivity: (ptyId, session) => {
+      const live = useAppStore((s) => {
+        if (!ptyId && !session) return null
+        const tab = agentTab(s, ptyId, session)
+        return tab && !s.exitedPtyIds.includes(tab.ptyId) ? tab.ptyId : null
+      })
+      const [activity, setActivity] = useState<AgentActivity | null>(null)
+      useEffect(() => {
+        if (!live) {
+          setActivity(null)
+          return
+        }
+        let alive = true
+        const tick = (): void => {
+          void window.api.pty.agentActivity(live).then((a) => {
+            if (alive) setActivity(a)
+          })
+        }
+        tick()
+        const t = setInterval(tick, 1000)
+        return () => {
+          alive = false
+          clearInterval(t)
+        }
+      }, [live])
+      return activity
+    },
+    useAgentMedia: (agent, projectRoot, active) => {
+      const session = useAppStore((s) => agentTab(s, agent.ptyId, agent.session)?.claudeSessionId ?? agent.session ?? null)
+      const [items, setItems] = useState<AgentMedia[] | null>(null)
+      useEffect(() => {
+        if (!session || !active) return
+        let alive = true
+        const tick = (): void => {
+          void window.api.pty.sessionMedia(session, projectRoot).then((m) => {
+            if (alive) setItems(m)
+          })
+        }
+        tick()
+        const t = setInterval(tick, 3000)
+        return () => {
+          alive = false
+          clearInterval(t)
+        }
+      }, [session, projectRoot, active])
+      return session ? items : null
+    },
+    agentMediaSrc: async (agent, projectRoot, item) => {
+      if (item.path) return mediaUrlForPath(item.path)
+      const s = useAppStore.getState()
+      const session = agentTab(s, agent.ptyId, agent.session)?.claudeSessionId ?? agent.session
+      if (!session) return null
+      await window.api.pty.sessionMedia(session, projectRoot)
+      return window.api.pty.sessionMediaData(session, projectRoot, item.id)
+    },
+    openWithAgent: (file, projectRoot, agent) => {
+      const s = useAppStore.getState()
+      const tab = agentTab(s, agent.ptyId, agent.session)
+      if (!tab || s.exitedPtyIds.includes(tab.ptyId)) return false
+      const abs = /^(\/|[A-Za-z]:[\\/])/.test(file) ? file : `${projectRoot.replace(/[\\/]+$/, '')}/${file.replace(/^\.\//, '')}`
+      const closed = tab.reportGroup?.closed ?? []
+      const rest = closed.filter((f) => f.replace(/\\/g, '/') !== abs.replace(/\\/g, '/') && f.replace(/\\/g, '/') !== file.replace(/\\/g, '/'))
+      if (rest.length !== closed.length) s.setReportGroup(tab.id, { closed: rest })
+      const ws = Object.entries(s.tabsByWorkspace).find(([, list]) => list.some((t) => t.id === tab.id))?.[0]
+      if (ws && s.activeWorkspaceId !== ws) s.setActiveWorkspace(ws)
+      return !!useAppStore.getState().attachReportSegment(tab.id, abs, { activate: true })
+    },
+    useSessionExists: (session, projectRoot) => {
+      const [exists, setExists] = useState<boolean | null>(null)
+      useEffect(() => {
+        if (!session) {
+          setExists(false)
+          return
+        }
+        let alive = true
+        void window.api.pty.sessionExists(session, projectRoot).then((v) => {
+          if (alive) setExists(v)
+        })
+        return () => {
+          alive = false
+        }
+      }, [session, projectRoot])
+      return exists
+    },
+    openDetached: (id, projectRoot, label) => {
+      const key = panelKey(name, id)
+      if (!panels.has(key)) return null
+      const s = useAppStore.getState()
+      const ws = workspaceByPath(s, projectRoot) ?? s.activeWorkspaceId
+      if (!ws) return null
+      const worktrees = s.worktreesByWorkspace[ws] ?? []
+      const wt = worktrees.find((w) => comparable(w.path) === comparable(projectRoot)) ?? worktrees[0]
+      if (!wt) return null
+      if (s.activeWorkspaceId !== ws) s.setActiveWorkspace(ws)
+      const group = s.activeGroupIdByWorkspace[ws] ?? s.ensureWorkbench(ws)
+      return useAppStore.getState().openTabBeside(ws, group, wt.id, { label, contentType: 'plugin', plugin: key }).id
+    },
+    resumeAgent: (session, projectRoot) => {
+      const s = useAppStore.getState()
+      const ws = workspaceByPath(s, projectRoot) ?? s.activeWorkspaceId
+      if (!ws || !session) return false
+      const target = pickTargetFor(ws, projectRoot)
+      return !!(target && openClaudeSessionTab(target, session))
+    },
+    focusAgent: (agent) => {
+      const s = useAppStore.getState()
+      const tab = agentTab(s, agent.ptyId, agent.session)
+      if (!tab) return false
+      const ws = Object.entries(s.tabsByWorkspace).find(([, list]) => list.some((t) => t.id === tab.id))?.[0]
+      if (ws && s.activeWorkspaceId !== ws) s.setActiveWorkspace(ws)
+      useAppStore.getState().activateTab(tab.id)
+      return true
+    },
+    attachToAgent: (id, agent) => {
+      const s = useAppStore.getState()
+      const tab = agentTab(s, agent.ptyId, agent.session)
+      if (!tab) return null
+      const key = panelKey(name, id)
+      return s.attachPluginSegment(tab.id, key, panels.get(key)?.title ?? id, { activate: true })
+    },
+    openFile: (file, projectRoot, owner) => {
+      void resolvePath(file, [projectRoot]).then((hit) => {
+        if (!hit) return
+        if (hit.isDirectory) revealFolder(hit.path, projectRoot)
+        else void handleExternalOpenFile({ file: hit.path, ptyId: owner || undefined, projectPath: projectRoot, source: 'link' })
+      })
+    },
+    mediaUrl: (path) => mediaUrlForPath(path),
     openExternal: (url) => {
       if (!/^https:\/\//.test(url)) return
       if (!remoteLink()) return void window.api.shell.openExternal(url)
@@ -128,9 +372,7 @@ defineHandle({
       const had = ownerTab ? Object.values(s.tabsByWorkspace).flat().some((t) => t.attachedTo === ownerTab.id && t.contentType === 'plugin' && t.plugin === key) : false
       const tabId = ownerTab ? s.attachPluginSegment(ownerTab.id, key, builtIn.title, { activate: true }) : null
       if (tabId) {
-        const loose = Object.values(useAppStore.getState().tabsByWorkspace).flat().filter((t) => t.contentType === 'plugin' && t.plugin === key && !t.attachedTo)
-        for (const t of loose) useAppStore.getState().closeTab(t.id)
-        debugLog(`[plugin] ${key} attached to agent tab ${ownerTab!.id}${loose.length ? `, closed ${loose.length} loose tab(s)` : ''}`)
+        debugLog(`[plugin] ${key} attached to agent tab ${ownerTab!.id}`)
         return { key, tabId, reused: had, attachedTo: ownerTab!.id }
       }
     }
@@ -147,6 +389,8 @@ defineHandle({
     return { key, ...opened }
   }
 })
+
+restorePluginSegments()
 
 for (const [key, setup] of Object.entries(setups)) {
   const name = folderOf(key)

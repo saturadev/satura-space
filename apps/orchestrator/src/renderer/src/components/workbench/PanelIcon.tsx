@@ -1,5 +1,6 @@
 import type { ComponentType, ReactElement } from 'react'
 import {
+  Route,
   Box,
   ClipboardCheck,
   Compass,
@@ -7,7 +8,6 @@ import {
   FileCode2,
   FileText,
   LayoutDashboard,
-  ListTodo,
   Puzzle,
   Film,
   FlaskConical,
@@ -55,7 +55,7 @@ export const PANEL_KIND = {
   git: { icon: GitBranch, name: 'Git' },
   dashboard: { icon: LayoutDashboard, name: 'Dashboard' },
   report: { icon: ClipboardCheck, name: 'Report' },
-  plan: { icon: ListTodo, name: 'Plan' },
+  plan: { icon: Route, name: 'Plan' },
   page: { icon: Globe, name: 'Page' },
   video: { icon: Film, name: 'Video' },
   audio: { icon: Music, name: 'Audio' },

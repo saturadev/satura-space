@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { MainPlugin, PluginCtx } from '@satura/plugin'
 import {
@@ -73,12 +73,12 @@ export default function setup(p: MainPlugin): void {
     await rename(tmp, path)
   }
 
-  function change<T>(project: string, id: string, fn: (task: Task) => T): Promise<T> {
+  function change<T>(project: string, id: string, fn: (task: Task) => T, touch = true): Promise<T> {
     const key = fileOf(project, id)
     const run = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
       const task = await load(project, id)
       const out = fn(task)
-      task.updatedAt = Date.now()
+      if (touch) task.updatedAt = Date.now()
       if (task.log.length > LOG_KEPT) task.log = task.log.slice(-LOG_KEPT)
       await save(project, task)
       p.emit('update', { project, id })
@@ -117,18 +117,37 @@ export default function setup(p: MainPlugin): void {
     }
   }
 
-  function row(t: Task): TaskRow {
+  async function reportsOf(project: string, t: Task): Promise<string[]> {
+    const dirs = new Set([`.sspace/reports/complextask-${t.id}`])
+    if (t.plan) dirs.add(t.plan.replace(/\\/g, '/').replace(/\/[^/]*$/, ''))
+    const out = new Set<string>()
+    for (const dir of dirs) {
+      const names = await readdir(join(project, dir), { recursive: true }).catch(() => [] as string[])
+      for (const n of names) {
+        const rel = `${dir}/${String(n).replace(/\\/g, '/')}`
+        if (/(^|[/.])report\.tsx$/i.test(rel) && !/(^|[/.])plan\.report\.tsx$/i.test(rel)) out.add(rel)
+      }
+    }
+    return [...out].sort((a, b) => (/\/report\.tsx$/.test(a) ? -1 : /\/report\.tsx$/.test(b) ? 1 : a.localeCompare(b)))
+  }
+
+  async function row(project: string, t: Task): Promise<TaskRow> {
     return {
       id: t.id,
       title: t.title,
       kind: t.kind,
       status: t.status,
+      createdAt: t.createdAt ?? t.updatedAt,
       updatedAt: t.updatedAt,
       steps: t.steps.length,
       done: t.steps.filter((s) => s.status === 'done' || s.status === 'skipped').length,
       running: t.steps.find((s) => s.status === 'running')?.id ?? null,
       open: t.findings.filter((f) => f.status === 'open' || f.status === 'routed' || f.status === 'regressed').length,
-      owner: t.owner ?? null
+      owner: t.owner ?? null,
+      session: t.session ?? null,
+      plan: t.plan ?? null,
+      reports: await reportsOf(project, t),
+      archivedAt: t.archivedAt ?? null
     }
   }
 
@@ -155,6 +174,7 @@ export default function setup(p: MainPlugin): void {
       brief: str(o.brief, 20000),
       status: 'interview',
       owner: ctx.paneKey || null,
+      session: null,
       plan: null,
       summary: '',
       createdAt: now,
@@ -303,7 +323,48 @@ export default function setup(p: MainPlugin): void {
     return latest
   }
 
+  function show(ctx: PluginCtx, id: string, raw: unknown): Promise<string> {
+    const o = obj(raw, 'show() takes { title, html }')
+    const html = typeof o.html === 'string' ? o.html : ''
+    if (!html.trim()) throw new Error('show() needs html: one self-contained HTML block (inline <style>, images by project path).')
+    if (html.length > 2_000_000) throw new Error('show() html is over 2 MB. Reference images by project path instead of inlining them.')
+    return change(root(ctx), str(id), (task) => {
+      task.visual = { title: str(o.title, 200), html, at: Date.now() }
+      return 'ok'
+    })
+  }
+
+  function hide(ctx: PluginCtx, id: string): Promise<string> {
+    return change(root(ctx), str(id), (task) => {
+      task.visual = null
+      return 'ok'
+    }, false)
+  }
+
+  function archive(ctx: PluginCtx, id: string, on: unknown = true): Promise<string> {
+    return change(root(ctx), str(id), (task) => {
+      task.archivedAt = on === false ? null : Date.now()
+      return 'ok'
+    }, false)
+  }
+
+  async function remove(ctx: PluginCtx, id: string): Promise<string> {
+    const project = root(ctx)
+    const key = fileOf(project, str(id))
+    await load(project, str(id))
+    await (queues.get(key) ?? Promise.resolve()).catch(() => {})
+    await rm(key, { force: true })
+    queues.delete(key)
+    p.emit('update', { project, id: str(id) })
+    return 'ok'
+  }
+
   p.exec('create', create)
+  p.exec('archive', archive)
+  p.exec('unarchive', (ctx, id) => archive(ctx, id, false))
+  p.exec('remove', remove)
+  p.exec('show', show)
+  p.exec('hide', hide)
   p.exec('plan', plan)
   p.exec('addStep', addStep)
   p.exec('start', (ctx, id) => setStatus(ctx, id, 'running'))
@@ -315,18 +376,43 @@ export default function setup(p: MainPlugin): void {
   p.exec('resolve', resolve)
   p.exec('log', log)
   p.exec('get', get)
-  p.exec('list', async (ctx) => (await all(root(ctx))).map(row))
+  p.exec('list', async (ctx) => Promise.all((await all(root(ctx))).map((t) => row(root(ctx), t))))
 
   p.handle({
     name: 'list',
     description: 'Lists the complex tasks of the project, newest change first: id, title, kind, status, step counts, the running step and the open findings.',
     params: {},
-    run: async (_params, ctx) => (await all(root(ctx))).map(row)
+    run: async (_params, ctx) => Promise.all((await all(root(ctx))).map((t) => row(root(ctx), t)))
   })
   p.handle({
     name: 'get',
     description: 'Returns one complex task with its steps, findings and log. id empty means the task changed last.',
     params: { id: '' },
     run: (params, ctx) => get(ctx, params.id)
+  })
+  p.handle({
+    name: 'archive',
+    description: 'Archives task id (on: false brings it back). Archived tasks leave the main list of the Complex Task Manager and wait in its Archive section; nothing is deleted.',
+    params: { id: '', on: true },
+    run: (params, ctx) => archive(ctx, String(params.id ?? ''), params.on !== false)
+  })
+  p.handle({
+    name: 'bind',
+    description: 'Binds tasks to an agent: every task owned by owner (a pane id) or by session (a Claude session id) gets this owner and session. Called by the tab when an agent tab is opened or resumed. Returns the number of tasks changed.',
+    params: { owner: '', session: '' },
+    run: async (params, ctx) => {
+      const owner = String(params.owner ?? '')
+      const session = String(params.session ?? '')
+      if (!owner) return 0
+      const project = root(ctx)
+      const hits = (await all(project)).filter((t) => t.owner === owner || (!!session && t.session === session)).filter((t) => t.owner !== owner || (!!session && t.session !== session))
+      for (const t of hits) {
+        await change(project, t.id, (task) => {
+          task.owner = owner
+          if (session) task.session = session
+        }, false)
+      }
+      return hits.length
+    }
   })
 }
