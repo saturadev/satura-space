@@ -11,6 +11,11 @@ export { createPortal } from 'react-dom'
 export { isMobileLayout, useMobileBack } from '../lib/mobile/mobile-back'
 export { MediaViewer, type MediaKind } from '../components/report/MediaViewer'
 
+export interface AgentCardRow {
+  label: string
+  path: string
+}
+
 export interface PanelProps {
   projectPath: string
   tabId: string
@@ -77,6 +82,7 @@ export interface RendererPlugin {
   openFile(file: string, projectRoot: string, owner?: string | null): void
   openExternal(url: string): void
   mediaUrl(path: string): string
+  agentCardRows(rows: (agent: { ptyId: string | null; session: string | null }, projectRoot: string) => Promise<AgentCardRow[]>): void
 }
 
 export type RendererPluginSetup = (p: RendererPlugin) => void

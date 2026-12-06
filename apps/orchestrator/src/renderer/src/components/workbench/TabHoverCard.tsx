@@ -18,6 +18,8 @@ import type { ScratchpadInfo } from '@shared/scratchpads'
 import { CardFooter, CardHeader, CardRow, CardRows, CopyAction } from '../ui/HoverCard'
 import { PathLink } from '../ui/PathLink'
 import { usePtyAgent } from './agent-line'
+import { agentCardRows } from '../../plugins'
+import type { AgentCardRow } from '../../plugins/api'
 import { PanelIcon } from './PanelIcon'
 
 export const AGENT_STATUS_TEXT: Record<AgentRunStatus, string> = {
@@ -115,6 +117,7 @@ function TerminalCard({ tab, label, root }: { tab: Tab; label: string; root: str
   const cwd = pty?.cwd || root
   const where = usePromise<PathHoverInfo>(() => (cwd ? window.api.app.pathInfo(cwd, true) : null), [cwd])
   const home = pty?.home ?? where?.home ?? ''
+  const extra = usePromise<AgentCardRow[]>(() => (tab.agentId ? agentCardRows({ ptyId: tab.ptyId, session: tab.claudeSessionId ?? null }, [cwd, root]) : null), [tab.agentId, tab.ptyId, tab.claudeSessionId, cwd, root])
   const status = tab.agentId ? agentRunStatusFor(tab, exited, hook) : null
   const elapsed = status ? formatElapsed(now - statusSinceFor(tab.ptyId, status, now)) : ''
   const shell = pty?.shell ? pathBasename(pty.shell) : ''
@@ -148,6 +151,7 @@ function TerminalCard({ tab, label, root }: { tab: Tab; label: string; root: str
       )}
       {cwd && <PathRow label="Folder" path={cwd} root="" home={home} />}
       <BranchRow git={where?.git} />
+      {extra?.map((r) => <PathRow key={r.path} label={r.label} path={r.path} root={[cwd, root].find((b) => relativeTo(r.path, b)) ?? ''} home={home} />)}
     </Card>
   )
 }

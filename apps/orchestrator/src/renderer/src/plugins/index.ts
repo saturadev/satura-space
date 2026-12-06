@@ -11,7 +11,7 @@ import { defineHandle, workspaceByPath } from '../handles/registry'
 import { debugLog } from '@shared/debug-log'
 import { remoteLink } from '../lib/remote-link'
 import { projectPluginKey } from '@shared/project-plugins'
-import type { PanelDef, PluginManifest, RendererPlugin, RendererPluginSetup } from './api'
+import type { AgentCardRow, PanelDef, PluginManifest, RendererPlugin, RendererPluginSetup } from './api'
 
 export interface PluginPanel extends PanelDef {
   key: string
@@ -44,6 +44,15 @@ export function pluginPanel(key: string | null | undefined): PluginPanel | null 
 }
 
 const mediaBySession = new Map<string, AgentMedia[]>()
+
+type CardRows = (agent: { ptyId: string | null; session: string | null }, projectRoot: string) => Promise<AgentCardRow[]>
+const cardRows: CardRows[] = []
+
+export async function agentCardRows(agent: { ptyId: string | null; session: string | null }, roots: string[]): Promise<AgentCardRow[]> {
+  const asks = [...new Set(roots.filter(Boolean))].flatMap((root) => cardRows.map((fn) => fn(agent, root).catch(() => [] as AgentCardRow[])))
+  const seen = new Set<string>()
+  return (await Promise.all(asks)).flat().filter((r) => !seen.has(r.path) && !!seen.add(r.path))
+}
 
 function agentTab(s: ReturnType<typeof useAppStore.getState>, ptyId?: string | null, session?: string | null) {
   const terms = Object.values(s.tabsByWorkspace).flat().filter((t) => t.contentType === 'terminal')
@@ -191,6 +200,9 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       })
     },
     openPanel: (id, projectRoot) => openPluginPanel(panelKey(name, id), projectRoot),
+    agentCardRows(rows) {
+      cardRows.push(rows)
+    },
     ownerOf: (tabId) => {
       const tabs = Object.values(useAppStore.getState().tabsByWorkspace).flat()
       const owner = tabs.find((t) => t.id === tabs.find((x) => x.id === tabId)?.attachedTo)

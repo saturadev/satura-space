@@ -1571,6 +1571,17 @@ function summary(project: string) {
 
 export default function setup(p: RendererPlugin): void {
   plugin = p
+  p.agentCardRows(async (agent, projectRoot) => {
+    if (!agent.ptyId && !agent.session) return []
+    const rows = await p.call<TaskRow[]>('list', projectRoot).catch(() => [] as TaskRow[])
+    const live = (r: TaskRow): number => (r.status === 'done' || r.status === 'failed' ? 0 : 1)
+    const t = rows
+      .filter((r) => !r.archivedAt && ((!!agent.ptyId && r.owner === agent.ptyId) || (!!agent.session && r.session === agent.session)))
+      .sort((a, b) => live(b) - live(a) || b.updatedAt - a.updatedAt)[0]
+    if (!t) return []
+    const base = projectRoot.replace(/[\\/]+$/, '')
+    return [{ label: 'Task', path: t.plan || t.reports.length ? `${base}/.sspace/reports/complextask-${t.id}` : `${base}/.sspace/complextask/${t.id}.json` }]
+  })
   p.on<UpdateEvent>('update', onUpdate)
   p.panel({ id: 'manager', title: 'Complex Task Manager', icon: SquareKanban, component: ComplexTaskPanel, symbol: 'checklist', hint: 'Every complex task of the project, one per agent: opens its status, plan and reports' })
   p.panel({ id: 'complextask', title: 'Complex Task', icon: ActivityIcon, component: ComplexTaskPanel, hidden: true, looseAs: 'manager' })
