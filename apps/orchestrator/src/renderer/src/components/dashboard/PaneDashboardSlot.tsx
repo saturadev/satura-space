@@ -11,6 +11,9 @@ import {
 } from '@shared/dashboard'
 import { useAppStore } from '../../store'
 import { openFileInWorkbench } from '../../lib/editor/open-file'
+import { mediaUrlForPath } from '@shared/media-url'
+import { mediaLoader } from '../../lib/media-loader'
+import { MediaViewer, mediaKindOf, type MediaKind } from '../report/MediaViewer'
 import { dashboardPage, setDashboardPage, subscribeDashboardPage } from '../../lib/dashboard/open-dashboard'
 import { useDashboardAlerts } from '../../lib/dashboard/alerts-store'
 import { sendToAgent } from '../../lib/dashboard/send-agent'
@@ -319,9 +322,20 @@ export function PaneDashboardSlot({ tabId, projectPath }: { tabId: string; proje
     setReady((r) => (r[widget]?.ready === ok && r[widget]?.failed === failed ? r : { ...r, [widget]: { ready: ok, failed } }))
   }, [])
 
+  const [media, setMedia] = useState<{ src: string; kind: MediaKind; name: string } | null>(null)
   const onOpenSource = useCallback(
     (file: string, line?: number) => {
       const abs = file.startsWith('/') || /^[A-Za-z]:[\\/]/.test(file) ? file : `${project}/${file}`
+      const kind = mediaKindOf(abs)
+      if (kind) {
+        const name = abs.split('/').pop() || abs
+        const loader = mediaLoader()
+        void (loader ? loader.load(abs) : Promise.resolve(mediaUrlForPath(abs))).then(
+          (src) => setMedia({ src, kind, name }),
+          (e: unknown) => console.warn(`[dashboard] couldn't open ${name}: ${e instanceof Error ? e.message : String(e)}`)
+        )
+        return
+      }
       openFileInWorkbench({ file: abs, line, projectPath: project, text: true, sourceGroupId: place?.groupId })
     },
     [project, place?.groupId]
@@ -623,6 +637,7 @@ export function PaneDashboardSlot({ tabId, projectPath }: { tabId: string; proje
         {find && <FindInViewBar key="find" containerRef={rootRef} rootSelector=".dk-grid" focusSeq={find.seq} onClose={() => setFind(null)} />}
         {body}
       </div>
+      {media && <MediaViewer src={media.src} kind={media.kind} name={media.name} onClose={() => setMedia(null)} />}
     </div>
   )
 }

@@ -8,6 +8,8 @@ import { getTerminalInstance } from '../terminal/terminal-registry'
 import { soundUrl } from './sound-catalog'
 import { playSound } from './play-sound'
 import { censusTrack } from '@shared/census'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
+import { useFloatingSpace } from '../floating-space/store'
 
 const COLLAPSE_WINDOW_MS = 1000
 const lastFiredAt = new Map<string, number>()
@@ -33,6 +35,18 @@ function isDuplicate(event: AgentHookEvent): boolean {
 
 export function agentPaneReports(s: AppState, pageVisible: boolean): AgentPaneReport[] {
   const out: AgentPaneReport[] = []
+  const float = useFloatingSpace.getState()
+  const floatGroup = s.groupsByWorkspace[FLOATING_WORKSPACE_ID]?.find((g) => g.id === s.activeGroupIdByWorkspace[FLOATING_WORKSPACE_ID])
+  for (const t of s.tabsByWorkspace[FLOATING_WORKSPACE_ID] ?? []) {
+    if (t.contentType !== 'terminal') continue
+    out.push({
+      ptyId: t.ptyId,
+      agentId: t.agentId ?? null,
+      label: t.customLabel ?? stripAgentStatusGlyph(t.generatedLabel ?? t.label),
+      workspace: 'Floating Space',
+      visible: pageVisible && float.panel.open && !float.home && floatGroup?.activeTabId === t.id
+    })
+  }
   for (const ws of s.workspaces) {
     const tabs = s.tabsByWorkspace[ws.id] ?? []
     const groups = s.groupsByWorkspace[ws.id] ?? []
@@ -92,7 +106,11 @@ function useAgentPaneReports(): void {
     })
     document.addEventListener('visibilitychange', send)
     const off = window.api.pty.onFocusAgent((e) => focusAgentTab(e.id))
+    const offFloat = useFloatingSpace.subscribe((s, prev) => {
+      if (s.panel.open !== prev.panel.open || s.home !== prev.home) send()
+    })
     return () => {
+      offFloat()
       unsub()
       off()
       document.removeEventListener('visibilitychange', send)

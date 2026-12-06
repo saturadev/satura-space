@@ -7,6 +7,8 @@ import { ClaudeUsageButton } from './ClaudeUsageButton'
 import { CodexUsageButton } from './CodexUsageButton'
 import { KimiUsageButton } from './KimiUsageButton'
 import { ResourceManagerButton } from '../resource-manager/ResourceManagerButton'
+import { FloatingToggle } from '../floating-space/FloatingToggle'
+import { IS_PRIMARY_WINDOW } from '../../lib/window-role'
 
 const USAGE_BUTTONS: Record<UsageProvider, ComponentType> = {
   claude: ClaudeUsageButton,
@@ -48,6 +50,12 @@ export function BottomBar({ trailing }: { trailing?: ReactNode }) {
         })}
       </div>
       <div className="flex shrink-0 items-center">
+        {IS_PRIMARY_WINDOW && (
+          <>
+            <FloatingToggle />
+            <Separator />
+          </>
+        )}
         <ResourceManagerButton />
         {trailing && (
           <>

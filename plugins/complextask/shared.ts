@@ -20,6 +20,7 @@ export interface Step {
   note: string
   startedAt: number | null
   endedAt: number | null
+  pct?: number | null
 }
 
 export interface Finding {
@@ -41,6 +42,7 @@ export interface LogEntry {
   at: number
   step: string | null
   text: string
+  pct?: number | null
 }
 
 export interface Task {
@@ -73,6 +75,7 @@ export interface TaskRow {
   done: number
   running: string | null
   open: number
+  fixing: number
   owner: string | null
   session: string | null
   plan: string | null
@@ -103,4 +106,4 @@ export const STEP_STATUSES: StepStatus[] = ['pending', 'running', 'done', 'faile
 export const TASK_STATUSES: TaskStatus[] = ['interview', 'planning', 'running', 'paused', 'done', 'failed']
 export const SEVERITIES: Severity[] = ['blocker', 'major', 'minor', 'polish']
 export const FINDING_STATUSES: FindingStatus[] = ['open', 'routed', 'fixed', 'wontfix', 'regressed', 'reverted']
-export const LOG_KEPT = 400
+export const LOG_KEPT = 1500

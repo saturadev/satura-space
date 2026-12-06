@@ -48,6 +48,7 @@ import { ReportsPicker } from './components/report/ReportsPicker'
 import { useRemoteDesktopBridge } from './remote/desktop-bridge'
 import { useCapture } from './lib/capture'
 import { installDashboardBridge } from './lib/dashboard/bridge'
+import { FloatingSpace } from './components/floating-space/FloatingSpace'
 
 function whenHydrated(fn: () => void): void {
   if (useAppStore.getState().hydrationSucceeded) {
@@ -420,6 +421,7 @@ export function App() {
         )}
       </div>
       {IS_PRIMARY_WINDOW && <SidebarToggle />}
+      {IS_PRIMARY_WINDOW && <FloatingSpace hidden={capturing} />}
       {!IS_MAC && (
         <div className="fixed right-0 top-0 z-[190] flex h-[38px] overflow-hidden rounded-tr-lg">
           <WindowControls />

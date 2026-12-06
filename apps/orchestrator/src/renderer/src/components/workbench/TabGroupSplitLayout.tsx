@@ -71,7 +71,7 @@ function ResizeHandle({
   )
 }
 
-export function TabGroupSplitLayout({ workspaceId }: { workspaceId: string }) {
+export function TabGroupSplitLayout({ workspaceId, edges: rootEdges }: { workspaceId: string; edges?: GroupEdges }) {
   const layout = useAppStore((s) => s.layoutByWorkspace[workspaceId])
   const setLayoutRatio = useAppStore((s) => s.setLayoutRatio)
   const fullscreenGroupId = useAppStore((s) => s.fullscreenGroupIdByWorkspace[workspaceId] ?? null)
@@ -83,7 +83,7 @@ export function TabGroupSplitLayout({ workspaceId }: { workspaceId: string }) {
 
   if (!isValidLayoutNode(layout)) return null
 
-  const allEdges: GroupEdges = { top: true, left: true, right: true }
+  const allEdges: GroupEdges = rootEdges ?? { top: true, left: true, right: true }
 
   const full = fullscreenActive ? fullscreenGroupId : null
 

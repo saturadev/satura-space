@@ -10,6 +10,7 @@ import {
   type AgentModelOption
 } from './agent-catalog'
 import { cleanPaneKey } from './satura-exec'
+import type { FloatingLaunch } from './floating'
 
 export { cleanPaneKey }
 
@@ -137,6 +138,7 @@ export type ExecRendererRequest =
   | { kind: 'handles' }
   | { kind: 'census'; payload: { reset: boolean } }
   | { kind: 'tabs'; payload: { workspaceId: string; show?: string } }
+  | { kind: 'floatingLaunch'; payload: FloatingLaunch }
 
 export type ExecTabsReply = { workspaceId: string; tabs: ExecTab[]; shown?: ExecTab } | { error: string }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AgentActivity, AgentMedia, SubagentRun } from '@shared/api'
 import { mediaUrlForPath } from '@shared/media-url'
+import { mediaLoader } from '../lib/media-loader'
 import { useAppStore } from '../store'
 import { openClaudeSessionTab, pickTargetFor } from '../lib/claude-sessions/launch-restore'
 import { agentRunStatusFor } from '../lib/agent-status'
@@ -10,7 +11,7 @@ import { defineHandle, workspaceByPath } from '../handles/registry'
 import { debugLog } from '@shared/debug-log'
 import { remoteLink } from '../lib/remote-link'
 import { projectPluginKey } from '@shared/project-plugins'
-import type { PanelDef, PluginManifest, RendererPlugin, RendererPluginSetup } from './api'
+import type { AgentCardRow, PanelDef, PluginManifest, RendererPlugin, RendererPluginSetup } from './api'
 
 export interface PluginPanel extends PanelDef {
   key: string
@@ -44,31 +45,29 @@ export function pluginPanel(key: string | null | undefined): PluginPanel | null 
 
 const mediaBySession = new Map<string, AgentMedia[]>()
 
+type CardRows = (agent: { ptyId: string | null; session: string | null }, projectRoot: string) => Promise<AgentCardRow[]>
+const cardRows: CardRows[] = []
+
+export async function agentCardRows(agent: { ptyId: string | null; session: string | null }, roots: string[]): Promise<AgentCardRow[]> {
+  const asks = [...new Set(roots.filter(Boolean))].flatMap((root) => cardRows.map((fn) => fn(agent, root).catch(() => [] as AgentCardRow[])))
+  const seen = new Set<string>()
+  return (await Promise.all(asks)).flat().filter((r) => !seen.has(r.path) && !!seen.add(r.path))
+}
+
 function agentTab(s: ReturnType<typeof useAppStore.getState>, ptyId?: string | null, session?: string | null) {
   const terms = Object.values(s.tabsByWorkspace).flat().filter((t) => t.contentType === 'terminal')
   return (ptyId ? terms.find((t) => t.ptyId === ptyId) : undefined) ?? (session ? terms.find((t) => t.claudeSessionId === session) : undefined) ?? null
 }
 
-const SEGMENTS_KEY = 'satura.pluginSegmentsBySession'
-
-function readSegments(): Record<string, string[]> {
-  try {
-    const v = JSON.parse(localStorage.getItem(SEGMENTS_KEY) ?? '{}') as unknown
-    return v && typeof v === 'object' ? (v as Record<string, string[]>) : {}
-  } catch {
-    return {}
+function projectOf(s: ReturnType<typeof useAppStore.getState>, worktreeId: string): string | null {
+  for (const list of Object.values(s.worktreesByWorkspace)) {
+    const w = list.find((x) => x.id === worktreeId)
+    if (w?.path) return w.path
   }
+  return null
 }
 
-function writeSegments(map: Record<string, string[]>): void {
-  const keys = Object.keys(map)
-  const kept = keys.length > 200 ? Object.fromEntries(keys.slice(-200).map((k) => [k, map[k]])) : map
-  try {
-    localStorage.setItem(SEGMENTS_KEY, JSON.stringify(kept))
-  } catch {
-    return
-  }
-}
+const remembered = new Set<string>()
 
 function settleLoosePanels(): void {
   const run = (): void => {
@@ -102,54 +101,56 @@ function restorePluginSegments(): void {
     debugLog(`[plugin] ${key} attached to agent tab ${tab.id} as its skill started`)
   })
   useAppStore.subscribe((state, prev) => {
-    if (state.tabsByWorkspace === prev.tabsByWorkspace) return
+    if (state.tabsByWorkspace === prev.tabsByWorkspace || remoteLink()) return
     const now = Object.values(state.tabsByWorkspace).flat()
     const before = Object.values(prev.tabsByWorkspace).flat()
     const nowIds = new Set(now.map((t) => t.id))
     const beforeById = new Map(before.map((t) => [t.id, t] as const))
-    let map: Record<string, string[]> | null = null
-    let dirty = false
     for (const t of now) {
       if (t.contentType !== 'terminal' || !t.claudeSessionId) continue
-      const keys = [...new Set(now.filter((x) => x.attachedTo === t.id && x.contentType === 'plugin' && x.plugin).map((x) => x.plugin as string))]
-      if (!keys.length) continue
-      map ??= readSegments()
-      const had = map[t.claudeSessionId] ?? []
-      if (keys.some((k) => !had.includes(k))) {
-        map[t.claudeSessionId] = [...new Set([...had, ...keys])]
-        dirty = true
+      const project = projectOf(state, t.worktreeId)
+      if (!project) continue
+      for (const x of now) {
+        if (x.attachedTo !== t.id || x.contentType !== 'plugin' || !x.plugin) continue
+        const id = `${t.claudeSessionId}\n${x.plugin}`
+        if (remembered.has(id)) continue
+        remembered.add(id)
+        window.api.plugins.setAgentPanel(project, t.claudeSessionId, x.plugin, true)
       }
     }
-    if (map && dirty) writeSegments(map)
     for (const t of before) {
       if (t.contentType !== 'plugin' || !t.plugin || !t.attachedTo || nowIds.has(t.id) || !nowIds.has(t.attachedTo)) continue
       const owner = beforeById.get(t.attachedTo)
       const session = owner?.claudeSessionId
-      if (!owner || !session) continue
+      const project = owner ? projectOf(prev, owner.worktreeId) : null
+      if (!owner || !session || !project) continue
       const key = t.plugin
       setTimeout(() => {
-        const alive = Object.values(useAppStore.getState().tabsByWorkspace).flat().some((x) => x.id === owner.id)
-        if (!alive) return
-        const m = readSegments()
-        const left = (m[session] ?? []).filter((k) => k !== key)
-        if (left.length) m[session] = left
-        else delete m[session]
-        writeSegments(m)
+        if (!Object.values(useAppStore.getState().tabsByWorkspace).some((list) => list.some((x) => x.id === owner.id))) return
+        remembered.delete(`${session}\n${key}`)
+        window.api.plugins.setAgentPanel(project, session, key, false)
+        debugLog(`[plugin] ${key} closed on agent tab ${owner.id}, it stays closed for session ${session}`)
       }, 0)
     }
     for (const t of now) {
       if (t.contentType !== 'terminal' || !t.claudeSessionId) continue
       const old = beforeById.get(t.id)
       if (old && old.claudeSessionId === t.claudeSessionId) continue
-      const keys = readSegments()[t.claudeSessionId] ?? []
-      for (const key of keys) {
-        if (!panels.has(key)) continue
-        if (now.some((x) => x.attachedTo === t.id && x.contentType === 'plugin' && x.plugin === key)) continue
-        queueMicrotask(() => {
-          useAppStore.getState().attachPluginSegment(t.id, key, panels.get(key)?.title ?? key, { activate: false })
-          debugLog(`[plugin] ${key} reopened with agent tab ${t.id} (session ${t.claudeSessionId})`)
-        })
-      }
+      const project = projectOf(state, t.worktreeId)
+      if (!project) continue
+      const session = t.claudeSessionId
+      void window.api.plugins.agentPanels(project, session).then((keys) => {
+        for (const key of keys) {
+          remembered.add(`${session}\n${key}`)
+          if (!panels.has(key)) continue
+          const s = useAppStore.getState()
+          const tabs = Object.values(s.tabsByWorkspace).flat()
+          if (tabs.find((x) => x.id === t.id)?.claudeSessionId !== session) return
+          if (tabs.some((x) => x.attachedTo === t.id && x.contentType === 'plugin' && x.plugin === key)) continue
+          s.attachPluginSegment(t.id, key, panels.get(key)?.title ?? key, { activate: false })
+          debugLog(`[plugin] ${key} reopened with agent tab ${t.id} (session ${session})`)
+        }
+      })
     }
   })
 }
@@ -199,6 +200,9 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       })
     },
     openPanel: (id, projectRoot) => openPluginPanel(panelKey(name, id), projectRoot),
+    agentCardRows(rows) {
+      cardRows.push(rows)
+    },
     ownerOf: (tabId) => {
       const tabs = Object.values(useAppStore.getState().tabsByWorkspace).flat()
       const owner = tabs.find((t) => t.id === tabs.find((x) => x.id === tabId)?.attachedTo)
@@ -314,6 +318,8 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       return session ? items : null
     },
     agentMediaSrc: async (agent, projectRoot, item) => {
+      const phone = mediaLoader()
+      if (item.path && phone) return phone.cached(item.path) ?? (item.kind === 'video' ? phone.stream?.(item.path) : null) ?? (await phone.load(item.path).catch(() => null))
       if (item.path) return mediaUrlForPath(item.path)
       const s = useAppStore.getState()
       const session = agentTab(s, agent.ptyId, agent.session)?.claudeSessionId ?? agent.session
@@ -393,7 +399,7 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
         else void handleExternalOpenFile({ file: hit.path, ptyId: owner || undefined, projectPath: projectRoot, source: 'link' })
       })
     },
-    mediaUrl: (path) => mediaUrlForPath(path),
+    mediaUrl: (path) => mediaLoader()?.stream?.(path) ?? mediaUrlForPath(path),
     openExternal: (url) => {
       if (!/^https:\/\//.test(url)) return
       if (!remoteLink()) return void window.api.shell.openExternal(url)
@@ -439,6 +445,32 @@ defineHandle({
     const opened = openPluginPanel(key, project, String(p.title ?? '').trim() || name)
     if (!opened) throw new Error(`No workspace has ${project || 'this project'} open, so there is nowhere to show the panel.`)
     return { key, ...opened }
+  }
+})
+
+defineHandle({
+  name: 'plugins.agents',
+  side: 'renderer',
+  description:
+    "Lists the agent tabs of this window that have a Claude session: tab id, ptyId, session, project folder, workspace and whether it is the active one, the plugin tabs attached to it, and remembered, the plugin panels the project keeps for that session in .sspace/agent-panels.json, which reopen with the session when it is resumed in any window or app.",
+  params: {},
+  async run() {
+    const s = useAppStore.getState()
+    const agents = Object.entries(s.tabsByWorkspace).flatMap(([workspace, list]) =>
+      list.flatMap((t) => (t.contentType === 'terminal' && t.claudeSessionId ? [{ workspace, list, t, session: t.claudeSessionId, project: projectOf(s, t.worktreeId) }] : []))
+    )
+    return Promise.all(
+      agents.map(async ({ workspace, list, t, session, project }) => ({
+        tab: t.id,
+        ptyId: t.ptyId,
+        session,
+        project,
+        workspace,
+        activeWorkspace: workspace === s.activeWorkspaceId,
+        attached: list.filter((x) => x.attachedTo === t.id && x.contentType === 'plugin').map((x) => ({ tab: x.id, plugin: x.plugin })),
+        remembered: project ? await window.api.plugins.agentPanels(project, session) : []
+      }))
+    )
   }
 })
 

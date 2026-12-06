@@ -48,6 +48,7 @@ import type { PickerNativeOptions } from './file-picker'
 import type { ClaudeSessionEvent } from './claude-sessions'
 import type { GitScmApi, ScmRemoteProgress } from './git-scm'
 import type { DashboardApi } from './dashboard-api'
+import type { FloatingData } from './floating'
 
 export interface IpcTransport {
   invoke: (channel: string, ...args: unknown[]) => Promise<any>
@@ -693,6 +694,19 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
         return t.on('scratchpads:openPanel', handler)
       }
     },
+    floating: {
+      get: () => t.invoke('floating:get'),
+      savePreset: (preset) => t.invoke('floating:savePreset', preset),
+      deletePreset: (id) => t.invoke('floating:deletePreset', id),
+      saveJob: (job) => t.invoke('floating:saveJob', job),
+      deleteJob: (id) => t.invoke('floating:deleteJob', id),
+      runJob: (id) => t.invoke('floating:runJob', id),
+      setPanel: (panel) => t.send('floating:setPanel', panel),
+      onChanged: (cb) => {
+        const handler = (data: FloatingData): void => cb(data)
+        return t.on('floating:changed', handler)
+      }
+    },
     agentExec: {
       onRequest: (cb) => {
         const handler = ({ reqId, request }: { reqId: number; request: ExecRendererRequest }): void => {
@@ -744,7 +758,9 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       call: (plugin, handle, projectRoot, params) => t.invoke('plugin:call', plugin, handle, projectRoot, params),
       onEvent: (cb) => t.on('plugin:event', (plugin: string, event: string, data: unknown) => cb(plugin, event, data)),
       project: (project) => t.invoke('plugin:project', project),
-      watch: (project, cb) => watchSspace(t, project, cb, 'plugins')
+      watch: (project, cb) => watchSspace(t, project, cb, 'plugins'),
+      agentPanels: (project, session) => t.invoke('plugin:agentPanels', project, session),
+      setAgentPanel: (project, session, key, on) => t.send('plugin:agentPanel', project, session, key, on)
     }
   }
   return api

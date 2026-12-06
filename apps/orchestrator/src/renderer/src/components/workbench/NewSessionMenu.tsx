@@ -14,6 +14,7 @@ import { AgentLaunchRow } from './AgentLaunchRow'
 import { newSessionModel } from '../../lib/actions/new-session-actions'
 import { menuItemClass } from '../ui/FloatingMenu'
 import { PANEL_KIND, PanelGlyph } from './PanelIcon'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
 
 function Separator() {
   return <div className="mx-1 my-1 h-px bg-white/[0.06]" />
@@ -35,6 +36,7 @@ export function NewSessionMenu({
   useAppStore((s) => s.settings)
   useAppStore((s) => s.detectedAgents)
   const ref = useRef<HTMLDivElement>(null)
+  const floating = workspaceId === FLOATING_WORKSPACE_ID
   const [isUnityProject, setIsUnityProject] = useState<boolean | null>(null)
   const [isGitRepo, setIsGitRepo] = useState<boolean | null>(null)
   const [projectPlugins, setProjectPlugins] = useState<ProjectPluginInfo[] | null>(null)
@@ -167,7 +169,7 @@ export function NewSessionMenu({
         </>
       )}
 
-      {IS_PRIMARY_WINDOW && (
+      {IS_PRIMARY_WINDOW && !floating && (
         <>
       <Separator />
       <button
@@ -259,6 +261,8 @@ export function NewSessionMenu({
         </>
       )}
 
+      {!floating && (
+        <>
       <Separator />
       <PluginsSubmenu m={m} isUnityProject={isUnityProject} />
 
@@ -304,6 +308,8 @@ export function NewSessionMenu({
           )
         )}
       </button>
+        </>
+      )}
 
       <Separator />
       <button

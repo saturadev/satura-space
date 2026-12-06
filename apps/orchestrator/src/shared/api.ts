@@ -23,6 +23,7 @@ import type {
   TunerTarget
 } from './types'
 import type { WorkspaceIdentity } from './workspace-identity'
+import type { FloatingData, FloatingJob, FloatingPanel, FloatingPreset, FloatingRun } from './floating'
 import type { GitScmApi } from './git-scm'
 import type {
   ClaudeRestorePromptState,
@@ -300,6 +301,7 @@ export interface AgentMedia {
   at: number
   path: string | null
   tool: string
+  agents: string[]
 }
 
 export interface SubagentRun {
@@ -1048,6 +1050,16 @@ export interface PreloadApi {
     onChanged: (cb: (e: { projectPath: string }) => void) => () => void
     onOpenPanel: (cb: (e: { projectPath: string; id: string }) => void) => () => void
   }
+  floating: {
+    get: () => Promise<FloatingData>
+    savePreset: (preset: Partial<FloatingPreset>) => Promise<{ preset: FloatingPreset } | { error: string }>
+    deletePreset: (id: string) => Promise<boolean>
+    saveJob: (job: Partial<FloatingJob>) => Promise<{ job: FloatingJob } | { error: string }>
+    deleteJob: (id: string) => Promise<boolean>
+    runJob: (id: string) => Promise<FloatingRun | { error: string }>
+    setPanel: (panel: FloatingPanel) => void
+    onChanged: (cb: (data: FloatingData) => void) => () => void
+  }
   agentExec: {
     onRequest: (handler: ExecRendererHandler) => () => void
     tell: (paneKey: string, text: string, wait?: boolean) => Promise<AgentTellResult>
@@ -1086,6 +1098,8 @@ export interface PreloadApi {
     onEvent: (cb: (plugin: string, event: string, data: unknown) => void) => () => void
     project: (project: string) => Promise<ProjectPluginInfo[]>
     watch: (project: string, cb: (files: string[]) => void) => () => void
+    agentPanels: (project: string, session: string) => Promise<string[]>
+    setAgentPanel: (project: string, session: string, key: string, on: boolean) => void
   }
 }
 

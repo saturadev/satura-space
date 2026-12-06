@@ -27,7 +27,8 @@ current. You never write game code while a plan runs: every change is made by a 
 4. **Plan report** at `.sspace/reports/complextask-<id>/plan.report.tsx`, then register the steps:
    `await report.open(path, { exportHtml: true }); await complextask.plan(id, { report: path, steps })`
    Contents: a two-line summary; decisions with reasons; a Flow block diagram drawn with `<Html>` and `<style>`
-   (sequential stages top to bottom, parallel steps side by side); one row per step (id, role, owned paths, input,
+   (sequential stages top to bottom, parallel steps side by side, fixed-width boxes in an `overflow-x: auto` box so
+   zoom and many parallel steps only add a horizontal scrollbar); one row per step (id, role, owned paths, input,
    done-check; planned steps use `status="wait"`); which critics run where; unknowns and out of scope. For a HUD,
    menu, layout or flow, the first step makes several rough HTML variants and the user picks.
    The plan is an ordinary report on the same kit, so everything reports support works in it: images, video, clips,
@@ -91,10 +92,16 @@ You are step <stepId> (<role>) of complex task <taskId> in this Satura Space pro
 Goal: <one paragraph>. Decisions: <list>. You own: <paths>; edit nothing else (critics edit nothing).
 Input: <files, captures, diff command, scenarios>. Done when: <check>. Rules: <the ones below that apply>.
 Report only through satura_exec, tiny calls:
-  complextask.log('<taskId>', '<one line>', '<stepId>')   at real milestones only
+  complextask.log('<taskId>', '<one line>', '<stepId>', <percent of the step done>)   at each real milestone, 3 to 8 per step
   complextask.finding('<taskId>', { step, metric, severity, title, evidence, target, files })   critics only
 Reply in at most 15 lines: what you did, the evidence, what you did not verify.
 ```
+
+## Your log
+
+The status tab's Log is yours only: `complextask.log(id, '<one line>')` at every key milestone (interview done, plan
+approved, a step or round started or finished with its result, findings routed, a replan and why, a blocker, the task
+done). One plain sentence the user understands without context. Subagents log into their own step with a percent.
 
 ## Keeping the plan current
 
@@ -118,7 +125,10 @@ on save.
 
 Critics report `complextask.finding(id, { step, metric, severity, title, evidence, target, files })`. When a round's
 critics are done, add the next round's builder steps with `addStep(id, { title, role: 'builder', round, owns, before })`
-and route every finding it takes: `resolve(id, findingId, 'routed', { fixStep: <that step> })`. Findings that touch the
+and route every finding it takes: `resolve(id, findingId, 'routed', { fixStep: <that step> })`. The Findings board in the status tab is
+Open, In progress and Done, read straight from these statuses, so keep them current the moment they change: `routed`
+with `fixStep` before you start the step that takes the finding, then `fixed`, `regressed`, `reverted` or `wontfix`
+as soon as the review after it settles it. Findings that touch the
 same file go to the same builder. After the next review, `resolve` each one `fixed`, `regressed`, `reverted` (its
 change was undone) or `wontfix` (with the reason). Severity: blocker | major | minor | polish. Full API: the
 complextask page of the agent guide.

@@ -140,6 +140,10 @@ export function onAgentHook(ptyId: string, agent: string, event: string, payload
   apply(ptyId, machine.hook(ptyId, agent, signal), `hook ${event || signal.type}`)
 }
 
+export function agentPaneState(ptyId: string): { state: AgentState; since: number; hooked: boolean } | null {
+  return machine.state(ptyId)
+}
+
 export function agentAttentionSnapshot(): unknown {
   return {
     panes: machine.snapshot().map((p) => ({ ...p, since: new Date(p.since).toISOString(), info: paneInfo(p.pane), focused: windowFocused(p.pane) })),

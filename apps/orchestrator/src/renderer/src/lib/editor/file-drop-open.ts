@@ -3,6 +3,7 @@ import { useAppStore } from '../../store'
 import { toPosixPath } from '../path'
 import { openFileInWorkbench } from './open-file'
 import { debugLog } from '@shared/debug-log'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
 
 export async function viewerSupports(file: string): Promise<boolean> {
   if (isPlayableVideo(file) || isPlayableAudio(file)) {
@@ -17,6 +18,7 @@ export async function viewerSupports(file: string): Promise<boolean> {
 function ownerWorkspace(file: string): string | null {
   const s = useAppStore.getState()
   for (const [workspaceId, wts] of Object.entries(s.worktreesByWorkspace)) {
+    if (workspaceId === FLOATING_WORKSPACE_ID) continue
     for (const wt of wts) {
       const root = toPosixPath(wt.path).replace(/\/+$/, '')
       if (root && (file === root || file.startsWith(`${root}/`))) return workspaceId

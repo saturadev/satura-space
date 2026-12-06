@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Activity as ActivityIcon, Bot, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Hammer, Image as ImageIcon, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench } from 'lucide-react'
-import { debugLog, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin, type SubagentRun } from '@satura/plugin'
-import type { Finding, FindingStatus, Metric, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { Activity as ActivityIcon, Bot, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Hammer, Image as ImageIcon, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench, X } from 'lucide-react'
+import { createPortal, debugLog, isMobileLayout, useMobileBack, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin, type SubagentRun, MediaViewer } from '@satura/plugin'
+import type { Finding, FindingStatus, LogEntry, Metric, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
 
 interface PanelState {
   owner: string | null
@@ -178,6 +178,12 @@ function took(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`
 }
 
+function clock(at: number, now: number): string {
+  const d = new Date(at)
+  const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return new Date(now).toDateString() === d.toDateString() ? t : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${t}`
+}
+
 function relPath(p: string, projectPath: string): string {
   const root = projectPath.replace(/\\/g, '/').replace(/\/+$/, '') + '/'
   const n = p.replace(/\\/g, '/')
@@ -234,14 +240,14 @@ function AgentLive({ task, projectPath, agent, lost }: { task: Pick<Task, 'owner
   const owner = task.owner
   return (
     <div className={`mt-3 rounded-lg border px-3 py-2.5 ${head.box}`} data-complextask-agent={state}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className={`flex items-center gap-1.5 text-[13px] font-semibold ${head.cls}`}>
           {state === 'working' && <LiveDot />}
           {head.text}
         </span>
         {since > 0 && state !== 'gone' && <span className="text-[11.5px] tabular-nums text-ink-4">{state === 'working' || state === 'waiting' ? took(now - since) : ago(since, now)}</span>}
         {state !== 'gone' && (
-          <button type="button" data-complextask-focus-agent onClick={() => plugin.focusAgent({ ptyId: task.owner, session: task.session })} className="ml-auto rounded-md px-2 py-0.5 text-[11.5px] text-ink-2 hover:bg-white/[0.06] hover:text-ink">
+          <button type="button" data-complextask-focus-agent onClick={() => plugin.focusAgent({ ptyId: task.owner, session: task.session })} className="ml-auto shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11.5px] text-ink-2 hover:bg-white/[0.06] hover:text-ink">
             Show agent
           </button>
         )}
@@ -358,9 +364,9 @@ function RoleChip({ step }: { step: Pick<Step, 'role' | 'metrics'> }) {
   const r = ROLE[step.role] ?? ROLE.builder
   const Icon = r.icon
   return (
-    <Chip className={`ring-1 ring-inset ${r.cls}`}>
-      <Icon className="h-3 w-3" strokeWidth={2.2} />
-      {roleLabel(step)}
+    <Chip className={`min-w-0 max-w-full shrink ring-1 ring-inset ${r.cls}`}>
+      <Icon className="h-3 w-3 shrink-0" strokeWidth={2.2} />
+      <span className="truncate" title={roleLabel(step)}>{roleLabel(step)}</span>
     </Chip>
   )
 }
@@ -373,7 +379,7 @@ function levelsOf(steps: Step[]): Step[][] {
   return rows.filter(Boolean)
 }
 
-function FlowNode({ step, index, findings, now, live, run, nodeRef }: { step: Step; index: number; findings: Finding[]; now: number; live: boolean; run?: SubagentRun; nodeRef: (el: HTMLDivElement | null) => void }) {
+function FlowNode({ step, index, findings, now, live, run, last, open, onOpen, nodeRef }: { step: Step; index: number; findings: Finding[]; now: number; live: boolean; run?: SubagentRun; last?: LogEntry; open: boolean; onOpen: () => void; nodeRef: (el: HTMLDivElement | null) => void }) {
   const stopped = step.status === 'running' && !live
   const st = stopped ? { icon: CirclePause, cls: 'text-amber-300', label: 'Stopped' } : STEP_ICON[step.status]
   const Icon = st.icon
@@ -381,15 +387,28 @@ function FlowNode({ step, index, findings, now, live, run, nodeRef }: { step: St
   const span = step.startedAt && !stopped ? (step.endedAt ?? now) - step.startedAt : null
   const raised = findings.filter((f) => f.step === step.id)
   const fixing = findings.filter((f) => f.fixStep === step.id)
-  const tone = running ? 'border-accent/50 bg-[#1d2033]' : stopped ? 'border-amber-400/30 bg-[#28231a]' : step.status === 'failed' ? 'border-red-500/40 bg-[#2a1a1c]' : step.status === 'done' ? 'border-emerald-400/20 bg-[#1a2320]' : step.status === 'blocked' ? 'border-amber-400/30 bg-[#28231a]' : 'border-white/[0.08] bg-[#1c1d21]'
+  const pct = step.status === 'running' && typeof step.pct === 'number' ? step.pct : null
+  const tone = running ? 'border-accent/55' : stopped ? 'border-amber-400/35' : step.status === 'failed' ? 'border-red-500/45' : step.status === 'done' ? 'border-emerald-400/25' : step.status === 'blocked' ? 'border-amber-400/35' : 'border-white/[0.09]'
+  const wash = running ? 'from-accent/[0.10]' : stopped || step.status === 'blocked' ? 'from-amber-400/[0.06]' : step.status === 'failed' ? 'from-red-500/[0.08]' : step.status === 'done' ? 'from-emerald-400/[0.05]' : 'from-white/[0.03]'
   return (
     <div
       ref={nodeRef}
+      role="button"
+      tabIndex={0}
+      aria-expanded={open}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
       data-complextask-step={step.id}
       data-status={step.status}
+      data-pct={pct ?? ''}
       data-agent={run ? [run.model, run.effort].filter(Boolean).join(' ') : ''}
       style={running ? { animation: 'ct-glow 2s ease-in-out infinite' } : undefined}
-      className={`relative min-w-0 max-w-[230px] flex-1 basis-0 overflow-hidden rounded-lg border px-3 py-2 ${tone} ${step.status === 'pending' ? 'opacity-80' : ''}`}
+      className={`relative ${isMobileLayout() ? 'w-[170px]' : 'w-[220px]'} shrink-0 cursor-pointer select-none overflow-hidden rounded-xl border bg-[#1a1b1f] bg-gradient-to-b to-transparent to-60% px-3 pb-2.5 pt-2 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_-14px_rgba(0,0,0,0.75)] outline-none transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-white/25 focus-visible:ring-2 focus-visible:ring-accent/60 ${wash} ${tone} ${open ? 'ring-2 ring-accent/70' : ''} ${step.status === 'pending' ? 'opacity-75' : ''}`}
     >
       {running && (
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden">
@@ -398,10 +417,11 @@ function FlowNode({ step, index, findings, now, live, run, nodeRef }: { step: St
       )}
       <div className="flex items-center gap-1.5">
         <Icon className={`h-3.5 w-3.5 shrink-0 ${st.cls}`} strokeWidth={2.2} aria-label={st.label} />
-        <span className="font-mono text-[10.5px] text-ink-4">{index + 1} · {step.id}</span>
+        <span className="min-w-0 truncate font-mono text-[10.5px] text-ink-4">{index + 1} · {step.id}</span>
         <span className="flex-1" />
+        {pct !== null && <span className="shrink-0 text-[10.5px] font-semibold tabular-nums text-accent">{pct}%</span>}
         {span !== null && (
-          <span className="flex items-center gap-0.5 text-[10.5px] tabular-nums text-ink-3">
+          <span className="flex shrink-0 items-center gap-0.5 text-[10.5px] tabular-nums text-ink-3">
             <Clock className="h-2.5 w-2.5" />
             {took(span)}
           </span>
@@ -412,24 +432,23 @@ function FlowNode({ step, index, findings, now, live, run, nodeRef }: { step: St
         {run && <AgentChip who="Subagent" model={run.model} effort={run.effort} inherits={{ model: run.modelInherited, effort: run.effortInherited }} />}
       </div>
       <div className={`mt-1.5 line-clamp-2 text-[12.5px] font-medium leading-snug ${step.status === 'skipped' ? 'text-ink-3 line-through' : 'text-ink'}`}>{step.title}</div>
-      {(step.agent || step.scratchpad) && (
-        <div className="mt-1 truncate text-[11px] text-ink-3">
-          {step.agent}
-          {step.agent && step.scratchpad ? ' · ' : ''}
-          {step.scratchpad ? `scratchpad ${step.scratchpad}` : ''}
-        </div>
-      )}
       {step.owns.length > 0 && (
-        <div className="mt-1 truncate font-mono text-[10px] text-ink-4" title={step.owns.join('\n')}>
+        <div className="mt-1 truncate font-mono text-[10px] text-ink-4">
           {step.owns[0]}
           {step.owns.length > 1 ? ` +${step.owns.length - 1}` : ''}
         </div>
       )}
-      {step.note && <div className={`mt-1.5 line-clamp-3 text-[11.5px] leading-snug ${step.status === 'failed' ? 'text-red-200' : 'text-ink-2'}`} title={step.note}>{step.note}</div>}
+      {step.status === 'running' && last ? (
+        <div className="mt-1.5 line-clamp-2 text-[11.5px] leading-snug text-ink-2" data-complextask-milestone>
+          {last.text}
+        </div>
+      ) : (
+        step.note && <div className={`mt-1.5 line-clamp-3 text-[11.5px] leading-snug ${step.status === 'failed' ? 'text-red-200' : 'text-ink-2'}`}>{step.note}</div>
+      )}
       {(raised.length > 0 || fixing.length > 0) && (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {raised.map((f) => (
-            <Chip key={`r${f.id}`} className={SEVERITY[f.severity]}>
+            <Chip key={`r${f.id}`} className={f.status === 'fixed' ? 'bg-emerald-400/10 text-emerald-200/80' : f.status === 'wontfix' || f.status === 'reverted' ? 'bg-white/[0.04] text-ink-3' : SEVERITY[f.severity]}>
               {f.id} {f.status}
             </Chip>
           ))}
@@ -438,6 +457,11 @@ function FlowNode({ step, index, findings, now, live, run, nodeRef }: { step: St
               fixes {f.id}
             </Chip>
           ))}
+        </div>
+      )}
+      {pct !== null && (
+        <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/[0.06]">
+          <div className="h-full bg-accent transition-all duration-500" style={{ width: `${pct}%` }} />
         </div>
       )}
     </div>
@@ -451,22 +475,42 @@ interface Edge {
   state: 'live' | 'done' | 'wait'
 }
 
-function Flowchart({ steps, findings, now, live, runs }: { steps: Step[]; findings: Finding[]; now: number; live: boolean; runs: Map<string, SubagentRun> }) {
+function Flowchart({ task, now, live, runs, projectPath, open, setOpen }: { task: Task; now: number; live: boolean; runs: Map<string, SubagentRun>; projectPath: string; open: string | null; setOpen: (id: string | null | ((o: string | null) => string | null)) => void }) {
+  const steps = task.steps
+  const findings = task.findings
   const rows = levelsOf(steps)
   const box = useRef<HTMLDivElement>(null)
   const nodes = useRef(new Map<string, HTMLDivElement>())
   const [edges, setEdges] = useState<Edge[]>([])
-  const shape = steps.map((s) => `${s.id}<${s.after.join(',')}:${s.status}:${s.note.length}`).join('|')
+  const scroller = useRef<HTMLDivElement>(null)
+  const centered = useRef(-1)
+  const touched = useRef(false)
+  const lastOf = useMemo(() => {
+    const out = new Map<string, LogEntry>()
+    for (const l of task.log) if (l.step) out.set(l.step, l)
+    return out
+  }, [task.log])
+  const shape = steps.map((s) => `${s.id}<${s.after.join(',')}:${s.status}:${s.note.length}:${lastOf.get(s.id)?.at ?? 0}`).join('|')
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
+    const pos = (n: HTMLElement): { x: number; y: number } => {
+      let x = 0
+      let y = 0
+      let c: HTMLElement | null = n
+      while (c && c !== el) {
+        x += c.offsetLeft
+        y += c.offsetTop
+        c = c.offsetParent as HTMLElement | null
+      }
+      return { x, y }
+    }
     const measure = (): void => {
-      const base = el.getBoundingClientRect()
       const at = (id: string) => {
         const n = nodes.current.get(id)
         if (!n) return null
-        const r = n.getBoundingClientRect()
-        return { x: r.left - base.left + r.width / 2, top: r.top - base.top, bottom: r.bottom - base.top }
+        const p = pos(n)
+        return { x: p.x + n.offsetWidth / 2, top: p.y, bottom: p.y + n.offsetHeight }
       }
       const byId = new Map(steps.map((s) => [s.id, s]))
       const out: Edge[] = []
@@ -478,24 +522,47 @@ function Flowchart({ steps, findings, now, live, runs }: { steps: Step[]; findin
           if (!from) continue
           const y1 = from.bottom + 2
           const y2 = to.top - 6
-          const mid = (y1 + y2) / 2
+          const mid = Math.max(y1 + 6, to.top - 18)
           const parent = byId.get(p)!
           const state: Edge['state'] = s.status === 'running' && live ? 'live' : s.status === 'running' ? 'wait' : parent.status === 'done' || parent.status === 'skipped' ? 'done' : 'wait'
-          out.push({ from: p, to: s.id, d: `M ${from.x} ${y1} C ${from.x} ${mid}, ${to.x} ${mid}, ${to.x} ${y2}`, state })
+          const dx = to.x - from.x
+          const k = Math.min(8, Math.abs(dx) / 2, (y2 - y1) / 4)
+          const dir = Math.sign(dx)
+          const d = Math.abs(dx) < 1 ? `M ${from.x} ${y1} V ${y2}` : `M ${from.x} ${y1} V ${mid - k} Q ${from.x} ${mid} ${from.x + dir * k} ${mid} H ${to.x - dir * k} Q ${to.x} ${mid} ${to.x} ${mid + k} V ${y2}`
+          out.push({ from: p, to: s.id, d, state })
         }
       }
-      setEdges(out)
+      const rank = { wait: 0, done: 1, live: 2 }
+      out.sort((a, b) => rank[a.state] - rank[b.state])
+      setEdges((prev) => (JSON.stringify(prev) === JSON.stringify(out) ? prev : out))
+      const sc = scroller.current
+      if (sc && !touched.current && sc.scrollWidth > sc.clientWidth + 1 && centered.current !== sc.scrollWidth - sc.clientWidth) {
+        centered.current = sc.scrollWidth - sc.clientWidth
+        const cw = sc.clientWidth
+        const mid = (sc.scrollWidth - cw) / 2
+        const runs = steps.filter((s) => s.status === 'running').map((s) => nodes.current.get(s.id)).filter((n): n is HTMLDivElement => !!n)
+        const seen = (left: number): boolean => runs.some((n) => pos(n).x < left + cw - 24 && pos(n).x + n.offsetWidth > left + 24)
+        const first = runs[0]
+        sc.scrollLeft = !first || seen(mid) ? mid : Math.max(0, pos(first).x + first.offsetWidth / 2 - cw / 2)
+      }
     }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
+    if (scroller.current) ro.observe(scroller.current)
+    for (const n of nodes.current.values()) ro.observe(n)
     return () => ro.disconnect()
+  }, [shape, live])
+  useEffect(() => {
+    if (open && !steps.some((s) => s.id === open)) setOpen(null)
   }, [shape])
   let n = 0
   const order = new Map(steps.map((s) => [s.id, n++]))
+  const openStep = open ? steps.find((s) => s.id === open) : undefined
+  const anchor = open ? nodes.current.get(open) : undefined
   return (
-    <div className="overflow-hidden pb-1">
-      <div ref={box} className="relative flex w-full flex-col items-center gap-9 py-2" data-complextask-flow>
+    <div ref={scroller} className="overflow-x-auto overflow-y-hidden pb-2" data-complextask-flow-scroll onPointerDown={() => (touched.current = true)} onWheel={() => (touched.current = true)} onTouchStart={() => (touched.current = true)}>
+      <div ref={box} className="relative mx-auto flex w-max min-w-full flex-col items-center gap-9 px-1 pb-2 pt-7" data-complextask-flow>
         <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
           <defs>
             <marker id="ct-arrow-wait" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -511,6 +578,8 @@ function Flowchart({ steps, findings, now, live, runs }: { steps: Step[]; findin
           {edges.map((e) => (
             <path
               key={`${e.from}-${e.to}`}
+              data-from={e.from}
+              data-to={e.to}
               d={e.d}
               fill="none"
               strokeWidth={e.state === 'live' ? 2 : 1.5}
@@ -522,10 +591,10 @@ function Flowchart({ steps, findings, now, live, runs }: { steps: Step[]; findin
           ))}
         </svg>
         {rows.map((row, i) => (
-          <div key={i} className="relative flex w-full items-start justify-center gap-3 px-1" data-complextask-stage={i}>
+          <div key={i} className="relative flex items-start justify-center gap-3" data-complextask-stage={i}>
             {row.length > 1 && (
               <div className="pointer-events-none absolute -top-5 left-0 right-0 flex justify-center">
-                <span className="rounded-full bg-white/[0.06] px-2 text-[10px] font-medium uppercase tracking-wide text-ink-3">parallel × {row.length}</span>
+                <span className="rounded-full bg-canvas px-0.5"><span className="block rounded-full bg-white/[0.06] px-2 text-[10px] font-medium uppercase tracking-wide text-ink-3">parallel × {row.length}</span></span>
               </div>
             )}
             {row.map((s) => (
@@ -537,6 +606,9 @@ function Flowchart({ steps, findings, now, live, runs }: { steps: Step[]; findin
                 findings={findings}
                 now={now}
                 run={runs.get(s.id)}
+                last={lastOf.get(s.id)}
+                open={open === s.id}
+                onOpen={() => setOpen((o) => (o === s.id ? null : s.id))}
                 nodeRef={(el) => {
                   if (el) nodes.current.set(s.id, el)
                   else nodes.current.delete(s.id)
@@ -546,7 +618,200 @@ function Flowchart({ steps, findings, now, live, runs }: { steps: Step[]; findin
           </div>
         ))}
       </div>
+      {openStep && anchor && (
+        <StepPopover key={openStep.id} step={openStep} index={order.get(openStep.id)!} task={task} anchor={anchor} run={runs.get(openStep.id)} live={live} projectPath={projectPath} onClose={() => setOpen(null)} />
+      )}
     </div>
+  )
+}
+
+function StepPopover({ step, index, task, anchor, run, live, projectPath, onClose }: { step: Step; index: number; task: Task; anchor: HTMLElement; run?: SubagentRun; live: boolean; projectPath: string; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<CSSProperties | null>(null)
+  const [sheet, setSheet] = useState(false)
+  const view = useContext(ViewerCtx)
+  const stopped = step.status === 'running' && !live
+  const running = step.status === 'running' && live
+  const now = useNow(running)
+  const close = useRef(onClose)
+  close.current = onClose
+  useMobileBack(onClose, step.title)
+  useLayoutEffect(() => {
+    const place = (): void => {
+      const pop = ref.current
+      const ar = anchor.getBoundingClientRect()
+      if (!ar.width) return close.current()
+      const root = anchor.closest('[data-complextask-root]') as HTMLElement | null
+      const pr = (root ?? document.documentElement).getBoundingClientRect()
+      if (isMobileLayout() || pr.width < 560) {
+        setSheet(true)
+        setPos({ left: pr.left, width: pr.width, bottom: Math.max(0, window.innerHeight - pr.bottom), maxHeight: Math.round(pr.height * 0.8) })
+        return
+      }
+      setSheet(false)
+      const w = Math.min(400, pr.width - 16)
+      const h = pop?.scrollHeight ?? 320
+      const left = Math.max(pr.left + 8, Math.min(ar.left + ar.width / 2 - w / 2, pr.right - 8 - w))
+      const below = pr.bottom - ar.bottom - 14
+      const above = ar.top - pr.top - 14
+      if (below >= Math.min(h, 260) || below >= above) setPos({ left, width: w, top: ar.bottom + 6, maxHeight: Math.max(140, below) })
+      else setPos({ left, width: w, top: Math.max(pr.top + 8, ar.top - 6 - Math.min(h, above)), maxHeight: Math.max(140, above) })
+    }
+    place()
+    const ro = new ResizeObserver(place)
+    ro.observe(anchor)
+    if (ref.current) ro.observe(ref.current)
+    window.addEventListener('resize', place)
+    const viewing = (): boolean => !!document.querySelector('[data-complextask-viewer], [data-report-overlay]')
+    const io = new IntersectionObserver((e) => {
+      if (e.every((x) => !x.isIntersecting) && !viewing()) close.current()
+    })
+    io.observe(anchor)
+    const down = (e: PointerEvent): void => {
+      const t = e.target as Node
+      if (ref.current?.contains(t) || anchor.contains(t)) return
+      if ((t as Element).closest?.('[data-complextask-step], [data-report-overlay], [data-complextask-viewer]')) return
+      if (isMobileLayout() && !anchor.closest('[data-complextask-root]')?.contains(t)) return
+      close.current()
+    }
+    const scroll = (e: Event): void => {
+      const t = e.target as Node
+      if (ref.current?.contains(t)) return
+      if (t instanceof Element && t.matches('[data-complextask-flow-scroll]')) return place()
+      close.current()
+    }
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !viewing()) close.current()
+    }
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('scroll', scroll, true)
+    window.addEventListener('keydown', key)
+    return () => {
+      ro.disconnect()
+      io.disconnect()
+      window.removeEventListener('resize', place)
+      document.removeEventListener('pointerdown', down, true)
+      document.removeEventListener('scroll', scroll, true)
+      window.removeEventListener('keydown', key)
+    }
+  }, [anchor])
+  const st = stopped ? { icon: CirclePause, cls: 'text-amber-300', label: 'Stopped' } : STEP_ICON[step.status]
+  const Icon = st.icon
+  const milestones = task.log.filter((l) => l.step === step.id).reverse()
+  const raised = task.findings.filter((f) => f.step === step.id)
+  const fixing = task.findings.filter((f) => f.fixStep === step.id)
+  const pct = typeof step.pct === 'number' ? (step.status === 'done' ? 100 : step.pct) : null
+  const timing = running
+    ? `Running for ${took(now - (step.startedAt ?? now))}`
+    : stopped
+      ? `Stopped after ${took(Math.max(0, task.updatedAt - (step.startedAt ?? task.updatedAt)))}: its orchestrator is not running`
+      : step.startedAt && step.endedAt
+        ? `${st.label} · took ${took(step.endedAt - step.startedAt)}`
+        : st.label
+  const media = plugin.useAgentMedia({ ptyId: task.owner, session: task.session ?? null }, projectPath, !!run)
+  const mine = run ? (media ?? []).filter((m) => m.agents?.includes(run.agentId)) : []
+  const agent = { ptyId: task.owner, session: task.session ?? null }
+  return createPortal(
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label={step.title}
+      data-complextask-popover={step.id}
+      data-sheet={sheet ? '' : undefined}
+      style={{ position: 'fixed', visibility: pos ? 'visible' : 'hidden', ...(pos ?? { left: 0, top: 0, width: 380 }) }}
+      className={`z-[60] flex flex-col overflow-hidden border border-white/[0.1] bg-[#1b1c20] text-ink shadow-2xl shadow-black/60 ${sheet ? 'rounded-t-xl border-b-0' : 'rounded-lg'}`}
+    >
+      {sheet && <div className="mx-auto mt-1.5 h-1 w-9 shrink-0 rounded-full bg-white/20" />}
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-white/[0.06] py-1 pl-3 pr-1">
+        <Icon className={`h-3.5 w-3.5 shrink-0 ${st.cls}`} strokeWidth={2.2} aria-label={st.label} />
+        <span className="font-mono text-[11px] text-ink-4">
+          {index + 1} · {step.id}
+        </span>
+        <span className="flex-1" />
+        <button type="button" onClick={onClose} aria-label="Close" className={`flex items-center justify-center rounded-md text-ink-3 hover:bg-white/[0.08] hover:text-ink ${sheet ? 'h-10 w-10' : 'h-7 w-7'}`}>
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 pt-2">
+        <div className="text-[14px] font-semibold leading-snug">{step.title}</div>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          <RoleChip step={step} />
+          {run && <AgentChip who="Subagent" model={run.model} effort={run.effort} inherits={{ model: run.modelInherited, effort: run.effortInherited }} />}
+        </div>
+        <div className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium ${running ? 'text-accent' : stopped ? 'text-amber-200' : step.status === 'failed' ? 'text-red-300' : 'text-ink-2'}`} data-complextask-timing>
+          {running && <LiveDot />}
+          <span className="tabular-nums">{timing}</span>
+          {step.startedAt && <span className="ml-auto text-[11.5px] font-normal tabular-nums text-ink-4">started {clock(step.startedAt, now)}</span>}
+        </div>
+        {pct !== null && (
+          <div className="mt-2 flex items-center gap-2">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
+              <div className={`h-full rounded-full transition-all duration-500 ${step.status === 'done' ? 'bg-emerald-400' : 'bg-accent'}`} style={{ width: `${pct}%` }} />
+            </div>
+            <span className="text-[12px] font-semibold tabular-nums text-ink">{pct}%</span>
+          </div>
+        )}
+        {step.note && <div className={`mt-2 text-[12.5px] leading-snug ${step.status === 'failed' ? 'text-red-200' : 'text-ink-2'}`}>{step.note}</div>}
+        <div className="mt-3.5 text-[12px] font-semibold text-ink-2">Milestones · {milestones.length}</div>
+        {milestones.length ? (
+          <ol className="mt-1 space-y-1.5" data-complextask-milestones>
+            {milestones.map((l, i) => (
+              <li key={`${l.at}-${i}`} className="flex gap-2 text-[12.5px] leading-snug">
+                <span className="w-11 shrink-0 pt-px text-[11px] tabular-nums text-ink-4">{clock(l.at, now)}</span>
+                <span className={`min-w-0 flex-1 break-words ${i === 0 ? 'text-ink' : 'text-ink-2'}`}>{l.text}</span>
+                {typeof l.pct === 'number' && <span className="shrink-0 pt-px text-[11px] font-medium tabular-nums text-ink-3">{l.pct}%</span>}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="mt-1 text-[12px] text-ink-4">{step.status === 'pending' ? 'Not started yet.' : 'No milestones logged by its subagent.'}</div>
+        )}
+        {mine.length > 0 && (
+          <>
+            <div className="mt-3.5 text-[12px] font-semibold text-ink-2">Media · {mine.length}</div>
+            <div className="mt-1 grid grid-cols-3 gap-1.5">
+              {mine.map((m) => (
+                <MediaThumb
+                  key={m.id}
+                  item={m}
+                  agent={agent}
+                  projectPath={projectPath}
+                  onZoom={(src, item) => view({ src, item })}
+                />
+              ))}
+            </div>
+          </>
+        )}
+        {step.owns.length > 0 && (
+          <>
+            <div className="mt-3.5 text-[12px] font-semibold text-ink-2">Owns</div>
+            <div className="mt-1 space-y-0.5">
+              {step.owns.map((o) => (
+                <div key={o} className="break-all font-mono text-[11px] text-ink-3">
+                  {o}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        {(raised.length > 0 || fixing.length > 0) && (
+          <>
+            <div className="mt-3.5 text-[12px] font-semibold text-ink-2">Findings</div>
+            <div className="mt-1 space-y-1">
+              {[...raised, ...fixing.filter((f) => !raised.includes(f))].map((f) => (
+                <div key={f.id} className="flex items-baseline gap-1.5 text-[12px]">
+                  <span className="font-mono text-[11px] text-ink-3">{f.id}</span>
+                  <Chip className={SEVERITY[f.severity]}>{f.severity}</Chip>
+                  <span className="min-w-0 flex-1 text-ink-2">{f.title}</span>
+                  <span className={`shrink-0 text-[11px] ${FINDING_TONE[f.status]}`}>{f.fixStep === step.id && f.step !== step.id ? 'to fix' : f.status}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body
   )
 }
 
@@ -554,6 +819,31 @@ const MEDIA_SOURCE: Record<AgentMedia['source'], { label: string; cls: string }>
   you: { label: 'You gave', cls: 'bg-sky-500/80 text-white' },
   made: { label: 'Agent made', cls: 'bg-emerald-500/80 text-white' },
   viewed: { label: 'Agent viewed', cls: 'bg-black/60 text-white/90' }
+}
+
+function mediaName(item: AgentMedia): string {
+  return !item.path ? 'Pasted image' : /[\\/]tool-results[\\/]/.test(item.path) ? `${item.kind === 'video' ? 'Video' : 'Image'} from ${(item.tool.split('__').pop() || 'a tool').replace(/^mcp-/, '')}` : item.path.split(/[\\/]/).pop() || item.path
+}
+
+interface Viewing {
+  src: string
+  item: AgentMedia
+}
+
+const ViewerCtx = createContext<(v: Viewing) => void>(() => undefined)
+
+function MediaHost({ children }: { children: ReactNode }) {
+  const [v, setV] = useState<Viewing | null>(null)
+  return (
+    <ViewerCtx.Provider value={setV}>
+      {children}
+      {v && (
+        <div className="contents" data-complextask-viewer={v.item.kind}>
+          <MediaViewer src={v.src} kind={v.item.kind === 'video' ? 'video' : 'image'} name={mediaName(v.item)} onClose={() => setV(null)} />
+        </div>
+      )}
+    </ViewerCtx.Provider>
+  )
 }
 
 function MediaThumb({ item, agent, projectPath, onZoom }: { item: AgentMedia; agent: { ptyId: string | null; session: string | null }; projectPath: string; onZoom: (src: string, item: AgentMedia) => void }) {
@@ -571,7 +861,7 @@ function MediaThumb({ item, agent, projectPath, onZoom }: { item: AgentMedia; ag
     io.observe(el)
     return () => io.disconnect()
   }, [item.id])
-  const name = !item.path ? 'Pasted image' : /[\\/]tool-results[\\/]/.test(item.path) ? `${item.kind === 'video' ? 'Video' : 'Image'} from ${(item.tool.split('__').pop() || 'a tool').replace(/^mcp-/, '')}` : item.path.split(/[\\/]/).pop()
+  const name = mediaName(item)
   const tone = MEDIA_SOURCE[item.source]
   return (
     <button
@@ -580,8 +870,8 @@ function MediaThumb({ item, agent, projectPath, onZoom }: { item: AgentMedia; ag
       data-complextask-media={item.source}
       title={`${tone.label}${item.tool ? ` · ${item.tool}` : ''}\n${item.path ?? 'Pasted into the chat'}\n${new Date(item.at).toLocaleString()}`}
       onClick={() => {
-        if (item.path) plugin.openFile(item.path, projectPath, agent.ptyId)
-        else if (src) onZoom(src, item)
+        if (src && !failed) onZoom(src, item)
+        else void plugin.agentMediaSrc(agent, projectPath, item).then((s) => s && onZoom(s, item))
       }}
       className="group relative aspect-video min-w-0 overflow-hidden rounded-md border border-white/[0.08] bg-white/[0.03] hover:border-accent/60"
     >
@@ -603,15 +893,15 @@ function AgentMediaSection({ task, projectPath }: { task: Task; projectPath: str
   const agent = { ptyId: task.owner, session: task.session ?? null }
   const items = plugin.useAgentMedia(agent, projectPath, true)
   const [filter, setFilter] = useState<'all' | AgentMedia['source']>('all')
-  const [zoom, setZoom] = useState<{ src: string; item: AgentMedia } | null>(null)
+  const view = useContext(ViewerCtx)
   if (!task.owner && !task.session) return null
-  const list = items ?? []
+  const list = (items ?? []).filter((m) => !m.agents || m.agents.includes('main'))
   const shown = filter === 'all' ? list : list.filter((m) => m.source === filter)
   const count = (s: AgentMedia['source']): number => list.filter((m) => m.source === s).length
   return (
     <Section title="Media" count={list.length} open={false}>
       {!list.length ? (
-        <div className="text-[12px] text-ink-4">{items === null ? 'The agent has no Claude session yet.' : 'No images or videos in this agent session yet.'}</div>
+        <div className="text-[12px] text-ink-4">{items === null ? 'The agent has no Claude session yet.' : "No images or videos from the orchestrator yet. A step's own media are in its card."}</div>
       ) : (
         <>
           <div className="mb-2 flex flex-wrap gap-1">
@@ -627,86 +917,169 @@ function AgentMediaSection({ task, projectPath }: { task: Task; projectPath: str
           </div>
           <div className="grid grid-cols-2 gap-2 @xl:grid-cols-3 @3xl:grid-cols-4">
             {shown.map((m) => (
-              <MediaThumb key={m.id} item={m} agent={agent} projectPath={projectPath} onZoom={(src, item) => setZoom({ src, item })} />
+              <MediaThumb key={m.id} item={m} agent={agent} projectPath={projectPath} onZoom={(src, item) => view({ src, item })} />
             ))}
           </div>
         </>
-      )}
-      {zoom && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6" onClick={() => setZoom(null)}>
-          <img src={zoom.src} alt="" className="max-h-full max-w-full rounded-md shadow-2xl" />
-        </div>
       )}
     </Section>
   )
 }
 
-function Section({ title, count, children, open: initial = true }: { title: string; count?: number; children: ReactNode; open?: boolean }) {
+function Section({ title, count, extra, inset, children, open: initial = true }: { title: string; count?: number; extra?: ReactNode; inset?: boolean; children: ReactNode; open?: boolean }) {
   const [open, setOpen] = useState(initial)
   return (
-    <section className="mt-4">
-      <button type="button" onClick={() => setOpen(!open)} className="flex items-center gap-1 text-[11.5px] font-semibold uppercase tracking-wide text-ink-3 hover:text-ink-2">
-        {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-        {title}
-        {count !== undefined && <span className="ml-1 rounded bg-white/[0.06] px-1.5 text-[10.5px] font-medium normal-case tracking-normal text-ink-2">{count}</span>}
+    <section className="mt-5" data-complextask-section={title}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 text-left ${inset ? 'mx-auto max-w-[956px] px-1' : ''} ${isMobileLayout() ? 'min-h-[40px]' : 'py-1'}`}>
+        <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-ink-4 transition-transform group-hover:text-ink-2 ${open ? 'rotate-90' : ''}`} />
+        <span className="text-[13.5px] font-semibold text-ink">{title}</span>
+        {count !== undefined && <span className="text-[12.5px] tabular-nums text-ink-3">{count}</span>}
+        {extra && <span className="flex min-w-0 items-center gap-1.5 truncate text-[12px] text-ink-3">{extra}</span>}
+        <span className="ml-1 h-px min-w-4 flex-1 bg-white/[0.07]" />
       </button>
       {open && <div className="mt-2">{children}</div>}
     </section>
   )
 }
 
-function Findings({ findings, projectPath, owner }: { findings: Finding[]; projectPath: string; owner: string | null }) {
-  if (!findings.length) return <div className="text-[12px] text-ink-4">No findings from the critics yet.</div>
-  const order: Severity[] = ['blocker', 'major', 'minor', 'polish']
-  const sorted = [...findings].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.at - b.at)
+type FindingBucket = 'open' | 'progress' | 'done'
+
+const bucketOf = (f: Finding): FindingBucket => (f.status === 'routed' ? 'progress' : f.status === 'open' || f.status === 'regressed' ? 'open' : 'done')
+
+const SEVERITY_ORDER: Severity[] = ['blocker', 'major', 'minor', 'polish']
+
+function StepRef({ step, run, now, live, onStep }: { step: Step; run?: SubagentRun; now: number; live: boolean; onStep: (id: string, from: HTMLElement) => void }) {
+  const stopped = step.status === 'running' && !live
+  const st = stopped ? { icon: CirclePause, cls: 'text-amber-300', label: 'Stopped' } : STEP_ICON[step.status]
+  const Icon = st.icon
+  const running = step.status === 'running' && live
+  const pct = step.status === 'running' && typeof step.pct === 'number' ? step.pct : null
   return (
-    <div className="overflow-hidden rounded-lg border border-white/[0.06]">
-      {sorted.map((f) => (
-        <div key={f.id} className="border-b border-white/[0.05] px-3 py-2 last:border-b-0" data-complextask-finding={f.id}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] text-ink-3">{f.id}</span>
-            <Chip className={SEVERITY[f.severity]}>{f.severity}</Chip>
-            <Chip className="bg-white/[0.06] text-ink-2">{f.metric}</Chip>
-            <span className="min-w-0 flex-1 text-[12.5px] text-ink">{f.title}</span>
-            <span className={`text-[11.5px] font-medium ${FINDING_TONE[f.status]}`}>
-              {f.status}
-              {f.fixStep ? ` → ${f.fixStep}` : ''}
-            </span>
-          </div>
-          {(f.evidence || f.target || f.note) && (
-            <div className="mt-1 space-y-0.5 text-[11.5px] leading-snug text-ink-3">
-              {f.evidence && <div>evidence: <span className="text-ink-2">{f.evidence}</span></div>}
-              {f.target && <div>target: <span className="text-ink-2">{f.target}</span></div>}
-              {f.note && <div>note: <span className="text-ink-2">{f.note}</span></div>}
-            </div>
-          )}
-          {f.files.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-x-3 font-mono text-[10.5px] text-ink-3">
-              {f.files.map((file) => (
-                <button key={file} type="button" data-complextask-file={file} onClick={() => plugin.openFile(file, projectPath, owner)} className="min-w-0 truncate underline decoration-white/20 underline-offset-2 hover:text-ink">
-                  {file}
-                </button>
-              ))}
-            </div>
-          )}
+    <button
+      type="button"
+      data-complextask-stepref={step.id}
+      onClick={(e) => onStep(step.id, e.currentTarget)}
+      className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border px-2 text-left text-[12px] hover:bg-white/[0.06] ${running ? 'border-accent/40 bg-accent/[0.07]' : 'border-white/[0.08] bg-white/[0.03]'} ${isMobileLayout() ? 'min-h-[36px]' : 'py-1'}`}
+    >
+      <Icon className={`h-3.5 w-3.5 shrink-0 ${st.cls}`} strokeWidth={2.2} aria-label={st.label} />
+      <span className="shrink-0 font-mono text-[11px] text-ink-3">{step.id}</span>
+      <span className="min-w-0 truncate font-medium text-ink">{step.title}</span>
+      {run?.model && <span className="shrink-0 text-[11px] text-ink-3">{modelLabel(run.model)}</span>}
+      {pct !== null && <span className="shrink-0 text-[11px] font-semibold tabular-nums text-accent">{pct}%</span>}
+      {running && step.startedAt && <span className="shrink-0 text-[11px] tabular-nums text-ink-3">{took(now - step.startedAt)}</span>}
+    </button>
+  )
+}
+
+function FindingRow({ f, task, runs, now, live, projectPath, owner, onStep }: { f: Finding; task: Task; runs: Map<string, SubagentRun>; now: number; live: boolean; projectPath: string; owner: string | null; onStep: (id: string, from: HTMLElement) => void }) {
+  const bucket = bucketOf(f)
+  const from = task.steps.find((s) => s.id === f.step)
+  const fixer = f.fixStep ? task.steps.find((s) => s.id === f.fixStep) : undefined
+  const done = bucket === 'done'
+  return (
+    <div className={`px-3 py-2.5 ${done ? 'opacity-75' : ''}`} data-complextask-finding={f.id} data-bucket={bucket}>
+      <div className="flex items-start gap-2">
+        <Chip className={SEVERITY[f.severity]}>{f.severity}</Chip>
+        <span className={`min-w-0 flex-1 pt-px text-[13px] leading-snug ${done ? 'text-ink-2' : 'text-ink'}`}>{f.title}</span>
+        {f.status === 'regressed' && <Chip className="bg-orange-400/15 text-orange-200">regressed</Chip>}
+        <span className="shrink-0 pt-0.5 font-mono text-[11px] text-ink-4">{f.id}</span>
+      </div>
+      {!done && (f.evidence || f.target) && (
+        <div className="mt-1.5 space-y-0.5 text-[12px] leading-snug text-ink-3">
+          {f.evidence && <div>Seen: <span className="text-ink-2">{f.evidence}</span></div>}
+          {f.target && <div>Target: <span className="text-ink-2">{f.target}</span></div>}
         </div>
-      ))}
+      )}
+      {!done && f.files.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-x-3 font-mono text-[11px] text-ink-3">
+          {f.files.map((file) => (
+            <button key={file} type="button" data-complextask-file={file} onClick={() => plugin.openFile(file, projectPath, owner)} className="min-w-0 truncate underline decoration-white/20 underline-offset-2 hover:text-ink">
+              {file}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-ink-3">
+        {bucket === 'progress' && (fixer ? <><span>Fixing:</span><StepRef step={fixer} run={runs.get(fixer.id)} now={now} live={live} onStep={onStep} /></> : <span className="text-amber-200/90">Routed, no step named</span>)}
+        {bucket === 'open' && <span className="text-amber-200/90">{f.status === 'regressed' ? 'Came back after a fix, not assigned yet' : 'Not assigned yet'}</span>}
+        {done && <span className={FINDING_TONE[f.status]}>{f.status === 'fixed' ? 'Fixed' : f.status === 'wontfix' ? "Won't fix" : 'Reverted'}{fixer ? ` in ${fixer.id}` : ''}</span>}
+        {done && f.note && <span className="min-w-0 text-ink-3">· {f.note}</span>}
+        {from && (
+          <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-ink-4">
+            from
+            <button type="button" onClick={(e) => onStep(from.id, e.currentTarget)} className="rounded px-1 font-mono text-ink-3 hover:bg-white/[0.06] hover:text-ink">
+              {from.id}
+            </button>
+            · {f.metric}
+          </span>
+        )}
+      </div>
+      {!done && f.note && <div className="mt-1 text-[12px] text-ink-3">{f.note}</div>}
     </div>
   )
 }
 
-function Activity({ task, now }: { task: Task; now: number }) {
-  const lines = task.log.slice(-60).reverse()
+function FindingGroup({ title, dot, list, initial, children }: { title: string; dot: string; list: Finding[]; initial: boolean; children: (f: Finding) => ReactNode }) {
+  const [open, setOpen] = useState(initial)
   return (
-    <ol className="space-y-1">
-      {lines.map((l, i) => (
-        <li key={`${l.at}-${i}`} className="flex gap-2 text-[11.5px] leading-snug">
-          <span className="w-14 shrink-0 text-right tabular-nums text-ink-4">{ago(l.at, now)}</span>
-          {l.step && <span className="shrink-0 font-mono text-ink-3">{l.step}</span>}
-          <span className="min-w-0 flex-1 break-words text-ink-2">{l.text}</span>
-        </li>
-      ))}
-    </ol>
+    <div className="mt-2 first:mt-0" data-complextask-findings-group={title}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 rounded-md px-1 text-left hover:bg-white/[0.03] ${isMobileLayout() ? 'min-h-[40px]' : 'py-1'}`}>
+        <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-ink-4 transition-transform ${open ? 'rotate-90' : ''}`} />
+        <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+        <span className="text-[12.5px] font-semibold text-ink-2">{title}</span>
+        <span className="text-[12px] tabular-nums text-ink-4">{list.length}</span>
+      </button>
+      {open && <div className="mt-1 divide-y divide-white/[0.05] overflow-hidden rounded-lg border border-white/[0.07] bg-white/[0.02]">{list.map(children)}</div>}
+    </div>
+  )
+}
+
+function Findings({ task, runs, now, live, projectPath, owner, onStep }: { task: Task; runs: Map<string, SubagentRun>; now: number; live: boolean; projectPath: string; owner: string | null; onStep: (id: string, from: HTMLElement) => void }) {
+  if (!task.findings.length) return <div className="text-[12px] text-ink-4">No findings from the critics yet.</div>
+  const sorted = [...task.findings].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || a.at - b.at)
+  const groups: { key: FindingBucket; title: string; dot: string; initial: boolean }[] = [
+    { key: 'open', title: 'Open', dot: 'bg-amber-300', initial: true },
+    { key: 'progress', title: 'In progress', dot: 'bg-accent', initial: true },
+    { key: 'done', title: 'Done', dot: 'bg-emerald-400', initial: false }
+  ]
+  const row = (f: Finding) => <FindingRow key={f.id} f={f} task={task} runs={runs} now={now} live={live} projectPath={projectPath} owner={owner} onStep={onStep} />
+  return (
+    <div>
+      {groups.map((g) => {
+        const list = sorted.filter((f) => bucketOf(f) === g.key)
+        return list.length ? (
+          <FindingGroup key={g.key} title={g.title} dot={g.dot} list={list} initial={g.initial}>
+            {row}
+          </FindingGroup>
+        ) : null
+      })}
+    </div>
+  )
+}
+
+function OrchestratorLog({ task, now }: { task: Task; now: number }) {
+  const [all, setAll] = useState(false)
+  const lines = task.log.filter((l) => !l.step).reverse()
+  if (!lines.length) return <div className="text-[12px] text-ink-4">No milestones yet. The orchestrator writes one at each key point of the task.</div>
+  const shown = all ? lines : lines.slice(0, 8)
+  return (
+    <div data-complextask-log>
+      <ol className="overflow-hidden rounded-lg border border-white/[0.06] bg-white/[0.02]">
+        {shown.map((l, i) => (
+          <li key={`${l.at}-${i}`} className="flex gap-3 border-b border-white/[0.05] px-3 py-2 last:border-b-0">
+            <span className="w-[52px] shrink-0 pt-[2px] text-[11.5px] tabular-nums text-ink-4" title={new Date(l.at).toLocaleString()}>
+              {clock(l.at, now)}
+            </span>
+            <span className={`min-w-0 flex-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed ${i === 0 ? 'text-ink' : 'text-ink-2'}`}>{l.text}</span>
+          </li>
+        ))}
+      </ol>
+      {lines.length > 8 && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-1.5 rounded-md px-2 py-1 text-[12px] text-ink-3 hover:bg-white/[0.06] hover:text-ink-2">
+          {all ? 'Show the latest 8' : `Show all ${lines.length}`}
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -749,7 +1122,7 @@ function StartingView({ owner, session, projectPath }: { owner: string; session:
       </div>
       <div className="mt-1 text-[12.5px] text-ink-3">The agent is reading the request, interviewing you and drafting the plan. This tab fills in as the orchestrator creates the task and moves through it.</div>
       <AgentLive task={{ owner, session }} projectPath={projectPath} agent={agent} />
-      <div className="mt-3 grid grid-cols-2 gap-2 opacity-50 @2xl:grid-cols-4">
+      <div className="mt-3 grid grid-cols-1 gap-2 opacity-50 @[300px]:grid-cols-2 @2xl:grid-cols-4">
         {['Steps', 'Current step', 'Open findings', 'Blockers'].map((l) => (
           <Stat key={l} label={l} value="—" />
         ))}
@@ -760,22 +1133,31 @@ function StartingView({ owner, session, projectPath }: { owner: string; session:
 
 function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath: string; owner: string | null; lost?: boolean }) {
   const agent = useTaskAgent(task.owner, task.session)
-  const shown = shownStatus(task, agent)
+  const shown = shownStatus(task, lost ? 'gone' : agent)
   const live = shown === 'running' || shown === 'waiting'
   const running = live && task.steps.some((s) => s.status === 'running')
   const now = useNow(running)
   const done = task.steps.filter((s) => s.status === 'done' || s.status === 'skipped').length
   const failed = task.steps.filter((s) => s.status === 'failed').length
-  const open = task.findings.filter((f) => f.status === 'open' || f.status === 'routed' || f.status === 'regressed')
-  const blockers = open.filter((f) => f.severity === 'blocker').length
+  const open = task.findings.filter((f) => f.status === 'open' || f.status === 'regressed')
+  const blockers = task.findings.filter((f) => f.severity === 'blocker' && bucketOf(f) !== 'done').length
   const pct = task.steps.length ? Math.round((done / task.steps.length) * 100) : 0
   const current = task.steps.find((s) => s.status === 'running')
   const tone = TASK_TONE[shown]
   const reportPath = task.plan ? task.plan.replace(/[^/\\]*$/, 'report.tsx') : null
   const subagents = plugin.useAgentSubagents({ ptyId: task.owner, session: task.session }, projectPath)
   const runs = useMemo(() => stepRuns(subagents, task), [subagents, task])
+  const [openStep, setOpenStep] = useState<string | null>(null)
+  const showStep = (id: string, from: HTMLElement): void => {
+    const node = from.closest('[data-complextask-root]')?.querySelector<HTMLElement>(`[data-complextask-step="${CSS.escape(id)}"]`)
+    if (!node) return
+    setOpenStep(null)
+    node.scrollIntoView({ block: 'center', inline: 'center' })
+    setTimeout(() => setOpenStep(id), 120)
+  }
   return (
-    <div className="mx-auto w-full max-w-[980px] px-4 pb-8 pt-4" data-complextask-task={task.id} data-status={task.status}>
+    <div className="w-full pb-8 pt-4" data-complextask-task={task.id} data-status={task.status}>
+      <div className="mx-auto w-full max-w-[980px] px-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold text-ink">{task.title}</h1>
         <Chip className={tone.cls}>
@@ -789,7 +1171,7 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
       </div>
       <AgentLive task={task} projectPath={projectPath} agent={agent} lost={lost} />
       <VisualBlock task={task} projectPath={projectPath} />
-      <div className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-4">
+      <div className="mt-3 grid grid-cols-1 gap-2 @[300px]:grid-cols-2 @2xl:grid-cols-4">
         <Stat label="Steps" value={`${done} / ${task.steps.length}`} />
         <Stat label="Current step" value={current ? `${current.id} · ${roleLabel(current)}` : shown === 'done' ? 'Finished' : '—'} />
         <Stat label="Open findings" value={String(open.length)} tone={open.length ? 'warn' : undefined} />
@@ -812,25 +1194,46 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
       {task.summary && (shown === 'done' || task.status === 'failed' || task.status === 'paused') && (
         <div className={`mt-3 rounded-lg border px-3 py-2 text-[12.5px] ${task.status === 'failed' ? 'border-red-500/30 bg-red-500/[0.06] text-red-100' : 'border-white/[0.08] bg-white/[0.03] text-ink-2'}`}>{task.summary}</div>
       )}
-      <AgentMediaSection task={task} projectPath={projectPath} />
-      <Section title="Pipeline" count={task.steps.length}>
-        {task.steps.length ? (
-          <Flowchart steps={task.steps} findings={task.findings} now={now} live={live} runs={runs} />
-        ) : (
-          <div className="text-[12px] text-ink-4">{task.status === 'interview' ? 'Interview in progress. The plan comes next.' : 'No steps yet.'}</div>
-        )}
+      <Section title="Log" count={task.log.filter((l) => !l.step).length}>
+        <OrchestratorLog task={task} now={now} />
       </Section>
-      <Section title="Findings" count={task.findings.length}>
-        <Findings findings={task.findings} projectPath={projectPath} owner={owner ?? task.owner} />
+      </div>
+      <div className={task.steps.length ? 'px-3' : 'mx-auto max-w-[980px] px-4'}>
+        <Section title="Pipeline" count={task.steps.length} inset={task.steps.length > 0}>
+          {task.steps.length ? (
+            <Flowchart task={task} now={now} live={live} runs={runs} projectPath={projectPath} open={openStep} setOpen={setOpenStep} />
+          ) : (
+            <div className="text-[12px] text-ink-4">{task.status === 'interview' ? 'Interview in progress. The plan comes next.' : 'No steps yet.'}</div>
+          )}
+        </Section>
+      </div>
+      <div className="mx-auto w-full max-w-[980px] px-4">
+      <AgentMediaSection task={task} projectPath={projectPath} />
+      <Section
+        title="Findings"
+        count={task.findings.length}
+        extra={
+          task.findings.length > 0 && (
+            <>
+              <span className="text-ink-4">·</span>
+              {(() => {
+                const o = task.findings.filter((f) => bucketOf(f) === 'open').length
+                const p = task.findings.filter((f) => bucketOf(f) === 'progress').length
+                return !o && !p ? <span className="text-emerald-300/80">all closed</span> : <>{o > 0 && <span className="text-amber-200/90">{o} open</span>}{o > 0 && p > 0 && <span className="text-ink-4">·</span>}{p > 0 && <span className="text-accent">{p} in progress</span>}</>
+              })()}
+              {blockers > 0 && <span className="text-red-300">· {blockers} blocker{blockers > 1 ? 's' : ''}</span>}
+            </>
+          )
+        }
+      >
+        <Findings task={task} runs={runs} now={now} live={live} projectPath={projectPath} owner={owner ?? task.owner} onStep={showStep} />
       </Section>
       {task.brief && (
         <Section title="Brief" open={false}>
           <div className="whitespace-pre-wrap rounded-lg bg-white/[0.025] px-3 py-2 text-[12px] leading-relaxed text-ink-2">{task.brief}</div>
         </Section>
       )}
-      <Section title="Activity" count={task.log.length} open={false}>
-        <Activity task={task} now={now} />
-      </Section>
+      </div>
     </div>
   )
 }
@@ -838,7 +1241,7 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
 function Stat({ label, value, tone }: { label: string; value: string; tone?: 'warn' | 'error' }) {
   return (
     <div className="rounded-lg border border-white/[0.06] bg-white/[0.025] px-3 py-2">
-      <div className="text-[10.5px] uppercase tracking-wide text-ink-4">{label}</div>
+      <div className="text-[11.5px] text-ink-3">{label}</div>
       <div className={`mt-0.5 truncate text-[14px] font-semibold tabular-nums ${tone === 'error' ? 'text-red-300' : tone === 'warn' ? 'text-amber-200' : 'text-ink'}`}>{value}</div>
     </div>
   )
@@ -875,6 +1278,7 @@ function pin(tabId: string, task: string, project: string): void {
   const keys = Object.keys(all)
   for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k]
   localStorage.setItem(PINNED_KEY, JSON.stringify(all))
+  void plugin.call('pin', project, { tab: tabId, task }).catch(() => {})
 }
 
 function useLost(r: { owner: string | null; session: string | null }, agent: AgentState, projectPath: string): boolean {
@@ -909,13 +1313,13 @@ function ReportButtons({ r, projectPath, live, btn }: { r: TaskRow; projectPath:
 function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: TaskRow[]; projectPath: string; archived?: boolean }) {
   const agent = useTaskAgent(r.owner, r.session)
   const lost = useLost(r, agent, projectPath)
-  const shown = shownStatus({ status: r.status, updatedAt: r.updatedAt, steps: Array.from({ length: r.steps }, (_, i) => ({ status: i < r.done ? 'done' : r.running && i === r.done ? 'running' : 'pending' }) as Step) }, agent)
+  const shown = shownStatus({ status: r.status, updatedAt: r.updatedAt, steps: Array.from({ length: r.steps }, (_, i) => ({ status: i < r.done ? 'done' : r.running && i === r.done ? 'running' : 'pending' }) as Step) }, lost ? 'gone' : agent)
   const tone = TASK_TONE[shown]
   const live = agent === 'working' || agent === 'idle' || agent === 'needs-input'
   const who = { ptyId: r.owner, session: r.session }
   const word = lost ? AGENT_WORD.lost : agent ? AGENT_WORD[agent] : AGENT_WORD.lost
   const can = live || lost
-  const btn = 'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium disabled:cursor-not-allowed'
+  const btn = `inline-flex items-center gap-1 rounded-md font-medium disabled:cursor-not-allowed ${isMobileLayout() ? 'min-h-[40px] px-3 text-[13px]' : 'px-2 py-1 text-[12px]'}`
   const on = 'bg-white/[0.06] text-ink hover:bg-white/[0.1]'
   const off = 'bg-white/[0.02] text-ink-4'
   const why = can ? (lost ? 'The agent session is lost, so this opens on its own' : undefined) : 'Status and plan open only next to their agent. Resume the agent first.'
@@ -951,13 +1355,24 @@ function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: T
         {r.open > 0 && (
           <>
             <span>·</span>
-            <span className="text-amber-200">{r.open} open findings</span>
+            <span className="text-amber-200">{r.open} open</span>
+          </>
+        )}
+        {(r.fixing ?? 0) > 0 && (
+          <>
+            <span>·</span>
+            <span className="text-accent">{r.fixing} in progress</span>
           </>
         )}
         <span>·</span>
         <span>{ago(r.updatedAt, Date.now())}</span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      {r.steps > 0 && (
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
+          <div className={`h-full rounded-full ${shown === 'done' ? 'bg-emerald-400/80' : r.status === 'failed' ? 'bg-red-400/80' : 'bg-accent/80'}`} style={{ width: `${Math.round((r.done / r.steps) * 100)}%` }} />
+        </div>
+      )}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <button type="button" data-complextask-hub="status" disabled={!can} title={why} className={`${btn} ${can ? on : off}`} onClick={openStatus}>
           <ActivityIcon className="h-3.5 w-3.5" />
           Status
@@ -975,6 +1390,7 @@ function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: T
         <button
           type="button"
           data-complextask-hub={archived ? 'restore' : 'archive'}
+          aria-label={archived ? 'Restore' : 'Archive'}
           title={archived ? 'Back to the list' : 'Move to Archived. Nothing is deleted; to delete a task, ask the agent.'}
           className={`${btn} ml-auto bg-transparent text-ink-3 hover:bg-white/[0.06] hover:text-ink`}
           onClick={() => {
@@ -982,7 +1398,7 @@ function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: T
           }}
         >
           {archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
-          {archived ? 'Restore' : 'Archive'}
+          {!isMobileLayout() && (archived ? 'Restore' : 'Archive')}
         </button>
       </div>
       {earlier.length > 0 && (
@@ -1024,10 +1440,10 @@ function TaskHub({ rows, projectPath }: { rows: TaskRow[]; projectPath: string }
   const archived = cardsOf(rows.filter((r) => !!r.archivedAt))
   return (
     <div className="mx-auto w-full max-w-[760px] px-4 pb-8 pt-4" data-complextask-hub>
-      <div className="mb-3 flex items-center gap-1.5 text-[13px] font-semibold text-ink-2">
+      <div className="mb-3 flex items-center gap-2">
         <SquareKanban className="h-4 w-4 text-accent" />
-        Complex Task Manager
-        <span className="rounded bg-white/[0.06] px-1.5 text-[11px] font-medium text-ink-3">{active.length}</span>
+        <span className="text-[15px] font-semibold text-ink">Complex tasks</span>
+        <span className="text-[13px] tabular-nums text-ink-3">{active.length}</span>
       </div>
       <div className="space-y-2">
         {active.map((c) => (
@@ -1037,7 +1453,7 @@ function TaskHub({ rows, projectPath }: { rows: TaskRow[]; projectPath: string }
       </div>
       {archived.length > 0 && (
         <details className="mt-4" data-complextask-archived>
-          <summary className="cursor-pointer text-[11.5px] font-semibold uppercase tracking-wide text-ink-3 hover:text-ink-2">Archived · {archived.length}</summary>
+          <summary className="cursor-pointer text-[13px] font-semibold text-ink-2 hover:text-ink">Archived <span className="font-normal tabular-nums text-ink-3">{archived.length}</span></summary>
           <div className="mt-2 space-y-2 opacity-80">
             {archived.map((c) => (
               <HubCard key={c.main.id} r={c.main} earlier={c.earlier} projectPath={projectPath} archived />
@@ -1050,8 +1466,24 @@ function TaskHub({ rows, projectPath }: { rows: TaskRow[]; projectPath: string }
 }
 
 function PinnedPanel({ projectPath, tabId }: PanelProps) {
-  const id = pinned()[tabId]?.task ?? null
+  const [id, setId] = useState<string | null>(() => pinned()[tabId]?.task ?? null)
+  const [asked, setAsked] = useState(!!id)
   const [task, setTask] = useState<Task | null>(null)
+  useEffect(() => {
+    if (id) {
+      void plugin.call('pin', projectPath, { tab: tabId, task: id }).catch(() => {})
+      return
+    }
+    let alive = true
+    void plugin
+      .call<string | null>('pin', projectPath, { tab: tabId })
+      .then((t) => alive && setId(t || null))
+      .catch(() => {})
+      .finally(() => alive && setAsked(true))
+    return () => {
+      alive = false
+    }
+  }, [tabId, projectPath])
   useEffect(() => {
     if (!id) return
     let alive = true
@@ -1068,11 +1500,13 @@ function PinnedPanel({ projectPath, tabId }: PanelProps) {
     }
   }, [id, projectPath])
   return (
-    <div className="@container flex h-full min-h-0 bg-canvas text-ink" data-complextask-pinned={id ?? ''}>
+    <div className="@container relative flex h-full min-h-0 bg-canvas text-ink" data-complextask-root data-complextask-pinned={id ?? ''}>
       <style>{ANIM}</style>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {task ? <TaskView task={task} projectPath={projectPath} owner={null} lost /> : <div className="m-4 text-[12.5px] text-ink-4">{id ? 'Loading…' : 'This tab lost its task. Open it again from Complex Task.'}</div>}
-      </div>
+      <MediaHost>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {task ? <TaskView task={task} projectPath={projectPath} owner={null} lost /> : <div className="m-4 text-[12.5px] text-ink-4">{id || !asked ? 'Loading…' : 'This tab lost its task. Open it again from Complex Task.'}</div>}
+        </div>
+      </MediaHost>
     </div>
   )
 }
@@ -1086,8 +1520,9 @@ function ComplexTaskPanel({ projectPath, tabId }: PanelProps) {
     void refresh(stateKey)
   }, [stateKey, session])
   return (
-    <div className="@container flex h-full min-h-0 bg-canvas text-ink" data-complextask-panel={projectPath} data-owner={owner ?? ''}>
+    <div className="@container relative flex h-full min-h-0 bg-canvas text-ink" data-complextask-root data-complextask-panel={projectPath} data-owner={owner ?? ''}>
       <style>{ANIM}</style>
+      <MediaHost>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {s.error && <div className="m-4 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-200">{s.error}</div>}
         {!owner && s.rows.length ? (
@@ -1106,6 +1541,7 @@ function ComplexTaskPanel({ projectPath, tabId }: PanelProps) {
           )
         )}
       </div>
+      </MediaHost>
     </div>
   )
 }
@@ -1135,6 +1571,17 @@ function summary(project: string) {
 
 export default function setup(p: RendererPlugin): void {
   plugin = p
+  p.agentCardRows(async (agent, projectRoot) => {
+    if (!agent.ptyId && !agent.session) return []
+    const rows = await p.call<TaskRow[]>('list', projectRoot).catch(() => [] as TaskRow[])
+    const live = (r: TaskRow): number => (r.status === 'done' || r.status === 'failed' ? 0 : 1)
+    const t = rows
+      .filter((r) => !r.archivedAt && ((!!agent.ptyId && r.owner === agent.ptyId) || (!!agent.session && r.session === agent.session)))
+      .sort((a, b) => live(b) - live(a) || b.updatedAt - a.updatedAt)[0]
+    if (!t) return []
+    const base = projectRoot.replace(/[\\/]+$/, '')
+    return [{ label: 'Task', path: t.plan || t.reports.length ? `${base}/.sspace/reports/complextask-${t.id}` : `${base}/.sspace/complextask/${t.id}.json` }]
+  })
   p.on<UpdateEvent>('update', onUpdate)
   p.panel({ id: 'manager', title: 'Complex Task Manager', icon: SquareKanban, component: ComplexTaskPanel, symbol: 'checklist', hint: 'Every complex task of the project, one per agent: opens its status, plan and reports' })
   p.panel({ id: 'complextask', title: 'Complex Task', icon: ActivityIcon, component: ComplexTaskPanel, hidden: true, looseAs: 'manager' })

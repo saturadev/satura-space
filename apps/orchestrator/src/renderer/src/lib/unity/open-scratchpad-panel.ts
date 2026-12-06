@@ -2,6 +2,7 @@ import { useAppStore } from '../../store'
 import { IS_PRIMARY_WINDOW } from '../window-role'
 import { toPosixPath } from '../path'
 import { debugLog } from '@shared/debug-log'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
 
 function samePath(a: string, b: string): boolean {
   const norm = (p: string): string => toPosixPath(p).replace(/\/+$/, '')
@@ -13,7 +14,7 @@ export function openScratchpadPanel(req: { projectPath: string; id: string }): b
   const s = useAppStore.getState()
   const order = [
     ...(s.activeWorkspaceId ? [s.activeWorkspaceId] : []),
-    ...Object.keys(s.worktreesByWorkspace).filter((id) => id !== s.activeWorkspaceId)
+    ...Object.keys(s.worktreesByWorkspace).filter((id) => id !== s.activeWorkspaceId && id !== FLOATING_WORKSPACE_ID)
   ]
   for (const workspaceId of order) {
     const wt = (s.worktreesByWorkspace[workspaceId] ?? []).find((w) => samePath(w.path, req.projectPath))

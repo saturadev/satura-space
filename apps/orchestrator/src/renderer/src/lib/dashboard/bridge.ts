@@ -4,6 +4,7 @@ import { toPosixPath } from '../path'
 import { setDashboardAlerts } from './alerts-store'
 import { openDashboard } from './open-dashboard'
 import { sendToAgent } from './send-agent'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
 
 function projectsOf(): string[] {
   const s = useAppStore.getState()
@@ -16,7 +17,7 @@ function placeFor(project: string): { workspaceId: string; worktreeId: string; g
   const s = useAppStore.getState()
   const want = toPosixPath(project).replace(/\/+$/, '')
   for (const workspaceId of [s.activeWorkspaceId, ...Object.keys(s.worktreesByWorkspace)]) {
-    if (!workspaceId) continue
+    if (!workspaceId || workspaceId === FLOATING_WORKSPACE_ID) continue
     const wt = (s.worktreesByWorkspace[workspaceId] ?? []).find((w) => toPosixPath(w.path).replace(/\/+$/, '') === want)
     if (!wt) continue
     const groupId = s.activeGroupIdByWorkspace[workspaceId] ?? s.ensureWorkbench(workspaceId)

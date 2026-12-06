@@ -1,6 +1,7 @@
 import { useAppStore } from '../../store'
 import { toPosixPath } from '../path'
 import { openFileInWorkbench, type WorkbenchOpenRequest } from './open-file'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
 
 export type PathKind = 'absolute' | 'home' | 'relative'
 
@@ -37,7 +38,8 @@ function worktreeOf(file: string, projectPath?: string): string | null {
   const s = useAppStore.getState()
   const project = projectPath ? toPosixPath(projectPath).replace(/\/+$/, '') : ''
   let best: { id: string; len: number } | null = null
-  for (const wts of Object.values(s.worktreesByWorkspace)) {
+  for (const [workspaceId, wts] of Object.entries(s.worktreesByWorkspace)) {
+    if (workspaceId === FLOATING_WORKSPACE_ID) continue
     for (const wt of wts) {
       const root = toPosixPath(wt.path).replace(/\/+$/, '')
       const inside = file === root || file.startsWith(`${root}/`)

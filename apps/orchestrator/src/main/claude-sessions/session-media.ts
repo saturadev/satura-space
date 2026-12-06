@@ -83,26 +83,29 @@ function isImageBlock(b: unknown): b is { type: 'image'; source: { type: string;
   return !!b && typeof b === 'object' && (b as { type?: unknown }).type === 'image' && !!(b as { source?: unknown }).source
 }
 
-function addPath(s: SessionState, raw: string, cwd: string, source: AgentMedia['source'], at: number, tool: string, since = 0): void {
+const agentOf = (file: string, sub: boolean): string => (sub ? file.replace(/^.*agent-|\.jsonl$/g, '') : 'main')
+
+function addPath(s: SessionState, who: string, raw: string, cwd: string, source: AgentMedia['source'], at: number, tool: string, since = 0): void {
   if (!new RegExp(`\\.(?:${MEDIA_EXT})$`, 'i').test(raw.trim())) return
   const hit = realFile(raw, cwd)
   if (!hit || (since && hit.mtime < since)) return
   const id = `p:${hit.path}`
   const old = s.items.get(id)
   if (old) {
+    if (!old.agents.includes(who)) old.agents.push(who)
     if (RANK[source] > RANK[old.source]) {
       old.source = source
       old.tool = tool
     }
     return
   }
-  s.items.set(id, { id, kind: VIDEO_RE.test(hit.path) ? 'video' : 'image', source, at, path: hit.path, tool })
+  s.items.set(id, { id, kind: VIDEO_RE.test(hit.path) ? 'video' : 'image', source, at, path: hit.path, tool, agents: [who] })
 }
 
-function addBlob(s: SessionState, file: string, offset: number, length: number, path: number[], source: AgentMedia['source'], at: number, tool: string): void {
+function addBlob(s: SessionState, who: string, file: string, offset: number, length: number, path: number[], source: AgentMedia['source'], at: number, tool: string): void {
   const id = `b:${file.length}:${offset}:${path.join('.')}`
   if (s.items.has(id)) return
-  s.items.set(id, { id, kind: 'image', source, at, path: null, tool })
+  s.items.set(id, { id, kind: 'image', source, at, path: null, tool, agents: [who] })
   s.blobs.set(id, { file, offset, length, path })
 }
 
@@ -115,11 +118,12 @@ function scanLine(s: SessionState, f: FileState, file: string, line: string, off
     return
   }
   if (o.type !== 'user' && o.type !== 'assistant') return
+  const who = agentOf(file, sub)
   const at = Date.parse(String(o.timestamp ?? '')) || 0
   const cwd = typeof o.cwd === 'string' ? o.cwd : ''
   const content = (o.message as { content?: unknown } | undefined)?.content
   if (!Array.isArray(content)) {
-    if (o.type === 'user' && !sub && typeof content === 'string') for (const p of mediaPaths(content)) addPath(s, p, cwd, 'you', at, '')
+    if (o.type === 'user' && !sub && typeof content === 'string') for (const p of mediaPaths(content)) addPath(s, who, p, cwd, 'you', at, '')
     return
   }
   if (o.type === 'assistant') {
@@ -132,9 +136,9 @@ function scanLine(s: SessionState, f: FileState, file: string, line: string, off
   if (!results.length) {
     if (sub || o.isMeta) return
     content.forEach((b, i) => {
-      if (isImageBlock(b) && b.source.type === 'base64' && (b.source.data?.length ?? 0) > 200) addBlob(s, file, offset, length, [i], 'you', at, '')
+      if (isImageBlock(b) && b.source.type === 'base64' && (b.source.data?.length ?? 0) > 200) addBlob(s, who, file, offset, length, [i], 'you', at, '')
     })
-    for (const p of mediaPaths(textOf(content))) addPath(s, p, cwd, 'you', at, '')
+    for (const p of mediaPaths(textOf(content))) addPath(s, who, p, cwd, 'you', at, '')
     return
   }
   const extra = o.toolUseResult
@@ -154,18 +158,18 @@ function scanLine(s: SessionState, f: FileState, file: string, line: string, off
     const name = use?.name ?? ''
     const input = (use?.input ?? {}) as Record<string, unknown>
     if (name === 'Read') {
-      if (typeof input.file_path === 'string') addPath(s, input.file_path, cwd, 'viewed', at, name)
+      if (typeof input.file_path === 'string') addPath(s, who, input.file_path, cwd, 'viewed', at, name)
       return
     }
-    if ((name === 'Write' || name === 'Edit') && typeof input.file_path === 'string') addPath(s, input.file_path, cwd, 'made', at, name)
+    if ((name === 'Write' || name === 'Edit') && typeof input.file_path === 'string') addPath(s, who, input.file_path, cwd, 'made', at, name)
     const inner = r.content
     const text = textOf(inner) + (results.length === 1 ? '\n' + extraText.replace(/\\n/g, '\n') : '')
     const found = mediaPaths(text)
     const before = s.items.size
-    for (const p of found) addPath(s, p, cwd, 'made', at, name, (use?.at ?? at) - 10_000)
+    for (const p of found) addPath(s, who, p, cwd, 'made', at, name, (use?.at ?? at) - 10_000)
     if (s.items.size > before || !Array.isArray(inner)) return
     inner.forEach((x, j) => {
-      if (isImageBlock(x) && x.source.type === 'base64' && (x.source.data?.length ?? 0) > 200) addBlob(s, file, offset, length, [i, j], 'made', at, name)
+      if (isImageBlock(x) && x.source.type === 'base64' && (x.source.data?.length ?? 0) > 200) addBlob(s, who, file, offset, length, [i, j], 'made', at, name)
     })
   })
 }

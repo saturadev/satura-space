@@ -171,7 +171,8 @@ export default function setup(p: MainPlugin): void {
       steps: t.steps.length,
       done: t.steps.filter((s) => s.status === 'done' || s.status === 'skipped').length,
       running: t.steps.find((s) => s.status === 'running')?.id ?? null,
-      open: t.findings.filter((f) => f.status === 'open' || f.status === 'routed' || f.status === 'regressed').length,
+      open: t.findings.filter((f) => f.status === 'open' || f.status === 'regressed').length,
+      fixing: t.findings.filter((f) => f.status === 'routed').length,
       owner: t.owner ?? null,
       session: t.session ?? null,
       plan: t.plan ?? null,
@@ -210,7 +211,7 @@ export default function setup(p: MainPlugin): void {
       updatedAt: now,
       steps: [],
       findings: [],
-      log: [{ at: now, step: null, text: 'Task created' }]
+      log: []
     }
     await save(project, task)
     p.emit('update', { project, id: task.id })
@@ -242,13 +243,13 @@ export default function setup(p: MainPlugin): void {
         s.note = was.note
         s.startedAt = was.startedAt
         s.endedAt = was.endedAt
+        s.pct = was.pct ?? null
       }
       task.steps = steps
       dropRoutes(task)
       if (o.report !== undefined) task.plan = str(o.report, 400) || null
       if (o.brief !== undefined) task.brief = str(o.brief, 20000)
       settleStatus(task)
-      task.log.push({ at: Date.now(), step: null, text: kept ? `Plan changed: ${steps.length} steps, ${kept} kept` : `Plan: ${steps.length} steps` })
       return `ok, ${steps.length} steps`
     })
   }
@@ -286,6 +287,7 @@ export default function setup(p: MainPlugin): void {
       next.note = patch.note !== undefined ? str(patch.note, 2000) : was.note
       next.startedAt = was.startedAt
       next.endedAt = was.endedAt
+      next.pct = was.pct ?? null
       task.steps[at] = next
       if (next.id !== was.id) {
         for (const s of task.steps) s.after = s.after.map((a) => (a === was.id ? next.id : a))
@@ -293,8 +295,8 @@ export default function setup(p: MainPlugin): void {
           if (f.step === was.id) f.step = next.id
           if (f.fixStep === was.id) f.fixStep = next.id
         }
+        for (const l of task.log) if (l.step === was.id) l.step = next.id
       }
-      task.log.push({ at: Date.now(), step: next.id, text: `Step changed: ${next.title}` })
       return 'ok'
     })
   }
@@ -306,7 +308,6 @@ export default function setup(p: MainPlugin): void {
       for (const s of task.steps) if (s.after.includes(gone.id)) s.after = [...new Set(s.after.flatMap((a) => (a === gone.id ? gone.after : [a])))]
       dropRoutes(task)
       settleStatus(task)
-      task.log.push({ at: Date.now(), step: null, text: `Step removed: ${gone.id} ${gone.title}` })
       return 'ok'
     })
   }
@@ -327,7 +328,6 @@ export default function setup(p: MainPlugin): void {
         task.steps.splice(at, 0, s)
         task.steps[at + 1].after = [s.id]
       } else task.steps.push(s)
-      task.log.push({ at: Date.now(), step: s.id, text: `Step added: ${s.title}` })
       return s.id
     })
   }
@@ -337,7 +337,6 @@ export default function setup(p: MainPlugin): void {
     return change(root(ctx), str(id), (task) => {
       task.status = next
       if (summary !== undefined) task.summary = str(summary, 4000)
-      task.log.push({ at: Date.now(), step: null, text: `Task ${next}${task.summary && (next === 'done' || next === 'failed') ? `: ${task.summary}` : ''}` })
       return 'ok'
     })
   }
@@ -347,18 +346,15 @@ export default function setup(p: MainPlugin): void {
     return change(root(ctx), str(id), (task) => {
       const s = stepOf(task, stepId)
       const now = Date.now()
-      if (next === 'running') {
-        s.startedAt = now
+      if (next === 'running' && s.status !== 'running') {
+        if (s.status !== 'pending' || !s.startedAt) s.startedAt = now
+        if (s.status !== 'pending') s.pct = null
         s.endedAt = null
         if (task.status === 'planning' || task.status === 'interview' || task.status === 'paused') task.status = 'running'
       } else if (next !== 'pending' && next !== 'blocked') s.endedAt = now
       s.status = next
       if (note !== undefined && str(note)) s.note = str(note, 2000)
-      task.log.push({ at: now, step: s.id, text: `${next}${str(note) ? `: ${str(note, 300)}` : ''}` })
-      if (task.status === 'running' && task.steps.every((x) => x.status === 'done' || x.status === 'skipped')) {
-        task.status = 'done'
-        task.log.push({ at: now, step: null, text: 'Task done: every step finished' })
-      }
+      if (task.status === 'running' && task.steps.every((x) => x.status === 'done' || x.status === 'skipped')) task.status = 'done'
       return 'ok'
     })
   }
@@ -384,7 +380,6 @@ export default function setup(p: MainPlugin): void {
         at: Date.now()
       }
       task.findings.push(f)
-      task.log.push({ at: f.at, step: s.id, text: `${f.id} ${f.severity} ${f.metric}: ${f.title}` })
       return f.id
     })
   }
@@ -398,17 +393,20 @@ export default function setup(p: MainPlugin): void {
       f.status = next
       if (o.fixStep !== undefined) f.fixStep = stepOf(task, o.fixStep).id
       if (o.note !== undefined && str(o.note)) f.note = str(o.note, 1000)
-      task.log.push({ at: Date.now(), step: f.fixStep, text: `${f.id} ${next}${f.note ? `: ${str(f.note, 200)}` : ''}` })
       return 'ok'
     })
   }
 
-  function log(ctx: PluginCtx, id: string, text: unknown, stepId?: unknown): Promise<string> {
+  function log(ctx: PluginCtx, id: string, text: unknown, stepId?: unknown, pct?: unknown): Promise<string> {
     const t = str(text, 500)
     if (!t) throw new Error('log() needs text.')
+    const n = pct === undefined || pct === null || pct === '' ? null : Number(pct)
+    if (n !== null && !Number.isFinite(n)) throw new Error(`log() percent is "${str(pct)}"; pass a number from 0 to 100.`)
+    const p = n === null ? null : Math.max(0, Math.min(100, Math.round(n)))
     return change(root(ctx), str(id), (task) => {
-      const s = stepId === undefined || stepId === null || stepId === '' ? null : stepOf(task, stepId).id
-      task.log.push({ at: Date.now(), step: s, text: t })
+      const s = stepId === undefined || stepId === null || stepId === '' ? null : stepOf(task, stepId)
+      task.log.push({ at: Date.now(), step: s?.id ?? null, text: t, ...(s && p !== null ? { pct: p } : {}) })
+      if (s && p !== null) s.pct = p
       return 'ok'
     })
   }
@@ -490,6 +488,34 @@ export default function setup(p: MainPlugin): void {
     params: { id: '' },
     run: (params, ctx) => get(ctx, params.id)
   })
+  p.handle({
+    name: 'pin',
+    description: 'The task a detached status tab shows, kept in the project so every window and the phone agree. With task set, pins tab to it; without, returns the pinned task id or null.',
+    params: { tab: '', task: '' },
+    run: (params, ctx) => {
+      const next = pinQueue.then(() => pinNow(params, ctx))
+      pinQueue = next.catch(() => {})
+      return next
+    }
+  })
+  let pinQueue: Promise<unknown> = Promise.resolve()
+  async function pinNow(params: Record<string, unknown>, ctx: PluginCtx): Promise<string | null> {
+    const file = join(root(ctx), '.sspace', 'complextask-pins.json')
+    const pins = await readFile(file, 'utf8').then((t) => JSON.parse(t) as Record<string, string>).catch(() => ({}) as Record<string, string>)
+    const tab = str(params.tab, 80)
+    const task = str(params.task, 80)
+    if (!tab) throw new Error('pin needs tab.')
+    if (!task) return pins[tab] ?? null
+    if (!ID.test(task)) throw new Error(`No task id "${task}".`)
+    if (pins[tab] === task) return 'ok'
+    pins[tab] = task
+    const keys = Object.keys(pins)
+    for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete pins[k]
+    await mkdir(join(root(ctx), '.sspace'), { recursive: true })
+    await writeFile(`${file}.tmp`, JSON.stringify(pins, null, 2))
+    await rename(`${file}.tmp`, file)
+    return 'ok'
+  }
   p.handle({
     name: 'archive',
     description: 'Archives task id (on: false brings it back). Archived tasks leave the main list of the Complex Task Manager and wait in its Archive section; nothing is deleted.',

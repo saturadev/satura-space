@@ -32,6 +32,7 @@ import { registerAuthHandlers } from './auth'
 import { registerClaudeSessionHandlers } from './claude-sessions'
 import { registerDashboardHandlers } from '../dashboard'
 import { registerPluginHandlers } from '../plugins'
+import { registerFloatingHandlers } from '../floating'
 
 export function registerCoreHandlers(): void {
   registerAuthHandlers()
@@ -71,4 +72,5 @@ export function registerCoreHandlers(): void {
   registerKimiUsageHandlers()
   registerUsageHandlers()
   registerClaudeSessionHandlers()
+  registerFloatingHandlers()
 }

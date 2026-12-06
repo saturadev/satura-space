@@ -11,6 +11,8 @@ import type { WindowSession } from '@shared/api'
 import type { StateCreator } from 'zustand'
 import type { AppState } from '../index'
 import { uid } from '../../lib/id'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
+import { openFloating } from '../../lib/floating-space/store'
 import { linearSplit } from '../../lib/tab-tree'
 import { folderWorkspaceName } from '../../lib/path'
 import { setPendingCommand } from '../../lib/terminal/pending-commands'
@@ -323,6 +325,7 @@ export const createWorkspacesSlice: StateCreator<AppState, [], [], WorkspacesSli
   },
 
   setActiveWorkspace: (id) => {
+    if (id === FLOATING_WORKSPACE_ID) return openFloating(false)
     if (get().worktreeBusy) return
     if (id) get().clearWorkspaceAlert(id)
     set({ activeWorkspaceId: id })

@@ -29,6 +29,8 @@ import type { GroupEdges } from './TabGroupPanel'
 import { IS_MAC } from '../../lib/shortcuts/shortcuts'
 import { IS_PRIMARY_WINDOW } from '../../lib/window-role'
 import { TOP_LEFT_INSET, TRAFFIC_LIGHT_INSET, WINDOW_CONTROLS_INSET } from '../workspace/WorkspaceList'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
+import { activeProject, floatingWorktreeOf } from '../../lib/floating-space/launch'
 
 const barButtonClass =
   'flex h-6 w-6 items-center justify-center rounded hover:bg-white/[0.07] hover:text-ink [-webkit-app-region:no-drag]'
@@ -159,8 +161,10 @@ export function TabBar({
     return () => cancelAnimationFrame(raf)
   }, [editingId])
 
+  const floating = workspaceId === FLOATING_WORKSPACE_ID
+  const floatingWorktreeId = useAppStore((s) => (floating ? floatingWorktreeOf(s, activeProject(s)) : undefined))
   const contextWorktreeId =
-    tabs.find((t) => t.id === activeTabId)?.worktreeId ?? worktrees[0]?.id ?? ''
+    floatingWorktreeId ?? tabs.find((t) => t.id === activeTabId)?.worktreeId ?? worktrees[0]?.id ?? ''
 
 
   const renderTab = (tab: Tab, variant: 'plain' | 'head' | 'seg', seg?: SegmentView, owner?: Tab) => {
@@ -440,6 +444,8 @@ export function TabBar({
         <RemotePresencePill tabIds={tabs.map((t) => t.id)} />
         {actions && (
           <>
+            {!floating && (
+            <>
             <button
               onClick={() => toggleGroupHidden(workspaceId, groupId)}
               title={isHidden ? 'Show these panels' : 'Hide these panels'}
@@ -472,6 +478,8 @@ export function TabBar({
                 </svg>
               )}
             </button>
+            </>
+            )}
             <button
               onClick={() => setMenuOpen((v) => !v)}
               title="New session"
