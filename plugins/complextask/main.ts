@@ -295,6 +295,7 @@ export default function setup(p: MainPlugin): void {
           if (f.step === was.id) f.step = next.id
           if (f.fixStep === was.id) f.fixStep = next.id
         }
+        for (const l of task.log) if (l.step === was.id) l.step = next.id
       }
       return 'ok'
     })
@@ -345,10 +346,10 @@ export default function setup(p: MainPlugin): void {
     return change(root(ctx), str(id), (task) => {
       const s = stepOf(task, stepId)
       const now = Date.now()
-      if (next === 'running') {
-        s.startedAt = now
+      if (next === 'running' && s.status !== 'running') {
+        if (s.status !== 'pending' || !s.startedAt) s.startedAt = now
+        if (s.status !== 'pending') s.pct = null
         s.endedAt = null
-        s.pct = null
         if (task.status === 'planning' || task.status === 'interview' || task.status === 'paused') task.status = 'running'
       } else if (next !== 'pending' && next !== 'blocked') s.endedAt = now
       s.status = next
@@ -404,7 +405,7 @@ export default function setup(p: MainPlugin): void {
     const p = n === null ? null : Math.max(0, Math.min(100, Math.round(n)))
     return change(root(ctx), str(id), (task) => {
       const s = stepId === undefined || stepId === null || stepId === '' ? null : stepOf(task, stepId)
-      task.log.push({ at: Date.now(), step: s?.id ?? null, text: t, ...(p !== null ? { pct: p } : {}) })
+      task.log.push({ at: Date.now(), step: s?.id ?? null, text: t, ...(s && p !== null ? { pct: p } : {}) })
       if (s && p !== null) s.pct = p
       return 'ok'
     })
@@ -487,6 +488,34 @@ export default function setup(p: MainPlugin): void {
     params: { id: '' },
     run: (params, ctx) => get(ctx, params.id)
   })
+  p.handle({
+    name: 'pin',
+    description: 'The task a detached status tab shows, kept in the project so every window and the phone agree. With task set, pins tab to it; without, returns the pinned task id or null.',
+    params: { tab: '', task: '' },
+    run: (params, ctx) => {
+      const next = pinQueue.then(() => pinNow(params, ctx))
+      pinQueue = next.catch(() => {})
+      return next
+    }
+  })
+  let pinQueue: Promise<unknown> = Promise.resolve()
+  async function pinNow(params: Record<string, unknown>, ctx: PluginCtx): Promise<string | null> {
+    const file = join(root(ctx), '.sspace', 'complextask-pins.json')
+    const pins = await readFile(file, 'utf8').then((t) => JSON.parse(t) as Record<string, string>).catch(() => ({}) as Record<string, string>)
+    const tab = str(params.tab, 80)
+    const task = str(params.task, 80)
+    if (!tab) throw new Error('pin needs tab.')
+    if (!task) return pins[tab] ?? null
+    if (!ID.test(task)) throw new Error(`No task id "${task}".`)
+    if (pins[tab] === task) return 'ok'
+    pins[tab] = task
+    const keys = Object.keys(pins)
+    for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete pins[k]
+    await mkdir(join(root(ctx), '.sspace'), { recursive: true })
+    await writeFile(`${file}.tmp`, JSON.stringify(pins, null, 2))
+    await rename(`${file}.tmp`, file)
+    return 'ok'
+  }
   p.handle({
     name: 'archive',
     description: 'Archives task id (on: false brings it back). Archived tasks leave the main list of the Complex Task Manager and wait in its Archive section; nothing is deleted.',

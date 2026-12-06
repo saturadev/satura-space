@@ -106,4 +106,4 @@ export const STEP_STATUSES: StepStatus[] = ['pending', 'running', 'done', 'faile
 export const TASK_STATUSES: TaskStatus[] = ['interview', 'planning', 'running', 'paused', 'done', 'failed']
 export const SEVERITIES: Severity[] = ['blocker', 'major', 'minor', 'polish']
 export const FINDING_STATUSES: FindingStatus[] = ['open', 'routed', 'fixed', 'wontfix', 'regressed', 'reverted']
-export const LOG_KEPT = 400
+export const LOG_KEPT = 1500
