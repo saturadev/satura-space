@@ -80,6 +80,18 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
     ]
   },
   {
+    title: 'Floating Space',
+    subtitle: 'Global, also while a terminal has focus. A Unity Player in Play Mode keeps its keys.',
+    rows: [
+      {
+        combos: [['mod', 'shift', 'E']],
+        action: 'Show or hide the Floating Space',
+        enabled: true,
+        note: 'Shortcuts you give keys in the Floating Space work the same way.'
+      }
+    ]
+  },
+  {
     title: 'Terminal',
     subtitle: 'Active while a terminal pane is focused. All other keys go to the shell.',
     rows: [

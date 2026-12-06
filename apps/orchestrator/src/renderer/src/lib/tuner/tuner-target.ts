@@ -4,6 +4,7 @@ import { scratchpadIdOf, scratchpadParentProject } from '@shared/scratchpads'
 import { toPosixPath } from '../path'
 import { isUnityAssetPath } from '@shared/unity-assets'
 import { isBaseView, isSceneTuner, scopeRank, tunerBaseKey, type TunerScope } from '@shared/tuner-scope'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
 
 export interface TunerOpenTarget {
   workspaceId: string
@@ -30,6 +31,7 @@ export function resolveTunerOpenTarget(
   const project = toPosixPath(scratchpadParentProject(req.projectPath) ?? req.projectPath)
   let best: TunerOpenTarget | null = null
   for (const [workspaceId, wts] of Object.entries(s.worktreesByWorkspace)) {
+    if (workspaceId === FLOATING_WORKSPACE_ID) continue
     const wt = wts.find((w) => toPosixPath(w.path) === project)
     if (!wt) continue
     best = { workspaceId, worktreeId: wt.id, agentTab: null, scratchpadId }

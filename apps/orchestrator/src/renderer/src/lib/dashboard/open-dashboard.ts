@@ -2,6 +2,7 @@ import { DASHBOARD_TAB_LABEL } from '@shared/dashboard'
 import type { Tab } from '@shared/types'
 import { useAppStore, type AppState } from '../../store'
 import { toPosixPath } from '../path'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
 
 const pages = new Map<string, string>()
 const listeners = new Set<() => void>()
@@ -41,7 +42,7 @@ function target(s: AppState, project: string, ptyId?: string): { workspaceId: st
       if (t) return { workspaceId, worktreeId: t.worktreeId, groupId: t.groupId }
     }
   }
-  const order = [s.activeWorkspaceId, ...Object.keys(s.worktreesByWorkspace)].filter((w): w is string => !!w)
+  const order = [s.activeWorkspaceId, ...Object.keys(s.worktreesByWorkspace)].filter((w): w is string => !!w && w !== FLOATING_WORKSPACE_ID)
   for (const workspaceId of order) {
     const wt = (s.worktreesByWorkspace[workspaceId] ?? []).find((w) => key(w.path) === want)
     if (wt) return { workspaceId, worktreeId: wt.id, groupId: s.activeGroupIdByWorkspace[workspaceId] ?? null }

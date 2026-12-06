@@ -25,6 +25,7 @@ import {
 import { setWorkspaceDriven } from './driven'
 import { actOnPanes, paneModelOf, takePlaced } from './panes'
 import { execTabs } from './tabs'
+import { launchFloating } from '../floating-space/launch'
 import { shownTab } from '../tab-tree'
 import { collectReportExport } from '../../components/report/export-collect'
 import { rendererHandleList, runRendererHandle, windowCensus } from '../../handles'
@@ -207,6 +208,8 @@ export function handleExecRequest(request: ExecRendererRequest): unknown {
       return windowCensus(request.payload.reset)
     case 'tabs':
       return execTabs(request.payload)
+    case 'floatingLaunch':
+      return launchFloating(request.payload)
     default:
       return null
   }

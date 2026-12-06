@@ -11,6 +11,7 @@ import { isReactReport } from '@shared/report-compile'
 import { assetProjectRoot, scratchpadOwnerOf } from '@shared/scratchpads'
 import { openReportSegment } from '../terminal/report-groups'
 import { refreshReportsOf } from '../terminal/terminal-reports'
+import { FLOATING_WORKSPACE_ID } from '@shared/floating'
 
 export interface WorkbenchOpenRequest {
   file: string
@@ -50,6 +51,7 @@ function resolveTarget(s: AppState, req: WorkbenchOpenRequest, file: string): Ta
   const project = req.projectPath ? toPosixPath(req.projectPath) : ''
   let best: (Target & { len: number }) | null = null
   for (const [workspaceId, wts] of Object.entries(s.worktreesByWorkspace)) {
+    if (workspaceId === FLOATING_WORKSPACE_ID) continue
     for (const wt of wts) {
       const p = toPosixPath(wt.path)
       const len = p === project ? Number.MAX_SAFE_INTEGER : file && within(file, p) ? p.length : -1

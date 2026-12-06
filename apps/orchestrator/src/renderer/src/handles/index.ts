@@ -16,6 +16,7 @@ import './unity'
 import './report'
 import './ui'
 import './claude'
+import './floating'
 import './fn'
 import '../plugins'
 
