@@ -55,6 +55,7 @@ public static partial class MCPTestBridge
         public bool isPaused;
         public bool isCompiling;
         public bool isBatchMode;
+        public string buildTarget;
         public int pid;
         public int controlPort;
         public string activeScene;

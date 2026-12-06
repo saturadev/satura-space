@@ -270,6 +270,8 @@ export function registerUnityHandlers(): void {
       }
     if (world.desired.playerCount >= MAX_PLAYERS)
       return { ok: false, error: `Player limit (${MAX_PLAYERS}) reached.` }
+    const wrongTarget = unityProvider.cloneTargetBlock(projectPath)
+    if (wrongTarget) return { ok: false, error: wrongTarget }
     worldStore.setDesired(projectPath, { playerCount: world.desired.playerCount + 1 })
     return { ok: true }
   })

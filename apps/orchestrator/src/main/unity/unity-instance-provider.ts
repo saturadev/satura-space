@@ -394,6 +394,12 @@ const RESULT_FILES = [SCENE_RESULTS, STOP_RESULTS, REFRESH_RESULTS]
 const SSPACE = '.sspace'
 const sf = (root: string, ...rest: string[]): string => join(root, SSPACE, ...rest)
 
+const CLONE_TARGET: Partial<Record<NodeJS.Platform, string>> = {
+  darwin: 'StandaloneOSX',
+  win32: 'StandaloneWindows64',
+  linux: 'StandaloneLinux64'
+}
+
 function appBundlePath(): string {
   const exe = process.execPath
   if (process.platform === 'darwin') {
@@ -4683,6 +4689,18 @@ class UnityInstanceProvider {
     }
   }
 
+  cloneTargetBlock(realProjectPath: string): string | null {
+    const need = CLONE_TARGET[process.platform]
+    let target: unknown
+    try {
+      target = JSON.parse(readFileSync(sf(realProjectPath, STATUS_FILE), 'utf8')).buildTarget
+    } catch {
+      return null
+    }
+    if (!need || typeof target !== 'string' || !target || target === need) return null
+    return `The project's active build target is ${target}, but extra players need ${need}. Switch the platform to ${need} in File > Build Profiles, then add the player again.`
+  }
+
   private async launchClone(
     realProjectPath: string,
     editor: string,
@@ -4690,6 +4708,8 @@ class UnityInstanceProvider {
     scene: string = SCENE
   ): Promise<Instance> {
     this.refuseIfQuitting(`clone launch for ${realProjectPath}`)
+    const wrongTarget = this.cloneTargetBlock(realProjectPath)
+    if (wrongTarget) throw new LaunchFailure({ ok: false, error: wrongTarget })
     requireInputSystem(realProjectPath, 'launch clone')
     await requireHub('launch clone')
     await ensureUnityRuntime()

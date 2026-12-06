@@ -548,6 +548,7 @@ public static partial class MCPTestBridge
             isPaused = EditorApplication.isPaused,
             isCompiling = EditorApplication.isCompiling,
             isBatchMode = Application.isBatchMode,
+            buildTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
             pid = System.Diagnostics.Process.GetCurrentProcess().Id,
             controlPort = ControlServerPort,
             activeScene = active != null ? active.path : "",
