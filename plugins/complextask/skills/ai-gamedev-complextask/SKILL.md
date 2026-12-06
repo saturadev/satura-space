@@ -85,8 +85,16 @@ Critic metrics and the evidence each finding carries:
 ## Running a step
 
 `complextask.step(id, stepId, 'running')`, then the Agent tool with `subagent_type: "general-purpose"` (never fork).
-Independent read-only steps go as several Agent calls in one message. Check the result against its evidence, then
-`complextask.step(id, stepId, 'done' | 'failed', '<one line>')` and update the plan report.
+Independent read-only steps go as several Agent calls in one message. Check the result against its evidence and its
+step report, then `complextask.step(id, stepId, 'done' | 'failed', '<one line>')` and update the plan report, with the
+step report linked in the step's row.
+
+**Step report.** Every builder and tools step (research and reference too) ends with its own report,
+`.sspace/reports/complextask-<id>/<stepId>.report.tsx`, written by the subagent before its final reply, so the user or a
+fresh agent can resume the work from it alone: a two-line summary; the cause found and what changed (files as project
+paths); the evidence with the load it was taken at; what is not verified and left over; and Resume: where the state is
+(scratchpad, files, anything uncommitted), the handles and analyzers that check it and how to call them, the next
+actions in order, the decisions taken with their reasons. A step without its report is not done.
 
 Brief template:
 
@@ -97,7 +105,9 @@ Input: <files, captures, diff command, scenarios>. Done when: <check>. Rules: <t
 Report only through satura_exec, tiny calls:
   complextask.log('<taskId>', '<one line>', '<stepId>', <percent of the step done>)   at each real milestone, 3 to 8 per step
   complextask.finding('<taskId>', { step, metric, severity, title, evidence, target, files })   critics only
-Reply in at most 15 lines: what you did, the evidence, what you did not verify.
+Before your final reply (builder, tools, research, reference): write .sspace/reports/complextask-<taskId>/<stepId>.report.tsx
+  (summary, cause and changes, evidence, not verified, Resume: state, checks, next actions, decisions), report.check, report.open.
+Reply in at most 15 lines: what you did, the evidence, what you did not verify, the report path.
 ```
 
 ## Your log
