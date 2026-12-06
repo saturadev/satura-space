@@ -240,14 +240,14 @@ function AgentLive({ task, projectPath, agent, lost }: { task: Pick<Task, 'owner
   const owner = task.owner
   return (
     <div className={`mt-3 rounded-lg border px-3 py-2.5 ${head.box}`} data-complextask-agent={state}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className={`flex items-center gap-1.5 text-[13px] font-semibold ${head.cls}`}>
           {state === 'working' && <LiveDot />}
           {head.text}
         </span>
         {since > 0 && state !== 'gone' && <span className="text-[11.5px] tabular-nums text-ink-4">{state === 'working' || state === 'waiting' ? took(now - since) : ago(since, now)}</span>}
         {state !== 'gone' && (
-          <button type="button" data-complextask-focus-agent onClick={() => plugin.focusAgent({ ptyId: task.owner, session: task.session })} className="ml-auto rounded-md px-2 py-0.5 text-[11.5px] text-ink-2 hover:bg-white/[0.06] hover:text-ink">
+          <button type="button" data-complextask-focus-agent onClick={() => plugin.focusAgent({ ptyId: task.owner, session: task.session })} className="ml-auto shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11.5px] text-ink-2 hover:bg-white/[0.06] hover:text-ink">
             Show agent
           </button>
         )}
@@ -364,9 +364,9 @@ function RoleChip({ step }: { step: Pick<Step, 'role' | 'metrics'> }) {
   const r = ROLE[step.role] ?? ROLE.builder
   const Icon = r.icon
   return (
-    <Chip className={`ring-1 ring-inset ${r.cls}`}>
-      <Icon className="h-3 w-3" strokeWidth={2.2} />
-      {roleLabel(step)}
+    <Chip className={`min-w-0 max-w-full shrink ring-1 ring-inset ${r.cls}`}>
+      <Icon className="h-3 w-3 shrink-0" strokeWidth={2.2} />
+      <span className="truncate" title={roleLabel(step)}>{roleLabel(step)}</span>
     </Chip>
   )
 }
@@ -448,7 +448,7 @@ function FlowNode({ step, index, findings, now, live, run, last, open, onOpen, n
       {(raised.length > 0 || fixing.length > 0) && (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {raised.map((f) => (
-            <Chip key={`r${f.id}`} className={SEVERITY[f.severity]}>
+            <Chip key={`r${f.id}`} className={f.status === 'fixed' ? 'bg-emerald-400/10 text-emerald-200/80' : f.status === 'wontfix' || f.status === 'reverted' ? 'bg-white/[0.04] text-ink-3' : SEVERITY[f.severity]}>
               {f.id} {f.status}
             </Chip>
           ))}
@@ -662,14 +662,16 @@ function StepPopover({ step, index, task, anchor, run, live, projectPath, onClos
     ro.observe(anchor)
     if (ref.current) ro.observe(ref.current)
     window.addEventListener('resize', place)
+    const viewing = (): boolean => !!document.querySelector('[data-complextask-viewer], [data-report-overlay]')
     const io = new IntersectionObserver((e) => {
-      if (e.every((x) => !x.isIntersecting)) close.current()
+      if (e.every((x) => !x.isIntersecting) && !viewing()) close.current()
     })
     io.observe(anchor)
     const down = (e: PointerEvent): void => {
       const t = e.target as Node
       if (ref.current?.contains(t) || anchor.contains(t)) return
-      if ((t as Element).closest?.('[data-complextask-step]')) return
+      if ((t as Element).closest?.('[data-complextask-step], [data-report-overlay], [data-complextask-viewer]')) return
+      if (isMobileLayout() && !anchor.closest('[data-complextask-root]')?.contains(t)) return
       close.current()
     }
     const scroll = (e: Event): void => {
@@ -679,7 +681,7 @@ function StepPopover({ step, index, task, anchor, run, live, projectPath, onClos
       close.current()
     }
     const key = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') close.current()
+      if (e.key === 'Escape' && !viewing()) close.current()
     }
     document.addEventListener('pointerdown', down, true)
     document.addEventListener('scroll', scroll, true)
@@ -702,7 +704,7 @@ function StepPopover({ step, index, task, anchor, run, live, projectPath, onClos
   const timing = running
     ? `Running for ${took(now - (step.startedAt ?? now))}`
     : stopped
-      ? `Stopped after ${took(now - (step.startedAt ?? now))}: its orchestrator is not running`
+      ? `Stopped after ${took(Math.max(0, task.updatedAt - (step.startedAt ?? task.updatedAt)))}: its orchestrator is not running`
       : step.startedAt && step.endedAt
         ? `${st.label} · took ${took(step.endedAt - step.startedAt)}`
         : st.label
@@ -774,10 +776,7 @@ function StepPopover({ step, index, task, anchor, run, live, projectPath, onClos
                   item={m}
                   agent={agent}
                   projectPath={projectPath}
-                  onZoom={(src, item) => {
-                    onClose()
-                    view({ src, item })
-                  }}
+                  onZoom={(src, item) => view({ src, item })}
                 />
               ))}
             </div>
@@ -931,7 +930,7 @@ function Section({ title, count, extra, inset, children, open: initial = true }:
   const [open, setOpen] = useState(initial)
   return (
     <section className="mt-5" data-complextask-section={title}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 text-left ${inset ? 'px-1' : ''} ${isMobileLayout() ? 'min-h-[40px]' : 'py-1'}`}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 text-left ${inset ? 'mx-auto max-w-[956px] px-1' : ''} ${isMobileLayout() ? 'min-h-[40px]' : 'py-1'}`}>
         <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-ink-4 transition-transform group-hover:text-ink-2 ${open ? 'rotate-90' : ''}`} />
         <span className="text-[13.5px] font-semibold text-ink">{title}</span>
         {count !== undefined && <span className="text-[12.5px] tabular-nums text-ink-3">{count}</span>}
@@ -1123,7 +1122,7 @@ function StartingView({ owner, session, projectPath }: { owner: string; session:
       </div>
       <div className="mt-1 text-[12.5px] text-ink-3">The agent is reading the request, interviewing you and drafting the plan. This tab fills in as the orchestrator creates the task and moves through it.</div>
       <AgentLive task={{ owner, session }} projectPath={projectPath} agent={agent} />
-      <div className="mt-3 grid grid-cols-2 gap-2 opacity-50 @2xl:grid-cols-4">
+      <div className="mt-3 grid grid-cols-1 gap-2 opacity-50 @[300px]:grid-cols-2 @2xl:grid-cols-4">
         {['Steps', 'Current step', 'Open findings', 'Blockers'].map((l) => (
           <Stat key={l} label={l} value="—" />
         ))}
@@ -1134,7 +1133,7 @@ function StartingView({ owner, session, projectPath }: { owner: string; session:
 
 function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath: string; owner: string | null; lost?: boolean }) {
   const agent = useTaskAgent(task.owner, task.session)
-  const shown = shownStatus(task, agent)
+  const shown = shownStatus(task, lost ? 'gone' : agent)
   const live = shown === 'running' || shown === 'waiting'
   const running = live && task.steps.some((s) => s.status === 'running')
   const now = useNow(running)
@@ -1172,7 +1171,7 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
       </div>
       <AgentLive task={task} projectPath={projectPath} agent={agent} lost={lost} />
       <VisualBlock task={task} projectPath={projectPath} />
-      <div className="mt-3 grid grid-cols-2 gap-2 @2xl:grid-cols-4">
+      <div className="mt-3 grid grid-cols-1 gap-2 @[300px]:grid-cols-2 @2xl:grid-cols-4">
         <Stat label="Steps" value={`${done} / ${task.steps.length}`} />
         <Stat label="Current step" value={current ? `${current.id} · ${roleLabel(current)}` : shown === 'done' ? 'Finished' : '—'} />
         <Stat label="Open findings" value={String(open.length)} tone={open.length ? 'warn' : undefined} />
@@ -1199,8 +1198,8 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
         <OrchestratorLog task={task} now={now} />
       </Section>
       </div>
-      <div className="px-3">
-        <Section title="Pipeline" count={task.steps.length} inset>
+      <div className={task.steps.length ? 'px-3' : 'mx-auto max-w-[980px] px-4'}>
+        <Section title="Pipeline" count={task.steps.length} inset={task.steps.length > 0}>
           {task.steps.length ? (
             <Flowchart task={task} now={now} live={live} runs={runs} projectPath={projectPath} open={openStep} setOpen={setOpenStep} />
           ) : (
@@ -1279,6 +1278,7 @@ function pin(tabId: string, task: string, project: string): void {
   const keys = Object.keys(all)
   for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k]
   localStorage.setItem(PINNED_KEY, JSON.stringify(all))
+  void plugin.call('pin', project, { tab: tabId, task }).catch(() => {})
 }
 
 function useLost(r: { owner: string | null; session: string | null }, agent: AgentState, projectPath: string): boolean {
@@ -1313,7 +1313,7 @@ function ReportButtons({ r, projectPath, live, btn }: { r: TaskRow; projectPath:
 function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: TaskRow[]; projectPath: string; archived?: boolean }) {
   const agent = useTaskAgent(r.owner, r.session)
   const lost = useLost(r, agent, projectPath)
-  const shown = shownStatus({ status: r.status, updatedAt: r.updatedAt, steps: Array.from({ length: r.steps }, (_, i) => ({ status: i < r.done ? 'done' : r.running && i === r.done ? 'running' : 'pending' }) as Step) }, agent)
+  const shown = shownStatus({ status: r.status, updatedAt: r.updatedAt, steps: Array.from({ length: r.steps }, (_, i) => ({ status: i < r.done ? 'done' : r.running && i === r.done ? 'running' : 'pending' }) as Step) }, lost ? 'gone' : agent)
   const tone = TASK_TONE[shown]
   const live = agent === 'working' || agent === 'idle' || agent === 'needs-input'
   const who = { ptyId: r.owner, session: r.session }
@@ -1466,8 +1466,24 @@ function TaskHub({ rows, projectPath }: { rows: TaskRow[]; projectPath: string }
 }
 
 function PinnedPanel({ projectPath, tabId }: PanelProps) {
-  const id = pinned()[tabId]?.task ?? null
+  const [id, setId] = useState<string | null>(() => pinned()[tabId]?.task ?? null)
+  const [asked, setAsked] = useState(!!id)
   const [task, setTask] = useState<Task | null>(null)
+  useEffect(() => {
+    if (id) {
+      void plugin.call('pin', projectPath, { tab: tabId, task: id }).catch(() => {})
+      return
+    }
+    let alive = true
+    void plugin
+      .call<string | null>('pin', projectPath, { tab: tabId })
+      .then((t) => alive && setId(t || null))
+      .catch(() => {})
+      .finally(() => alive && setAsked(true))
+    return () => {
+      alive = false
+    }
+  }, [tabId, projectPath])
   useEffect(() => {
     if (!id) return
     let alive = true
@@ -1488,7 +1504,7 @@ function PinnedPanel({ projectPath, tabId }: PanelProps) {
       <style>{ANIM}</style>
       <MediaHost>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {task ? <TaskView task={task} projectPath={projectPath} owner={null} lost /> : <div className="m-4 text-[12.5px] text-ink-4">{id ? 'Loading…' : 'This tab lost its task. Open it again from Complex Task.'}</div>}
+          {task ? <TaskView task={task} projectPath={projectPath} owner={null} lost /> : <div className="m-4 text-[12.5px] text-ink-4">{id || !asked ? 'Loading…' : 'This tab lost its task. Open it again from Complex Task.'}</div>}
         </div>
       </MediaHost>
     </div>
