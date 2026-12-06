@@ -55,7 +55,7 @@ export async function probeView(p: { scrollTop?: number; anchor?: string; click?
   }
   const click = String(p.click ?? '')
   if (click) {
-    const el = host.querySelector<HTMLElement>(click)
+    const el = host.querySelector<HTMLElement>(click) ?? document.querySelector<HTMLElement>(click)
     if (!el) throw new Error(`Nothing in the report matches ${click}.`)
     el.click()
     await wait(2500)

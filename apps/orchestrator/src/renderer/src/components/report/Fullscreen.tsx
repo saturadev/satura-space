@@ -5,6 +5,8 @@ import { TITLE_BAR_HEIGHT, WINDOW_CONTROLS_INSET, windowChromeOverride } from '.
 
 export const FullscreenContext = createContext(false)
 
+export const MediaViewerContext = createContext<{ body: HTMLElement | null; close: () => void } | null>(null)
+
 const stack: symbol[] = []
 
 let fullscreenListener: ((open: boolean) => void) | null = null

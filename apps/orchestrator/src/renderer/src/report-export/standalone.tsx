@@ -11,6 +11,8 @@ import { ReportApi, ReportContext, ReportSavedContext, ReportStore, type ReportB
 import { ReportBoundary, RuntimeError, evaluate, type Loaded } from '../components/report/report-eval'
 import { ReportOverlay, type ImageGallery, type ImageHint, type Overlay } from '../components/report/ReportOverlay'
 import { parseCodeHref } from '../components/report/code-ref'
+import { MediaView } from '../components/report/kit'
+import { mediaKindOf } from '../components/report/MediaViewer'
 import { reportView } from '../components/report/report-view-state'
 import { setClipboardWriter } from '../lib/clipboard'
 
@@ -226,6 +228,8 @@ const scrolls = new Map<string, number>()
 
 function PageView({ page, loc, go }: { page: Page; loc: ReportLocation | null; go: (file: string, loc: ReportLocation) => boolean }): ReactElement {
   const [overlay, setOverlay] = useState<Overlay | null>(null)
+  const [media, setMedia] = useState<{ path: string; name: string } | null>(null)
+  const closeMedia = useCallback(() => setMedia(null), [])
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null)
   const [retry, setRetry] = useState(0)
   const hostRef = useRef<HTMLDivElement>(null)
@@ -299,7 +303,14 @@ function PageView({ page, loc, go }: { page: Page; loc: ReportLocation | null; g
   }, [page.id, loc])
 
   const onClickCapture = (e: MouseEvent): void => {
-    const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+    const hit = e.target as HTMLElement | null
+    const a = hit?.closest?.('a[href]') as HTMLAnchorElement | null
+    if (!a && hit instanceof HTMLImageElement && hit.closest('.rk-html') && (hit.currentSrc || hit.src)) {
+      e.preventDefault()
+      e.stopPropagation()
+      setOverlay({ kind: 'image', url: hit.currentSrc || hit.src, alt: hit.alt || (hit.getAttribute('src') ?? '').split('/').pop() || 'Image' })
+      return
+    }
     if (!a || a.closest('[data-export-bar]')) return
     const href = a.getAttribute('href') ?? ''
     const code = parseCodeHref(href)
@@ -334,7 +345,8 @@ function PageView({ page, loc, go }: { page: Page; loc: ReportLocation | null; g
     const target = resolveReportPath(page.file, local)
     const ext = target.slice(target.lastIndexOf('.') + 1).toLowerCase()
     if (/(^|\/)report\.tsx$|\.report\.tsx$/i.test(target)) api.host.openReport(target, {})
-    else if (/^(png|jpe?g|gif|webp|avif|svg)$/.test(ext) && target in data.assets) setOverlay({ kind: 'image', url: assetUrl(target), alt: local })
+    else if (mediaKindOf(target) === 'image' && target in data.assets) setOverlay({ kind: 'image', url: assetUrl(target), alt: target.split('/').pop() || local })
+    else if (mediaKindOf(target) === 'video' && target in data.assets) setMedia({ path: target, name: target.split('/').pop() || local })
     else if (CODE_EXTENSIONS.has(ext)) setOverlay({ kind: 'code', ref: target })
     else copyLink(target)
   }
@@ -361,6 +373,11 @@ function PageView({ page, loc, go }: { page: Page; loc: ReportLocation | null; g
       )}
       {overlay && (
         <ReportOverlay overlay={overlay} file={page.file} root={data.root} onClose={() => setOverlay(null)} onChange={setOverlay} read={api.bridge.readCode} />
+      )}
+      {media && (
+        <ReportContext.Provider value={api}>
+          <MediaView key={media.path} src={media.path} name={media.name} onClose={closeMedia} />
+        </ReportContext.Provider>
       )}
       {toast && (
         <div key={toast.n} className="rk-toast">
