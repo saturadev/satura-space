@@ -27,7 +27,7 @@ function defaultPanel(): FloatingPanel {
 }
 
 export const useFloatingSpace = create<FloatingSpaceState>()(() => ({
-  data: { presets: [], jobs: [], runs: [], panel: null },
+  data: { presets: [], jobs: [], runs: [], panel: null, scratchpad: '' },
   panel: defaultPanel(),
   home: true,
   view: { kind: 'home' },

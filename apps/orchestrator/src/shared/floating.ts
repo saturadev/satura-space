@@ -56,6 +56,7 @@ export interface FloatingData {
   jobs: FloatingJob[]
   runs: FloatingRun[]
   panel: FloatingPanel | null
+  scratchpad: string
 }
 
 export interface FloatingLaunch extends FloatingAgent {

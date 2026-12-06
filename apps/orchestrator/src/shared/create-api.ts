@@ -702,6 +702,7 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       deleteJob: (id) => t.invoke('floating:deleteJob', id),
       runJob: (id) => t.invoke('floating:runJob', id),
       setPanel: (panel) => t.send('floating:setPanel', panel),
+      setScratchpad: (text) => t.send('floating:setScratchpad', text),
       onChanged: (cb) => {
         const handler = (data: FloatingData): void => cb(data)
         return t.on('floating:changed', handler)

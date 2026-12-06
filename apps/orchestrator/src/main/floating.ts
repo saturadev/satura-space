@@ -23,6 +23,7 @@ import { ptyOwnerWebContentsId } from './ipc/pty'
 
 const MAX_RUNS = 300
 const LAUNCH_TIMEOUT_MS = 120_000
+const SCRATCHPAD_MAX = 200_000
 
 let data: FloatingData | null = null
 let timer: ReturnType<typeof setInterval> | null = null
@@ -39,7 +40,7 @@ function load(): FloatingData {
     raw = JSON.parse(readFileSync(dataFile(), 'utf8')) as Partial<FloatingData>
   } catch {
   }
-  data = { presets: raw.presets ?? [], jobs: raw.jobs ?? [], runs: raw.runs ?? [], panel: raw.panel ?? null }
+  data = { presets: raw.presets ?? [], jobs: raw.jobs ?? [], runs: raw.runs ?? [], panel: raw.panel ?? null, scratchpad: typeof raw.scratchpad === 'string' ? raw.scratchpad : '' }
   return data
 }
 
@@ -226,6 +227,11 @@ export function registerFloatingHandlers(): void {
   ipcMain.on('floating:setPanel', (_e, panel: FloatingPanel) => {
     if (!panel || typeof panel !== 'object') return
     load().panel = panel
+    save()
+  })
+  ipcMain.on('floating:setScratchpad', (_e, text: unknown) => {
+    if (typeof text !== 'string') return
+    load().scratchpad = text.slice(0, SCRATCHPAD_MAX)
     save()
   })
   if (timer) return

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Copy, History, Pencil, Play, Plus, Trash2, X } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { getAgentEntry } from '@shared/agent-catalog'
@@ -22,7 +22,7 @@ import { AgentIcon } from '../../lib/agent-icon'
 import { formatDateTime } from '../../lib/date-time'
 import { requestConfirm } from '../../lib/confirm/confirm-store'
 import { setFloatingView, useFloatingSpace } from '../../lib/floating-space/store'
-import { activeProject, floatingWorktreeOf, launchableAgent, showFloatingTab, startPreset } from '../../lib/floating-space/launch'
+import { activeProject, ensureFloatingWorktree, launchableAgent, showFloatingTab, startPreset } from '../../lib/floating-space/launch'
 import { chordConflict, chordLabel, chordOf, chordParts } from '../../lib/floating-space/chords'
 import { NewSessionMenu } from '../workbench/NewSessionMenu'
 import { Select } from '../ui/Select'
@@ -119,6 +119,9 @@ function HomeList() {
           jobs.map((j) => <JobRow key={j.id} job={j} last={lastRun(runs, j.id)} />)
         )}
       </Section>
+      <Section title="Scratchpad" action={null}>
+        <Scratchpad />
+      </Section>
     </div>
   )
 }
@@ -129,17 +132,27 @@ function lastRun(runs: FloatingRun[], jobId: string): FloatingRun | undefined {
 }
 
 function NewAgentRow() {
-  const [open, setOpen] = useState(false)
-  const groupId = useAppStore((s) => s.activeGroupIdByWorkspace[FLOATING_WORKSPACE_ID] ?? '')
-  const worktreeId = useAppStore((s) => floatingWorktreeOf(s, activeProject(s)) ?? s.worktreesByWorkspace[FLOATING_WORKSPACE_ID]?.[0]?.id ?? '')
-  const disabled = !groupId || !worktreeId
+  const [target, setTarget] = useState<{ groupId: string; worktreeId: string } | null>(null)
+  const toggle = (): void => {
+    if (target) {
+      setTarget(null)
+      return
+    }
+    const s = useAppStore.getState()
+    const folder = activeProject(s) || s.workspaces.map((w) => w.worktreePath || w.folderPath || '').find(Boolean) || ''
+    if (!folder) {
+      useFloatingSpace.setState({ notice: 'Open a project first: a new agent starts in its project folder.' })
+      return
+    }
+    useFloatingSpace.setState({ notice: null })
+    setTarget({ groupId: s.ensureWorkbench(FLOATING_WORKSPACE_ID), worktreeId: ensureFloatingWorktree(folder) })
+  }
   return (
     <div className="relative">
       <button
-        onClick={() => setOpen((v) => !v)}
-        disabled={disabled}
-        title={disabled ? 'Open a project first: a new agent starts in its folder' : 'Start an agent in this window’s project'}
-        className={`${rowClass} w-full text-left text-ink disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-transparent`}
+        onClick={toggle}
+        title="Start an agent in this window’s project"
+        className={`${rowClass} w-full text-left text-ink`}
         data-floating-new-agent
       >
         <span className="flex h-5 w-5 items-center justify-center rounded bg-white/[0.06] text-ink-2">
@@ -147,9 +160,55 @@ function NewAgentRow() {
         </span>
         <span className="flex-1">New agent</span>
       </button>
-      {open && !disabled && (
-        <NewSessionMenu workspaceId={FLOATING_WORKSPACE_ID} groupId={groupId} defaultWorktreeId={worktreeId} onClose={() => setOpen(false)} />
-      )}
+      {target && <NewSessionMenu workspaceId={FLOATING_WORKSPACE_ID} groupId={target.groupId} defaultWorktreeId={target.worktreeId} onClose={() => setTarget(null)} />}
+    </div>
+  )
+}
+
+const SCRATCHPAD_SAVE_MS = 400
+
+function Scratchpad() {
+  const stored = useFloatingSpace((s) => s.data.scratchpad)
+  const [text, setText] = useState(stored)
+  const focused = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const latest = useRef(text)
+  useEffect(() => {
+    if (!focused.current && stored !== latest.current) {
+      latest.current = stored
+      setText(stored)
+    }
+  }, [stored])
+  const flush = (): void => {
+    if (!timer.current) return
+    clearTimeout(timer.current)
+    timer.current = null
+    window.api.floating.setScratchpad(latest.current)
+  }
+  useEffect(() => flush, [])
+  return (
+    <div className="px-2">
+      <textarea
+        value={text}
+        onChange={(e) => {
+          latest.current = e.target.value
+          setText(e.target.value)
+          if (timer.current) clearTimeout(timer.current)
+          timer.current = setTimeout(flush, SCRATCHPAD_SAVE_MS)
+        }}
+        onFocus={() => {
+          focused.current = true
+        }}
+        onBlur={() => {
+          focused.current = false
+          flush()
+        }}
+        spellCheck={false}
+        placeholder="Notes, prompts, anything to keep at hand"
+        aria-label="Scratchpad"
+        className={`${inputClass} min-h-40 resize-y leading-relaxed`}
+        data-floating-scratchpad
+      />
     </div>
   )
 }

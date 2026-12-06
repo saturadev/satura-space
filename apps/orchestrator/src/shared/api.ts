@@ -1058,6 +1058,7 @@ export interface PreloadApi {
     deleteJob: (id: string) => Promise<boolean>
     runJob: (id: string) => Promise<FloatingRun | { error: string }>
     setPanel: (panel: FloatingPanel) => void
+    setScratchpad: (text: string) => void
     onChanged: (cb: (data: FloatingData) => void) => () => void
   }
   agentExec: {
