@@ -552,8 +552,8 @@ above; its full text is in that section and at https://openfontlicense.org.
 
 ## Zdog
 
-The Complex Task questionnaire cards (`plugins/complextask/vendor/zdog.dist.min.js`) draw with
-[Zdog](https://github.com/metafizzy/zdog) 1.1.3.
+The Complex Task questionnaire cards (`plugins/complextask/vendor/zdog.js`) draw with
+[Zdog](https://github.com/metafizzy/zdog) 1.1.3, its minified build wrapped as an ES module.
 
 Copyright (c) 2020 Metafizzy. Licensed under the MIT License; the full text is in
 `plugins/complextask/vendor/zdog_LICENSE.md`.

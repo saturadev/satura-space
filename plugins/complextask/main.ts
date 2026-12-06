@@ -7,6 +7,8 @@ import {
   OLD_AREAS,
   OLD_ROLES,
   LOG_KEPT,
+  SCENE_CALLS,
+  parseScene,
   SEVERITIES,
   STEP_ROLES,
   STEP_STATUSES,
@@ -433,9 +435,9 @@ export default function setup(p: MainPlugin): void {
         const scene = typeof op.scene === 'string' ? op.scene : ''
         if (scene.length > 6000) throw new Error(`show() option "${label}": the scene is over 6000 characters. Draw it with a few kit calls.`)
         try {
-          new Function(scene)
+          parseScene(scene)
         } catch (e) {
-          throw new Error(`show() option "${label}": the scene does not parse: ${(e as Error).message}`)
+          throw new Error(`show() option "${label}": ${(e as Error).message}. A scene is kit calls only: ${SCENE_CALLS.join(', ')}.`)
         }
         return { label, scene }
       })
