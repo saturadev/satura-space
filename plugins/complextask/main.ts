@@ -7,6 +7,8 @@ import {
   OLD_AREAS,
   OLD_ROLES,
   LOG_KEPT,
+  SCENE_CALLS,
+  parseScene,
   SEVERITIES,
   STEP_ROLES,
   STEP_STATUSES,
@@ -420,19 +422,46 @@ export default function setup(p: MainPlugin): void {
   }
 
   function show(ctx: PluginCtx, id: string, raw: unknown): Promise<string> {
-    const o = obj(raw, 'show() takes { title, html }')
+    const o = obj(raw, 'show() takes { title, options: [{ label, scene }] } or { title, html }')
+    const title = str(o.title, 200)
+    if (Array.isArray(o.options)) {
+      if (o.options.length < 2 || o.options.length > 4) throw new Error('show() takes two to four options, one card per questionnaire option.')
+      const options = o.options.map((x, i) => {
+        const op = obj(x, `show() option ${i + 1} is { label, scene }`)
+        const label = str(op.label, 120)
+        if (!label) throw new Error(`show() option ${i + 1} needs the label of its questionnaire option.`)
+        const scene = typeof op.scene === 'string' ? op.scene : ''
+        if (scene.length > 6000) throw new Error(`show() option "${label}": the scene is over 6000 characters. Draw it with a few kit calls.`)
+        try {
+          parseScene(scene)
+        } catch (e) {
+          throw new Error(`show() option "${label}": ${(e as Error).message}. A scene is kit calls only: ${SCENE_CALLS.join(', ')}.`)
+        }
+        return { label, scene }
+      })
+      const view = o.view && typeof o.view === 'object' ? (Object.fromEntries(Object.entries(o.view as Obj).filter(([, n]) => typeof n === 'number' && Number.isFinite(n))) as Record<string, number>) : null
+      return change(root(ctx), str(id), (task) => {
+        task.visual = { title, html: '', options, view, at: Date.now() }
+        return 'ok'
+      })
+    }
     const html = typeof o.html === 'string' ? o.html : ''
-    if (!html.trim()) throw new Error('show() needs html: one self-contained HTML block (inline <style>, images by project path).')
+    if (!html.trim()) throw new Error('show() needs options: [{ label, scene }] (or html: one self-contained HTML block for real assets, images by project path).')
     if (html.length > 2_000_000) throw new Error('show() html is over 2 MB. Reference images by project path instead of inlining them.')
     return change(root(ctx), str(id), (task) => {
-      task.visual = { title: str(o.title, 200), html, at: Date.now() }
+      task.visual = { title, html, at: Date.now() }
       return 'ok'
     })
   }
 
-  function hide(ctx: PluginCtx, id: string): Promise<string> {
+  function hide(ctx: PluginCtx, id: string, picked?: unknown): Promise<string> {
     return change(root(ctx), str(id), (task) => {
-      task.visual = null
+      const label = str(picked, 120).toLowerCase()
+      const hit = label ? task.visual?.options?.find((x) => x.label.toLowerCase() === label) : undefined
+      if (task.visual && hit) {
+        task.visual.picked = hit.label
+        task.visual.until = Date.now() + 1800
+      } else task.visual = null
       return 'ok'
     }, false)
   }

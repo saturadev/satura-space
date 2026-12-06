@@ -550,6 +550,14 @@ Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/
 Both are licensed under the SIL Open Font License, Version 1.1, the same license as the Noto fonts
 above; its full text is in that section and at https://openfontlicense.org.
 
+## Zdog
+
+The Complex Task questionnaire cards (`plugins/complextask/vendor/zdog.js`) draw with
+[Zdog](https://github.com/metafizzy/zdog) 1.1.3, its minified build wrapped as an ES module.
+
+Copyright (c) 2020 Metafizzy. Licensed under the MIT License; the full text is in
+`plugins/complextask/vendor/zdog_LICENSE.md`.
+
 ## meshoptimizer
 
 The landing-page demo recorder (`src/landing-demos/record/vendor/meshopt_encoder.mjs`) is the

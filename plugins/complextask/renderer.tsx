@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { Activity as ActivityIcon, Bot, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Hammer, Image as ImageIcon, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench, X } from 'lucide-react'
 import { createPortal, debugLog, isMobileLayout, useMobileBack, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin, type SubagentRun, MediaViewer } from '@satura/plugin'
-import type { Finding, FindingStatus, LogEntry, Metric, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
+import type { Finding, FindingStatus, LogEntry, Metric, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent, VisualOption } from './shared'
+import { mountScene, type SceneCard } from './visual-kit'
 
 interface PanelState {
   owner: string | null
@@ -1092,19 +1093,64 @@ function resolveMedia(html: string, projectPath: string): string {
   })
 }
 
+function SceneCardView({ option, index, view, picked }: { option: VisualOption; index: number; view: string; picked: boolean | null }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const card = useRef<SceneCard | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!ref.current) return
+    const c = mountScene(ref.current, option.scene, JSON.parse(view), index * 1.9)
+    card.current = c
+    setError(c.error)
+    return () => c.stop()
+  }, [option.scene, view, index])
+  useEffect(() => {
+    if (picked) card.current?.pick()
+  }, [picked])
+  return (
+    <div className={`flex min-w-0 flex-col overflow-hidden rounded-[10px] border bg-[#0b0c0f] ${picked ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-white/10'} ${picked === false ? 'opacity-40' : ''}`} data-complextask-card={option.label}>
+      <div className="relative aspect-[4/3]">
+        <canvas ref={ref} className="absolute inset-0 block" />
+        {error && <div className="absolute inset-x-2 bottom-1.5 font-mono text-[11px] text-red-400">{error}</div>}
+      </div>
+      <div className={`flex items-center justify-center gap-2 border-t border-white/[0.07] px-2.5 pb-2.5 pt-2 text-center text-[14px] font-semibold ${picked ? 'text-accent' : 'text-ink'}`}>
+        <span className={`inline-flex size-[18px] shrink-0 items-center justify-center rounded-[5px] font-mono text-[11px] ${picked ? 'bg-accent text-accent-fg' : 'bg-white/[0.08] text-ink-3'}`}>{index + 1}</span>
+        {option.label}
+      </div>
+    </div>
+  )
+}
+
 function VisualBlock({ task, projectPath }: { task: Task; projectPath: string }) {
   const v = task.visual
-  if (!v) return null
-  const doc = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#17181b;color:#e6e6e9;font:13px -apple-system,system-ui,sans-serif}</style>${resolveMedia(v.html, projectPath)}`
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const until = v?.until
+    if (!until) return
+    const t = setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()) + 30)
+    return () => clearTimeout(t)
+  }, [v?.until])
+  if (!v || (v.until && v.until <= now)) return null
+  const options = v.options ?? []
+  const view = JSON.stringify(v.view ?? null)
+  const picked = v.picked ?? null
   return (
     <div className="mt-3 overflow-hidden rounded-lg border border-accent/40 bg-accent/[0.04]" data-complextask-visual>
       <div className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-1.5">
         <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-ink">{v.title || 'From the agent'}</span>
-        <span className="shrink-0 text-[11px] text-ink-3">Answer in the agent tab</span>
+        <span className="shrink-0 text-[11px] text-ink-3">{picked ? `Picked: ${picked}` : 'Answer in the agent tab'}</span>
       </div>
-      <div className="resize-y overflow-hidden" style={{ height: 420, minHeight: 160 }}>
-        <iframe title={v.title || 'Visual'} sandbox="allow-scripts" srcDoc={doc} className="h-full w-full border-0 bg-transparent" />
-      </div>
+      {options.length ? (
+        <div className="grid gap-2.5 p-2.5" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+          {options.map((o, i) => (
+            <SceneCardView key={`${v.at}-${i}`} option={o} index={i} view={view} picked={picked ? o.label === picked : null} />
+          ))}
+        </div>
+      ) : (
+        <div className="resize-y overflow-hidden" style={{ height: 420, minHeight: 160 }}>
+          <iframe title={v.title || 'Visual'} sandbox="allow-scripts" srcDoc={`<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#17181b;color:#e6e6e9;font:13px -apple-system,system-ui,sans-serif}</style>${resolveMedia(v.html, projectPath)}`} className="h-full w-full border-0 bg-transparent" />
+        </div>
+      )}
     </div>
   )
 }
