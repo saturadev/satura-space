@@ -1087,6 +1087,8 @@ export interface PreloadApi {
     onEvent: (cb: (plugin: string, event: string, data: unknown) => void) => () => void
     project: (project: string) => Promise<ProjectPluginInfo[]>
     watch: (project: string, cb: (files: string[]) => void) => () => void
+    agentPanels: (project: string, session: string) => Promise<string[]>
+    setAgentPanel: (project: string, session: string, key: string, on: boolean) => void
   }
 }
 

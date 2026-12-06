@@ -744,7 +744,9 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       call: (plugin, handle, projectRoot, params) => t.invoke('plugin:call', plugin, handle, projectRoot, params),
       onEvent: (cb) => t.on('plugin:event', (plugin: string, event: string, data: unknown) => cb(plugin, event, data)),
       project: (project) => t.invoke('plugin:project', project),
-      watch: (project, cb) => watchSspace(t, project, cb, 'plugins')
+      watch: (project, cb) => watchSspace(t, project, cb, 'plugins'),
+      agentPanels: (project, session) => t.invoke('plugin:agentPanels', project, session),
+      setAgentPanel: (project, session, key, on) => t.send('plugin:agentPanel', project, session, key, on)
     }
   }
   return api
