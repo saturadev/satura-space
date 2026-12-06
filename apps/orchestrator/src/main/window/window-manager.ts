@@ -213,6 +213,11 @@ export function isPrimaryWindow(id: string): boolean {
   return !!m && !m.win.isDestroyed() && m.role === 'primary'
 }
 
+export function oldestPrimaryWindow(): BrowserWindow | null {
+  for (const m of windows.values()) if (!m.win.isDestroyed() && m.role === 'primary') return m.win
+  return null
+}
+
 function primaryWindowCount(): number {
   let n = 0
   for (const m of windows.values()) if (!m.win.isDestroyed() && m.role === 'primary') n += 1

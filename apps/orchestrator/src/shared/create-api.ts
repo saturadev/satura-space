@@ -48,6 +48,7 @@ import type { PickerNativeOptions } from './file-picker'
 import type { ClaudeSessionEvent } from './claude-sessions'
 import type { GitScmApi, ScmRemoteProgress } from './git-scm'
 import type { DashboardApi } from './dashboard-api'
+import type { FloatingData } from './floating'
 
 export interface IpcTransport {
   invoke: (channel: string, ...args: unknown[]) => Promise<any>
@@ -691,6 +692,19 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       onOpenPanel: (cb) => {
         const handler = (payload: { projectPath: string; id: string }): void => cb(payload)
         return t.on('scratchpads:openPanel', handler)
+      }
+    },
+    floating: {
+      get: () => t.invoke('floating:get'),
+      savePreset: (preset) => t.invoke('floating:savePreset', preset),
+      deletePreset: (id) => t.invoke('floating:deletePreset', id),
+      saveJob: (job) => t.invoke('floating:saveJob', job),
+      deleteJob: (id) => t.invoke('floating:deleteJob', id),
+      runJob: (id) => t.invoke('floating:runJob', id),
+      setPanel: (panel) => t.send('floating:setPanel', panel),
+      onChanged: (cb) => {
+        const handler = (data: FloatingData): void => cb(data)
+        return t.on('floating:changed', handler)
       }
     },
     agentExec: {

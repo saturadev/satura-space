@@ -23,6 +23,7 @@ import type {
   TunerTarget
 } from './types'
 import type { WorkspaceIdentity } from './workspace-identity'
+import type { FloatingData, FloatingJob, FloatingPanel, FloatingPreset, FloatingRun } from './floating'
 import type { GitScmApi } from './git-scm'
 import type {
   ClaudeRestorePromptState,
@@ -1048,6 +1049,16 @@ export interface PreloadApi {
     setPanels: (projectPaths: string[]) => void
     onChanged: (cb: (e: { projectPath: string }) => void) => () => void
     onOpenPanel: (cb: (e: { projectPath: string; id: string }) => void) => () => void
+  }
+  floating: {
+    get: () => Promise<FloatingData>
+    savePreset: (preset: Partial<FloatingPreset>) => Promise<{ preset: FloatingPreset } | { error: string }>
+    deletePreset: (id: string) => Promise<boolean>
+    saveJob: (job: Partial<FloatingJob>) => Promise<{ job: FloatingJob } | { error: string }>
+    deleteJob: (id: string) => Promise<boolean>
+    runJob: (id: string) => Promise<FloatingRun | { error: string }>
+    setPanel: (panel: FloatingPanel) => void
+    onChanged: (cb: (data: FloatingData) => void) => () => void
   }
   agentExec: {
     onRequest: (handler: ExecRendererHandler) => () => void
