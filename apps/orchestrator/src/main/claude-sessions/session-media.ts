@@ -10,6 +10,10 @@ import { claudeProjectsDir, resolveClaudeProjectDir } from './transcripts'
 const MEDIA_EXT = 'png|jpe?g|gif|webp|bmp|svg|avif|mp4|mov|webm|m4v'
 const QUOTED_RE = new RegExp(`["'\`]([^"'\`\\n]+?\\.(?:${MEDIA_EXT}))["'\`]`, 'gi')
 const BARE_RE = new RegExp(`(?:~/|/|[A-Za-z]:[\\\\/]|\\.{1,2}/|[\\w.@-]+/)(?:\\\\ |[^\\s"'\`<>|*?()\\[\\]])*?\\.(?:${MEDIA_EXT})(?=$|[\\s"'\`<>|),\\];:!?]|\\.(?:\\s|$))`, 'gi')
+const HAS_MEDIA_RE = new RegExp(`\\.(?:${MEDIA_EXT})`, 'i')
+const MEDIA_END_RE = new RegExp(`\\.(?:${MEDIA_EXT})(?=$|[\\s"'\`<>|),\\];:!?]|\\.(?:\\s|$))`, 'gi')
+const MAX_PATH = 1024
+const SCAN_SLICE_MS = 12
 const VIDEO_RE = /\.(mp4|mov|webm|m4v)$/i
 const RANK: Record<AgentMedia['source'], number> = { you: 3, made: 2, viewed: 1 }
 const MAX_ITEMS = 300
@@ -38,12 +42,20 @@ const sessions = new Map<string, SessionState>()
 censusTrack('session-media.sessions', sessions)
 
 function mediaPaths(text: string): string[] {
-  if (!text || !new RegExp(`\\.(?:${MEDIA_EXT})`, 'i').test(text)) return []
+  if (!text || !HAS_MEDIA_RE.test(text)) return []
   const out = new Set<string>()
   for (const m of text.matchAll(QUOTED_RE)) out.add(m[1])
-  for (const m of text.matchAll(BARE_RE)) out.add(m[0])
+  for (const e of text.matchAll(MEDIA_END_RE)) {
+    const end = e.index + e[0].length
+    const floor = Math.max(0, e.index - MAX_PATH)
+    let from = e.index
+    while (from > floor && !(/\s/.test(text[from - 1]) && text[from - 2] !== '\\')) from--
+    for (const m of text.slice(from, end + 2).matchAll(BARE_RE)) out.add(m[0])
+  }
   return [...out]
 }
+
+const yieldTurn = (): Promise<void> => new Promise((r) => setImmediate(r))
 
 function realFile(raw: string, cwd: string): { path: string; mtime: number } | null {
   let p = raw.trim().replace(/\\ /g, ' ')
@@ -177,11 +189,16 @@ async function readNew(s: SessionState, file: string, sub: boolean): Promise<voi
     const buf = Buffer.alloc(len)
     await fh.read(buf, 0, len, f.offset)
     let start = 0
+    let slice = performance.now()
     for (let i = 0; i < buf.length; i++) {
       if (buf[i] !== 10) continue
       const lineBuf = buf.subarray(start, i)
       if (lineBuf.length) scanLine(s, f, file, lineBuf.toString('utf8'), f.offset + start, lineBuf.length, sub)
       start = i + 1
+      if (performance.now() - slice > SCAN_SLICE_MS) {
+        await yieldTurn()
+        slice = performance.now()
+      }
     }
     f.offset += start
     f.size = st.size
@@ -304,11 +321,20 @@ export async function sessionLaunch(session: string, cwd: string): Promise<{ mod
 
 const subagentCache = new Map<string, { size: number; run: SubagentRun }>()
 const agentCallInput = new Map<string, Record<string, unknown> | null>()
+const mainReads = new Map<string, Promise<string>>()
+
+function readMainOnce(main: string): Promise<string> {
+  const running = mainReads.get(main)
+  if (running) return running
+  const read = readFile(main, 'utf8').catch(() => '').finally(() => mainReads.delete(main))
+  mainReads.set(main, read)
+  return read
+}
 
 async function agentCall(main: string, toolUseId: string): Promise<Record<string, unknown> | null> {
   const key = `${main}#${toolUseId}`
   if (agentCallInput.has(key)) return agentCallInput.get(key) ?? null
-  const text = await readFile(main, 'utf8').catch(() => '')
+  const text = await readMainOnce(main)
   const at = text.indexOf(`"id":"${toolUseId}"`)
   let input: Record<string, unknown> | null = null
   if (at >= 0) {
