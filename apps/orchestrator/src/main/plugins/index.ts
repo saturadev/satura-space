@@ -8,6 +8,7 @@ import { UnityControlClient } from '../unity/unity-control-client'
 import type { HandleParams } from '@shared/app-handles'
 import type { MainPlugin, MainPluginSetup, PluginCtx, PluginExecFn, PluginHandleDef, PluginManifest } from './api'
 import { openPluginPage } from './page'
+import { agentPanels, setAgentPanel } from './agent-panels'
 import { listProjectPlugins, projectExecModules, projectPluginsCall, type BuiltInPluginInfo, type ProjectExecModule } from './project'
 
 const manifests = import.meta.glob<PluginManifest>('../../../../../plugins/*/plugin.json', { eager: true, import: 'default' })
@@ -148,6 +149,8 @@ export function registerPluginHandlers(): void {
     }
   }
   ipcMain.handle('plugin:project', (_e, project: unknown) => listProjectPlugins(typeof project === 'string' ? project : '', builtInPlugins().map((b) => b.name)))
+  ipcMain.handle('plugin:agentPanels', (_e, project: unknown, session: unknown) => agentPanels(String(project ?? ''), String(session ?? '')))
+  ipcMain.on('plugin:agentPanel', (_e, project: unknown, session: unknown, key: unknown, on: unknown) => setAgentPanel(String(project ?? ''), String(session ?? ''), String(key ?? ''), on === true))
   ipcMain.handle('plugin:call', async (e: IpcMainInvokeEvent, plugin: unknown, handle: unknown, projectRoot: unknown, params: unknown) => {
     try {
       const given = params && typeof params === 'object' && !Array.isArray(params) ? (params as HandleParams) : {}
