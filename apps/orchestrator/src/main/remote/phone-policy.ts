@@ -60,6 +60,8 @@ const PHONE_CHANNELS: ReadonlySet<string> = new Set([
   'pty:resize',
   'pty:kill',
   'pty:agentStates',
+  'pty:agentActivity',
+  ...prefixed('pty', 'sessionMedia sessionMediaData sessionExists sessionLaunch sessionSubagents'),
   ...prefixed('unity', UNITY),
   ...prefixed('tuner', TUNER),
   ...prefixed('tunerInspector', 'open input resize capture close fonts'),
@@ -121,6 +123,12 @@ function pathsOf(ch: string, args: unknown[]): PathNeed | null {
     case 'shell:openPath':
     case 'shell:showItemInFolder':
       return { need: [a0], use: 'read' }
+    case 'pty:sessionMedia':
+    case 'pty:sessionMediaData':
+    case 'pty:sessionExists':
+    case 'pty:sessionLaunch':
+    case 'pty:sessionSubagents':
+      return { need: [a1], use: 'read' }
     case 'app:openFile': {
       const r = obj(a0)
       return { need: [under(r.projectPath, r.file)], may: [r.projectPath], use: 'read' }

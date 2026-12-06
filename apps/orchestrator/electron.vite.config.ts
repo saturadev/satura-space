@@ -45,7 +45,7 @@ function devRemoteWeb(): Plugin {
       if (process.env.SATURA_REMOTE_WEB) return
       const index = resolve(__dirname, 'out/remote/app/index.html')
       const built = existsSync(index) ? statSync(index).mtimeMs : 0
-      const sources = Math.max(newestMtime(resolve(__dirname, 'src/renderer')), newestMtime(shared), newestMtime(resolve(__dirname, '../../packages/companion-app/phone-site/m')))
+      const sources = Math.max(newestMtime(resolve(__dirname, 'src/renderer')), newestMtime(shared), newestMtime(resolve(__dirname, '../../packages/companion-app/phone-site/m')), newestMtime(resolve(__dirname, '../../plugins')))
       if (built > sources) return
       console.log('[remote] phone bundle is stale, rebuilding it in the background')
       void viteBuild({ configFile: resolve(__dirname, 'vite.remote.config.ts'), logLevel: 'error' }).then(

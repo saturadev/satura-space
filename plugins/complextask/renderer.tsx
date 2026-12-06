@@ -408,7 +408,7 @@ function FlowNode({ step, index, findings, now, live, run, last, open, onOpen, n
       data-pct={pct ?? ''}
       data-agent={run ? [run.model, run.effort].filter(Boolean).join(' ') : ''}
       style={running ? { animation: 'ct-glow 2s ease-in-out infinite' } : undefined}
-      className={`relative w-[220px] shrink-0 cursor-pointer select-none overflow-hidden rounded-xl border bg-[#1a1b1f] bg-gradient-to-b to-transparent to-60% px-3 pb-2.5 pt-2 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_-14px_rgba(0,0,0,0.75)] outline-none transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-white/25 focus-visible:ring-2 focus-visible:ring-accent/60 ${wash} ${tone} ${open ? 'ring-2 ring-accent/70' : ''} ${step.status === 'pending' ? 'opacity-75' : ''}`}
+      className={`relative ${isMobileLayout() ? 'w-[170px]' : 'w-[220px]'} shrink-0 cursor-pointer select-none overflow-hidden rounded-xl border bg-[#1a1b1f] bg-gradient-to-b to-transparent to-60% px-3 pb-2.5 pt-2 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_-14px_rgba(0,0,0,0.75)] outline-none transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-white/25 focus-visible:ring-2 focus-visible:ring-accent/60 ${wash} ${tone} ${open ? 'ring-2 ring-accent/70' : ''} ${step.status === 'pending' ? 'opacity-75' : ''}`}
     >
       {running && (
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden">
@@ -483,7 +483,8 @@ function Flowchart({ task, now, live, runs, projectPath, open, setOpen }: { task
   const nodes = useRef(new Map<string, HTMLDivElement>())
   const [edges, setEdges] = useState<Edge[]>([])
   const scroller = useRef<HTMLDivElement>(null)
-  const centered = useRef(false)
+  const centered = useRef(-1)
+  const touched = useRef(false)
   const lastOf = useMemo(() => {
     const out = new Map<string, LogEntry>()
     for (const l of task.log) if (l.step) out.set(l.step, l)
@@ -535,12 +536,14 @@ function Flowchart({ task, now, live, runs, projectPath, open, setOpen }: { task
       out.sort((a, b) => rank[a.state] - rank[b.state])
       setEdges((prev) => (JSON.stringify(prev) === JSON.stringify(out) ? prev : out))
       const sc = scroller.current
-      if (sc && !centered.current && sc.scrollWidth > sc.clientWidth + 1) {
-        centered.current = true
-        const run = steps.find((s) => s.status === 'running')
-        const n = run ? nodes.current.get(run.id) : null
-        const target = n ? pos(n).x + n.offsetWidth / 2 : sc.scrollWidth / 2
-        sc.scrollLeft = Math.max(0, target - sc.clientWidth / 2)
+      if (sc && !touched.current && sc.scrollWidth > sc.clientWidth + 1 && centered.current !== sc.scrollWidth - sc.clientWidth) {
+        centered.current = sc.scrollWidth - sc.clientWidth
+        const cw = sc.clientWidth
+        const mid = (sc.scrollWidth - cw) / 2
+        const runs = steps.filter((s) => s.status === 'running').map((s) => nodes.current.get(s.id)).filter((n): n is HTMLDivElement => !!n)
+        const seen = (left: number): boolean => runs.some((n) => pos(n).x < left + cw - 24 && pos(n).x + n.offsetWidth > left + 24)
+        const first = runs[0]
+        sc.scrollLeft = !first || seen(mid) ? mid : Math.max(0, pos(first).x + first.offsetWidth / 2 - cw / 2)
       }
     }
     measure()
@@ -558,8 +561,8 @@ function Flowchart({ task, now, live, runs, projectPath, open, setOpen }: { task
   const openStep = open ? steps.find((s) => s.id === open) : undefined
   const anchor = open ? nodes.current.get(open) : undefined
   return (
-    <div ref={scroller} className="overflow-x-auto overflow-y-hidden pb-2" data-complextask-flow-scroll>
-      <div ref={box} className="relative mx-auto flex w-max min-w-full flex-col items-center gap-9 px-2 py-2" data-complextask-flow>
+    <div ref={scroller} className="overflow-x-auto overflow-y-hidden pb-2" data-complextask-flow-scroll onPointerDown={() => (touched.current = true)} onWheel={() => (touched.current = true)} onTouchStart={() => (touched.current = true)}>
+      <div ref={box} className="relative mx-auto flex w-max min-w-full flex-col items-center gap-9 px-1 pb-2 pt-7" data-complextask-flow>
         <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
           <defs>
             <marker id="ct-arrow-wait" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -733,7 +736,7 @@ function StepPopover({ step, index, task, anchor, run, live, projectPath, onClos
           <RoleChip step={step} />
           {run && <AgentChip who="Subagent" model={run.model} effort={run.effort} inherits={{ model: run.modelInherited, effort: run.effortInherited }} />}
         </div>
-        <div className={`mt-2 flex items-center gap-2 text-[13px] font-medium ${running ? 'text-accent' : stopped ? 'text-amber-200' : step.status === 'failed' ? 'text-red-300' : 'text-ink-2'}`} data-complextask-timing>
+        <div className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium ${running ? 'text-accent' : stopped ? 'text-amber-200' : step.status === 'failed' ? 'text-red-300' : 'text-ink-2'}`} data-complextask-timing>
           {running && <LiveDot />}
           <span className="tabular-nums">{timing}</span>
           {step.startedAt && <span className="ml-auto text-[11.5px] font-normal tabular-nums text-ink-4">started {clock(step.startedAt, now)}</span>}
@@ -947,11 +950,11 @@ function AgentMediaSection({ task, projectPath }: { task: Task; projectPath: str
   )
 }
 
-function Section({ title, count, extra, children, open: initial = true }: { title: string; count?: number; extra?: ReactNode; children: ReactNode; open?: boolean }) {
+function Section({ title, count, extra, inset, children, open: initial = true }: { title: string; count?: number; extra?: ReactNode; inset?: boolean; children: ReactNode; open?: boolean }) {
   const [open, setOpen] = useState(initial)
   return (
     <section className="mt-5" data-complextask-section={title}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 text-left ${isMobileLayout() ? 'min-h-[40px]' : 'py-1'}`}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 text-left ${inset ? 'px-1' : ''} ${isMobileLayout() ? 'min-h-[40px]' : 'py-1'}`}>
         <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-ink-4 transition-transform group-hover:text-ink-2 ${open ? 'rotate-90' : ''}`} />
         <span className="text-[13.5px] font-semibold text-ink">{title}</span>
         {count !== undefined && <span className="text-[12.5px] tabular-nums text-ink-3">{count}</span>}
@@ -1220,7 +1223,7 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
       </Section>
       </div>
       <div className="px-3">
-        <Section title="Pipeline" count={task.steps.length}>
+        <Section title="Pipeline" count={task.steps.length} inset>
           {task.steps.length ? (
             <Flowchart task={task} now={now} live={live} runs={runs} projectPath={projectPath} open={openStep} setOpen={setOpenStep} />
           ) : (
@@ -1410,6 +1413,7 @@ function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: T
         <button
           type="button"
           data-complextask-hub={archived ? 'restore' : 'archive'}
+          aria-label={archived ? 'Restore' : 'Archive'}
           title={archived ? 'Back to the list' : 'Move to Archived. Nothing is deleted; to delete a task, ask the agent.'}
           className={`${btn} ml-auto bg-transparent text-ink-3 hover:bg-white/[0.06] hover:text-ink`}
           onClick={() => {
@@ -1417,7 +1421,7 @@ function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: T
           }}
         >
           {archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
-          {archived ? 'Restore' : 'Archive'}
+          {!isMobileLayout() && (archived ? 'Restore' : 'Archive')}
         </button>
       </div>
       {earlier.length > 0 && (

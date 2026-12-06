@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AgentActivity, AgentMedia, SubagentRun } from '@shared/api'
 import { mediaUrlForPath } from '@shared/media-url'
+import { mediaLoader } from '../lib/media-loader'
 import { useAppStore } from '../store'
 import { openClaudeSessionTab, pickTargetFor } from '../lib/claude-sessions/launch-restore'
 import { agentRunStatusFor } from '../lib/agent-status'
@@ -314,6 +315,8 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       return session ? items : null
     },
     agentMediaSrc: async (agent, projectRoot, item) => {
+      const phone = mediaLoader()
+      if (item.path && phone) return phone.cached(item.path) ?? (item.kind === 'video' ? phone.stream?.(item.path) : null) ?? (await phone.load(item.path).catch(() => null))
       if (item.path) return mediaUrlForPath(item.path)
       const s = useAppStore.getState()
       const session = agentTab(s, agent.ptyId, agent.session)?.claudeSessionId ?? agent.session
@@ -393,7 +396,7 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
         else void handleExternalOpenFile({ file: hit.path, ptyId: owner || undefined, projectPath: projectRoot, source: 'link' })
       })
     },
-    mediaUrl: (path) => mediaUrlForPath(path),
+    mediaUrl: (path) => mediaLoader()?.stream?.(path) ?? mediaUrlForPath(path),
     openExternal: (url) => {
       if (!/^https:\/\//.test(url)) return
       if (!remoteLink()) return void window.api.shell.openExternal(url)
