@@ -58,8 +58,23 @@ export interface Task {
   steps: Step[]
   findings: Finding[]
   log: LogEntry[]
-  visual?: { title: string; html: string; at: number } | null
+  visual?: Visual | null
   archivedAt?: number | null
+}
+
+export interface VisualOption {
+  label: string
+  scene: string
+}
+
+export interface Visual {
+  title: string
+  html: string
+  options?: VisualOption[]
+  view?: Record<string, number> | null
+  picked?: string | null
+  until?: number | null
+  at: number
 }
 
 export interface TaskRow {

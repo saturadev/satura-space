@@ -19,10 +19,13 @@ current. You never write game code while a plan runs: every change is made by a 
    project for the rest. For gameplay cover: the core action and its feel, what the player sees succeed, references,
    controls and platform, the first playable scope, what exists to reuse, the bar for done, constraints. "You decide":
    decide and write the reason into the plan.
-   The questionnaire is text by default. When the user asks to see it visually, also show the same round in the status
-   tab: `complextask.show(id, { title, html })`, one self-contained HTML block (inline `<style>`, per option an image,
-   mockup, swatch or clip referenced by project path, labels identical to the questionnaire options). Still ask with
-   AskUserQuestion; once answered, `complextask.hide(id)`.
+   The questionnaire is text by default. When the user asks to see it visually, ask one question per round and also show
+   it in the status tab as one card per option: `complextask.show(id, { title, options: [{ label, scene }] })`, labels
+   identical to the questionnaire options. A scene is a few kit calls (`floor`, `player`, `crate`, `camera`, `arrow`,
+   `arc`, `ring`, `key`, `label`; the API page lists them) that the tab draws as a calm 3D wireframe; mark what the
+   options differ in with `{ hot: true }`. Keep each scene under about 300 characters. Options that are real assets
+   use `show(id, { title, html })` with project images instead. Still ask with AskUserQuestion; once answered,
+   `complextask.hide(id, '<picked label>')`.
 3. **Research**: read the project, find proven solutions, compare options (a read-only research subagent can do this).
 4. **Plan report** at `.sspace/reports/complextask-<id>/plan.report.tsx`, then register the steps:
    `await report.open(path, { exportHtml: true }); await complextask.plan(id, { report: path, steps })`

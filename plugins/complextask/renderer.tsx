@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Activity as ActivityIcon, Bot, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronDown, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Hammer, Image as ImageIcon, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench } from 'lucide-react'
 import { debugLog, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin, type SubagentRun } from '@satura/plugin'
 import type { Finding, FindingStatus, Metric, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
+import { visualDoc } from './visual'
 
 interface PanelState {
   owner: string | null
@@ -721,17 +722,36 @@ function resolveMedia(html: string, projectPath: string): string {
 
 function VisualBlock({ task, projectPath }: { task: Task; projectPath: string }) {
   const v = task.visual
-  if (!v) return null
-  const doc = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#17181b;color:#e6e6e9;font:13px -apple-system,system-ui,sans-serif}</style>${resolveMedia(v.html, projectPath)}`
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState(320)
+  const [now, setNow] = useState(() => Date.now())
+  const at = v?.at ?? 0
+  const doc = useMemo(() => (v ? visualDoc(v, (html) => resolveMedia(html, projectPath)) : ''), [at, projectPath])
+  const picked = v?.picked ?? null
+  const sendPick = () => frame.current?.contentWindow?.postMessage({ pick: picked }, '*')
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || typeof e.data?.ctVisual !== 'number') return
+      setHeight(Math.max(120, Math.min(1200, Math.ceil(e.data.ctVisual))))
+    }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [])
+  useEffect(sendPick, [picked, doc])
+  useEffect(() => {
+    const until = v?.until
+    if (!until) return
+    const t = setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()) + 30)
+    return () => clearTimeout(t)
+  }, [v?.until])
+  if (!v || (v.until && v.until <= now)) return null
   return (
     <div className="mt-3 overflow-hidden rounded-lg border border-accent/40 bg-accent/[0.04]" data-complextask-visual>
       <div className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-1.5">
         <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-ink">{v.title || 'From the agent'}</span>
-        <span className="shrink-0 text-[11px] text-ink-3">Answer in the agent tab</span>
+        <span className="shrink-0 text-[11px] text-ink-3">{picked ? `Picked: ${picked}` : 'Answer in the agent tab'}</span>
       </div>
-      <div className="resize-y overflow-hidden" style={{ height: 420, minHeight: 160 }}>
-        <iframe title={v.title || 'Visual'} sandbox="allow-scripts" srcDoc={doc} className="h-full w-full border-0 bg-transparent" />
-      </div>
+      <iframe ref={frame} title={v.title || 'Visual'} sandbox="allow-scripts" srcDoc={doc} onLoad={sendPick} className="block w-full border-0 bg-transparent" style={{ height }} />
     </div>
   )
 }
