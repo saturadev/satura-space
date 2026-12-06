@@ -8,6 +8,7 @@ export { Select, type SelectOption } from '../components/ui/Select'
 export { Tooltip } from '../components/ui/Tooltip'
 export { debugLog } from '@shared/debug-log'
 export { isMobileLayout, useMobileBack } from '../lib/mobile/mobile-back'
+export { MediaViewer, type MediaKind } from '../components/report/MediaViewer'
 
 export interface PanelProps {
   projectPath: string
