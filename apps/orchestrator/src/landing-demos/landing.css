@@ -341,3 +341,9 @@ html[data-demo-swap='in'] [data-workspace-view] [data-tuner-pane] {
 [data-tabbar-tab]:not(:has(> button)) > span[aria-hidden].bottom-0.h-px {
   right: 4px;
 }
+
+@media (min-width: 761px) {
+  [data-demo-workbench] > div:first-child [data-tabbar] {
+    padding-left: 80px;
+  }
+}
