@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { Activity as ActivityIcon, Bot, Archive, ArchiveRestore, Route, SquareKanban, Ban, Bug, ChevronRight, Circle, CircleCheck, CirclePause, CircleX, Clock, Eye, FileText, Hammer, Image as ImageIcon, ListChecks, LoaderCircle, Palette, Search, SkipForward, Wrench, X } from 'lucide-react'
-import { createPortal, debugLog, isMobileLayout, useMobileBack, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin, type SubagentRun } from '@satura/plugin'
+import { createPortal, debugLog, isMobileLayout, useMobileBack, type AgentActivityItem, type AgentMedia, type PanelProps, type RendererPlugin, type SubagentRun, MediaViewer } from '@satura/plugin'
 import type { Finding, FindingStatus, LogEntry, Metric, Severity, Step, StepRole, StepStatus, Task, TaskRow, TaskStatus, UpdateEvent } from './shared'
 
 interface PanelState {
@@ -835,35 +835,12 @@ const ViewerCtx = createContext<(v: Viewing) => void>(() => undefined)
 
 function MediaHost({ children }: { children: ReactNode }) {
   const [v, setV] = useState<Viewing | null>(null)
-  useMobileBack(v ? () => setV(null) : null, v ? mediaName(v.item) : '')
-  useEffect(() => {
-    if (!v) return
-    const key = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setV(null)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [v])
   return (
     <ViewerCtx.Provider value={setV}>
       {children}
       {v && (
-        <div className="absolute inset-0 z-40 flex flex-col bg-[#0c0d0f]" data-complextask-viewer={v.item.kind}>
-          <div className="flex shrink-0 items-center gap-2 py-1 pl-3 pr-1">
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-white/85">{mediaName(v.item)}</span>
-            <span className="shrink-0 text-[11px] text-white/50">{MEDIA_SOURCE[v.item.source].label}</span>
-            <button type="button" aria-label="Close" onClick={() => setV(null)} className="flex h-10 w-10 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white">
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-          <div
-            className="flex min-h-0 flex-1 items-center justify-center p-3"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setV(null)
-            }}
-          >
-            {v.item.kind === 'video' ? <video src={v.src} controls autoPlay playsInline className="max-h-full max-w-full rounded-md" /> : <img src={v.src} alt="" className="max-h-full max-w-full rounded-md object-contain" />}
-          </div>
+        <div className="contents" data-complextask-viewer={v.item.kind}>
+          <MediaViewer src={v.src} kind={v.item.kind === 'video' ? 'video' : 'image'} name={mediaName(v.item)} onClose={() => setV(null)} />
         </div>
       )}
     </ViewerCtx.Provider>
