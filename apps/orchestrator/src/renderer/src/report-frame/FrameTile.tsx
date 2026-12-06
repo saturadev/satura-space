@@ -157,7 +157,7 @@ export function FrameTile({ load, bridge, mediaUrl }: { load: FrameLoad; bridge:
         setTitle: () => {},
         openReport: () => {},
         openFile: (f: string, line?: number) => emit({ e: 'openFile', path: f, line }),
-        showImage: () => {},
+        showImage: (_u: string, _alt?: string, _gallery?: unknown, hint?: { path?: string }) => hint?.path && emit({ e: 'openFile', path: hint.path }),
         showCode: (t: { ref: string; line?: number }) => emit({ e: 'showCode', ref: t.ref, line: t.line }),
         copyLink: (link: string) => emit({ e: 'copy', text: link, toast: false })
       }),

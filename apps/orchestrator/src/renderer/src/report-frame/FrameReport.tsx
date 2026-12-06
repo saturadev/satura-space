@@ -10,6 +10,8 @@ import { forgetBridgeCodeRefs, parseCodeHref } from '../components/report/code-r
 import type { ReportView } from '../components/report/report-view-state'
 import { LineMap, evalLineOffset, mapStack } from '../components/report/source-map'
 import { mediaLoader } from '../lib/media-loader'
+import { MediaView } from '../components/report/kit'
+import { mediaKindOf } from '../components/report/MediaViewer'
 import { emit } from './channel'
 
 function Rendered({ onRendered, children }: { onRendered: () => void; children: ReactNode }) {
@@ -37,6 +39,9 @@ export function makeView(load: FrameLoad): ReportView {
 
 export function FrameReport({ load, view, zoom, bridge, mediaUrl }: { load: FrameLoad; view: ReportView; zoom: number; bridge: ReportBridge; mediaUrl?: (path: string) => string }) {
   const [overlay, setOverlay] = useState<Overlay | null>(null)
+  const [media, setMedia] = useState<{ path: string; name: string } | null>(null)
+  const openMediaRef = useRef<(path: string, name?: string) => void>(() => {})
+  const closeMedia = useCallback(() => setMedia(null), [])
   const [retry, setRetry] = useState(0)
   const [renderError, setRenderError] = useState<{ key: string; text: string } | null>(null)
   const [renderedKey, setRenderedKey] = useState('')
@@ -94,7 +99,7 @@ export function FrameReport({ load, view, zoom, bridge, mediaUrl }: { load: Fram
           emit({ e: 'title', text: String(t).slice(0, 1024) })
         },
         openReport: (f: string, loc: ReportLocation) => emit({ e: 'openReport', file: f, loc: { video: loc.video, frame: loc.frame, t: loc.t } }),
-        openFile: (f: string, line?: number, column?: number) => emit({ e: 'openFile', path: f, line, column })
+        openFile: (f: string, line?: number, column?: number) => (mediaKindOf(f) ? openMediaRef.current(f) : emit({ e: 'openFile', path: f, line, column }))
       }),
     [load.file, load.root, renderKey, store, view, bridge, mediaUrl]
   )
@@ -145,8 +150,33 @@ export function FrameReport({ load, view, zoom, bridge, mediaUrl }: { load: Fram
     }
   }, [view])
 
+  const openMedia = (target: string, name = target.split('/').pop() || target): void => {
+    const kind = mediaKindOf(target)
+    if (kind === 'video') setMedia({ path: target, name })
+    else if (kind === 'image' && !api.host.mediaUrl && mediaLoader()?.plan) setOverlay({ kind: 'image', url: api.url(target), path: api.path(target), alt: name })
+    else if (kind === 'image') void api.resolve(target).then((u) => setOverlay({ kind: 'image', url: u, alt: name }), () => api.host.copyLink(target))
+  }
+  openMediaRef.current = openMedia
+
   const onClickCapture = (e: MouseEvent): void => {
-    const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+    const hit = e.target as HTMLElement | null
+    const a = hit?.closest?.('a[href]') as HTMLAnchorElement | null
+    if (!a && hit instanceof HTMLImageElement && hit.closest('.rk-html') && (hit.currentSrc || hit.src)) {
+      e.preventDefault()
+      e.stopPropagation()
+      const raw = (hit.getAttribute('src') ?? '').split('#')[0].split('?')[0]
+      const name = hit.alt || raw.split('/').pop() || 'Image'
+      let local = ''
+      try {
+        local = /^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[A-Za-z]:[\\/]/.test(raw) ? '' : decodeURIComponent(raw)
+      } catch {
+        local = ''
+      }
+      const target = local ? resolveReportPath(load.file, local) : ''
+      if (mediaKindOf(target) === 'image') openMedia(target, name)
+      else setOverlay({ kind: 'image', url: hit.currentSrc || hit.src, alt: name })
+      return
+    }
     if (!a) return
     const href = a.getAttribute('href') ?? ''
     const code = parseCodeHref(href)
@@ -184,10 +214,8 @@ export function FrameReport({ load, view, zoom, bridge, mediaUrl }: { load: Fram
       return
     }
     const target = resolveReportPath(load.file, local)
-    const ext = target.slice(target.lastIndexOf('.') + 1).toLowerCase()
     if (/(^|\/)report\.tsx$|\.report\.tsx$/i.test(target)) api.host.openReport(target, {})
-    else if (/^(png|jpe?g|gif|webp|avif|svg)$/.test(ext) && !api.host.mediaUrl && mediaLoader()?.plan) setOverlay({ kind: 'image', url: api.url(target), path: api.path(target), alt: local })
-    else if (/^(png|jpe?g|gif|webp|avif|svg)$/.test(ext)) void api.resolve(target).then((u) => setOverlay({ kind: 'image', url: u, alt: local }), () => api.host.copyLink(target))
+    else if (mediaKindOf(target)) openMedia(target)
     else openRef(target)
   }
 
@@ -301,6 +329,11 @@ export function FrameReport({ load, view, zoom, bridge, mediaUrl }: { load: Fram
     <div className="sr-scope absolute inset-0" data-frame-report onClickCapture={onClickCapture}>
       {body}
       {overlay?.kind === 'image' && <ReportOverlay overlay={overlay} file={load.file} root={load.root} onClose={() => setOverlay(null)} onChange={setOverlay} read={bridge.readCode} save={{ bridge, file: load.file, root: load.root }} />}
+      {media && (
+        <ReportContext.Provider value={api}>
+          <MediaView key={media.path} src={media.path} name={media.name} onClose={closeMedia} />
+        </ReportContext.Provider>
+      )}
     </div>
   )
 }

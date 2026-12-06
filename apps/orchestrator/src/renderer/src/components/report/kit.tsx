@@ -27,7 +27,7 @@ import { compareMode, compareRatios } from './compare-core'
 import type { PlayerLogLine } from './frame-player-core'
 import { ReportSavedContext, useMediaCheck, useReport, type ReportApi, type ReportGit } from './report-context'
 import { Activatable } from './Activatable'
-import { ExpandButton, Fullscreen } from './Fullscreen'
+import { ExpandButton, Fullscreen, MediaViewerContext } from './Fullscreen'
 import { SavedChip } from './saved-chip'
 import { CardFooter, CardHeader, CardRow, CardRows, CopyAction, HoverCard } from '../ui/HoverCard'
 import { CodeRef, linkify, linkifyText, openRefIn, remarkCodeRefs } from './code-ref'
@@ -747,9 +747,11 @@ function ExpandablePlayer({
   player: Omit<ComponentProps<typeof FramePlayer>, 'onHandle' | 'onExpand' | 'fullscreen' | 'style' | 'onError'>
 }): ReactElement {
   const api = useReport()
+  const viewer = useContext(MediaViewerContext)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => (error ? api.host.store.warn(error) : undefined), [api, error])
-  const [full, setFull] = useState(false)
+  const [expanded, setFull] = useState(false)
+  const full = expanded && !viewer
   const [fullBody, setFullBody] = useState<HTMLDivElement | null>(null)
   return (
     <>
@@ -766,8 +768,8 @@ function ExpandablePlayer({
           {...player}
           onError={setError}
           onHandle={register}
-          onExpand={() => setFull((f) => !f)}
-          fullscreen={full ? fullBody : null}
+          onExpand={viewer ? viewer.close : () => setFull((f) => !f)}
+          fullscreen={viewer ? viewer.body : full ? fullBody : null}
           style={{ height: playerHeight(height) }}
         />
       </Activatable>
@@ -785,7 +787,9 @@ function SoundCard({ src, id, title, fps, events, log, height, info }: VideoProp
   const playerLog = useMemo(() => toPlayerLog(log), [log])
   const unregister = useMemo(() => ({ current: null as (() => void) | null }), [])
   const handle = useRef<FramePlayerHandle | null>(null)
-  const [full, setFull] = useState(false)
+  const viewer = useContext(MediaViewerContext)
+  const [expanded, setFull] = useState(false)
+  const full = expanded && !viewer
   const [fullBody, setFullBody] = useState<HTMLDivElement | null>(null)
   const onLog = useMemo(() => videoLog(api), [api])
   const ratio = info && info.width > 0 && info.height > 0 ? info.width / info.height : 16 / 9
@@ -809,8 +813,8 @@ function SoundCard({ src, id, title, fps, events, log, height, info }: VideoProp
             initialFrame={api.initialFrame(key)}
             onFrame={(f) => api.noteFrame(key, f)}
             onLog={onLog}
-            onExpand={() => setFull((f) => !f)}
-            fullscreen={full ? fullBody : null}
+            onExpand={viewer ? viewer.close : () => setFull((f) => !f)}
+            fullscreen={viewer ? viewer.body : full ? fullBody : null}
             style={{ maxHeight: playerHeight(h), width: `min(100%, calc(${playerHeight(h)} * ${ratio}))`, margin: '0 auto' }}
             onHandle={(hd) => {
               handle.current = hd
@@ -966,6 +970,20 @@ function DesktopVideo(props: VideoProps): ReactElement {
         </div>
       )}
     </Card>
+  )
+}
+
+export function MediaView({ src, name, onClose }: { src: string; name: string; onClose: () => void }): ReactElement {
+  const [body, setBody] = useState<HTMLDivElement | null>(null)
+  const viewer = useMemo(() => ({ body, close: onClose }), [body, onClose])
+  return (
+    <Fullscreen kind="video" title={<span title={name}>{name}</span>} bodyRef={setBody} onClose={onClose}>
+      <div className="rk-ov-scroll" data-media-viewer={src}>
+        <MediaViewerContext.Provider value={viewer}>
+          <Video src={src} id={`viewer:${src}`} />
+        </MediaViewerContext.Provider>
+      </div>
+    </Fullscreen>
   )
 }
 
