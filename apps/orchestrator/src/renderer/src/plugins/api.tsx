@@ -7,6 +7,7 @@ export type { AgentActivity, AgentActivityItem, AgentMedia, AgentTodo, SubagentR
 export { Select, type SelectOption } from '../components/ui/Select'
 export { Tooltip } from '../components/ui/Tooltip'
 export { debugLog } from '@shared/debug-log'
+export { createPortal } from 'react-dom'
 export { isMobileLayout, useMobileBack } from '../lib/mobile/mobile-back'
 
 export interface PanelProps {

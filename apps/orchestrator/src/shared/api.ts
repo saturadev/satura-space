@@ -300,6 +300,7 @@ export interface AgentMedia {
   at: number
   path: string | null
   tool: string
+  agents: string[]
 }
 
 export interface SubagentRun {

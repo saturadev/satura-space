@@ -20,6 +20,7 @@ export interface Step {
   note: string
   startedAt: number | null
   endedAt: number | null
+  pct?: number | null
 }
 
 export interface Finding {
@@ -41,6 +42,7 @@ export interface LogEntry {
   at: number
   step: string | null
   text: string
+  pct?: number | null
 }
 
 export interface Task {
@@ -73,6 +75,7 @@ export interface TaskRow {
   done: number
   running: string | null
   open: number
+  fixing: number
   owner: string | null
   session: string | null
   plan: string | null

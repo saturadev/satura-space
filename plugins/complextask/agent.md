@@ -18,7 +18,8 @@ await complextask.plan(id, { report: '.sspace/reports/complextask-<id>/report.ts
   { id: 'c2', title: 'Rope look vs the locked refs', role: 'critic', metrics: ['style', 'motion'], round: 1, after: ['b1'] }
 ] })
 await complextask.step(id, 'b1', 'running')
-await complextask.log(id, 'Hook fires and attaches', 'b1')
+await complextask.log(id, 'Round 1 builders started: hook and rope')   // orchestrator milestone
+await complextask.log(id, 'Hook fires and attaches', 'b1', 40)       // subagent milestone of step b1, 40% done
 await complextask.step(id, 'b1', 'done', 'Hook attaches to any collider in range')
 const f = await complextask.finding(id, { step: 'c1', metric: 'gameplay', severity: 'major', title: 'Pull overshoots the anchor', evidence: 'scenario HookPull: 1.8 m past', target: '< 0.2 m', files: ['Assets/Scripts/Hook/HookPull.cs'] })
 const b2 = await complextask.addStep(id, { title: 'Round 2: pull stops at the anchor, rope sag', role: 'builder', round: 2, owns: ['Assets/Scripts/Hook/'] })
@@ -49,6 +50,10 @@ await complextask.finish(id, 'Hook playable, 2 polish findings left')
 - `show(id, { title, html })` puts one HTML block (sandboxed, scripts allowed, image `src` by project path) at the top
   of the status until `hide(id)`. It shows, it does not take answers: answers come from the
   questionnaire in chat.
+- `log(id, text)` is the orchestrator's own log, the status report the user reads: one line per key milestone
+  (plan approved, round started or finished, findings routed, a replan and why, task done). `log(id, text, step, pct)`
+  is a subagent's milestone in its step card, with how much of the step is done (0–100). Step and task changes are
+  not logged by the other calls; the flowchart shows them.
 - Calls return `ok` or an id. A subagent reports with these calls only; it never reads the tab or the task file.
 - The state is `.sspace/complextask/<id>.json`, one file per task. Write to it only through these calls: they
   queue, so several subagents can report at once.
