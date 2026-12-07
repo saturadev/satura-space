@@ -1,5 +1,8 @@
 # Satura Space
 
+> [!WARNING]
+> **Satura Space is in alpha.** Some things may not work yet. If something breaks, please [report a bug](https://github.com/saturadev/satura-space/issues/new/choose).
+
 [![CI](https://github.com/saturadev/satura-space/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/saturadev/satura-space/actions/workflows/ci.yml)
 [![Build](https://github.com/saturadev/satura-space/actions/workflows/build.yml/badge.svg)](https://github.com/saturadev/satura-space/actions/workflows/build.yml)
 [![Phone app](https://github.com/saturadev/satura-space/actions/workflows/phone-site.yml/badge.svg?branch=main)](https://github.com/saturadev/satura-space/actions/workflows/phone-site.yml)
