@@ -1911,7 +1911,6 @@ public static partial class MCPTestBridge
         bool fast = s.Dragging || TunerAnimMoving(s, now) || (s.CamMovedAt >= 0 && now - s.CamMovedAt < TUNER_CAMERA_FAST_HOLD);
         double interval = fast ? TUNER_DRAG_FRAME_INTERVAL : TUNER_FRAME_INTERVAL;
         bool playLive = playing && !EditorApplication.isPaused;
-        if (playLive) interval = TUNER_DRAG_FRAME_INTERVAL;
         if (fast && s.NextFrame - now > interval) s.NextFrame = now + interval;
         if (now + TUNER_FRAME_SLACK < s.NextFrame)
         {
