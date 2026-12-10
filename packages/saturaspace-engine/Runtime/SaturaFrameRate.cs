@@ -185,7 +185,12 @@ public static class SaturaFrameRate
         paceEntry = now;
         paceFrame = frame;
         int target = Application.targetFrameRate;
-        if (floorFps > 0 && target > 0 && target < floorFps) target = floorFps;
+        if (floorFps > 0)
+        {
+            paceLocked = false;
+            if (pace && managed && !Application.isBatchMode && paceDelta >= 0) HoldTicks(floorFps);
+            return;
+        }
         if (!pace || !managed || target <= 0 || Application.isBatchMode || lastDelta < 0 || paceDelta < 0)
         {
             paceLocked = false;
@@ -214,6 +219,16 @@ public static class SaturaFrameRate
         if (wait <= 0) return;
         if (!(wait > 1 && CriticalSleep(wait - 0.1)) && wait > 2) Thread.Sleep((int)(wait - 1));
         while (clock.Elapsed.TotalMilliseconds < due) Thread.SpinWait(64);
+    }
+
+    static void HoldTicks(int fps)
+    {
+        double wait = 1000.0 / fps - paceDelta;
+        if (wait <= 1) return;
+        double due = clock.Elapsed.TotalMilliseconds + wait;
+        if (!CriticalSleep(wait - 0.1) && wait > 2) Thread.Sleep((int)(wait - 1));
+        while (clock.Elapsed.TotalMilliseconds < due) Thread.SpinWait(64);
+        paceEntry = clock.Elapsed.TotalMilliseconds;
     }
 
     static bool CriticalSleep(double ms)
