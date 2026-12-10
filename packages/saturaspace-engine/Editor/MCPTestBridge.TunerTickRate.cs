@@ -88,6 +88,18 @@ public static partial class MCPTestBridge
     [DllImport(OBJC, EntryPoint = "ivar_getTypeEncoding")]
     static extern IntPtr ObjcIvarType(IntPtr ivar);
 
+    // Play Mode with a Tuner open: the frame cap is raised to at least this, not lifted. Unpaced, the editor ran about a
+    // thousand updates a second on more than a CPU core and most of the GPU while the Tuner drew 30 frames at most.
+    const int TUNER_PLAY_FPS = 30;
+    const int TUNER_PLAY_ACTIVE_FPS = 60;
+
+    static int TunerPlayFloorFps()
+    {
+        if (_tuners.Count == 0 && s_TiSessions.Count == 0) return 0;
+        bool active = _tunerActiveAt >= 0 && EditorApplication.timeSinceStartup - _tunerActiveAt < TUNER_TICK_HOLD;
+        return active ? TUNER_PLAY_ACTIVE_FPS : TUNER_PLAY_FPS;
+    }
+
     static bool TunerWantsFastIdle(bool revealed)
     {
         return Application.platform != RuntimePlatform.OSXEditor && !revealed && (_tuners.Count > 0 || s_TiSessions.Count > 0);

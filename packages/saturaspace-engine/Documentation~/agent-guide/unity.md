@@ -99,7 +99,7 @@ await unity.fps()                      // { cap, playing, targetFrameRate, vSync
 await unity.uncapFps()
 ```
 
-The cap beats the game's own `targetFrameRate` and `vSyncCount`. With no cap, the game's settings apply. Everything but `cap` reads in Play Mode only.
+The cap beats the game's own `targetFrameRate` and `vSyncCount`. With no cap, the game's settings apply. Everything but `cap` reads in Play Mode only. While a Tuner is open in Play Mode, a lower cap is raised to 30 fps, and to 60 while the user works in it, so the Tuner stays responsive.
 
 ## Stream size
 

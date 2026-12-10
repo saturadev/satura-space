@@ -316,8 +316,7 @@ public static partial class MCPTestBridge
         long tp = TpNow();
         bool revealed = RevealActive();
         _editorRevealed = revealed;
-        SaturaFrameRate.EditorTick(EditorApplication.isPlaying && !EditorApplication.isPaused && !revealed
-            && _tuners.Count == 0 && s_TiSessions.Count == 0);
+        SaturaFrameRate.EditorTick(EditorApplication.isPlaying && !EditorApplication.isPaused && !revealed, TunerPlayFloorFps());
         TpAdd(TP_BR_REVEAL, tp);
         tp = TpNow();
         var stream = LocalStreamServer.Instance;
