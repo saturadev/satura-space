@@ -88,8 +88,6 @@ public static partial class MCPTestBridge
     [DllImport(OBJC, EntryPoint = "ivar_getTypeEncoding")]
     static extern IntPtr ObjcIvarType(IntPtr ivar);
 
-    // Play Mode with a Tuner open: the frame cap is raised to at least this, not lifted. Unpaced, the editor ran about a
-    // thousand updates a second on more than a CPU core and most of the GPU while the Tuner drew 30 frames at most.
     const int TUNER_PLAY_FPS = 30;
     const int TUNER_PLAY_ACTIVE_FPS = 60;
 

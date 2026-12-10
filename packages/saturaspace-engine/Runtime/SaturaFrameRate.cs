@@ -175,8 +175,6 @@ public static class SaturaFrameRate
         Set(Cap, 0);
     }
 
-    // floorFps: the slowest the editor may run while pacing, for a Tuner that must stay responsive above a low cap
-    // (0: the cap as it is).
     public static void EditorTick(bool pace, int floorFps = 0)
     {
         double now = clock.Elapsed.TotalMilliseconds;
