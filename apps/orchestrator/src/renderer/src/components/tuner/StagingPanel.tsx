@@ -434,6 +434,29 @@ export function StagingPanel({
     onBoardRef.current?.({ op: 'show', flag: true })
     return () => onBoardRef.current?.({ op: 'show', flag: false })
   }, [posePath])
+  useEffect(() => {
+    const panel = panelRef.current
+    const area = panel?.closest('[data-tuner-viewport-area]')
+    const view = area?.querySelector('[data-scene-viewport]') ?? area
+    if (!panel || !view || typeof ResizeObserver === 'undefined') return
+    let sent = -1
+    const measure = (): void => {
+      const v = view.getBoundingClientRect()
+      if (v.height <= 0) return
+      const clear = Math.round(Math.min(1, Math.max(0.15, (panel.getBoundingClientRect().top - v.top) / v.height)) * 200) / 200
+      if (clear === sent) return
+      sent = clear
+      onBoardRef.current?.({ op: 'clear', value: clear })
+    }
+    const ro = new ResizeObserver(measure)
+    ro.observe(panel)
+    ro.observe(view)
+    measure()
+    return () => {
+      ro.disconnect()
+      onBoardRef.current?.({ op: 'clear', value: 1 })
+    }
+  }, [])
   const setShowPath = useCallback((show: boolean) => {
     memory.showPath = show
     setShowPathState(show)

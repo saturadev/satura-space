@@ -304,6 +304,7 @@ function readPoses(root: Element): unknown {
       running: attr(b, 'data-pose-running') === 'yes',
       playMode: attr(b, 'data-pose-play-mode') === 'yes',
       dirty: attr(b, 'data-pose-dirty') === 'yes',
+      eye: attr(b, 'data-pose-eye'),
       undo: Number(attr(b, 'data-pose-undo')),
       redo: Number(attr(b, 'data-pose-redo')),
       speed: Number(attr(b, 'data-pose-speed')),
@@ -337,7 +338,7 @@ defineHandle({
   name: 'staging.poseClick',
   side: 'renderer',
   description:
-    "Clicks one control of the pose board like a user. target is kind:value: 'row:<staging path>' (the Poses row of a staging prefab), 'key:<id>' (a key pose pill), 'group:<id>', 'variant:<index>', 'speed:<value>' (1, 0.5, 0.25, 0.1, 0) or 'btn:<name>' (play, stop, hold, resume, next, replay, act, undo, redo, save, labels). Opens the Staging panel first. Returns the pose board state after the click.",
+    "Clicks one control of the pose board like a user. target is kind:value: 'row:<staging path>' (the Poses row of a staging prefab), 'key:<id>' (a key pose pill), 'group:<id>', 'variant:<index>', 'speed:<value>' (1, 0.5, 0.25, 0.1, 0) or 'btn:<name>' (play, stop, hold, resume, next, replay, act, undo, redo, save, labels, eye). Opens the Staging panel first. Returns the pose board state after the click.",
   params: { target: '' },
   async run(p) {
     const root = shownTuner()

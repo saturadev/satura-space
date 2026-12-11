@@ -49,6 +49,8 @@ export interface TunerPoseBoard {
   playMode: boolean
   shown: boolean
   labels: boolean
+  eye: boolean
+  eyeCan: boolean
   undo: number
   redo: number
   dirty: boolean
@@ -69,7 +71,7 @@ export interface TunerPoseBoard {
   keys: TunerPoseKey[]
 }
 
-export const TUNER_POSE_OPS = ['show', 'board', 'variant', 'key', 'group', 'play', 'stop', 'hold', 'next', 'replay', 'speed', 'set', 'act', 'undo', 'redo', 'save', 'labels'] as const
+export const TUNER_POSE_OPS = ['show', 'board', 'variant', 'key', 'group', 'play', 'stop', 'hold', 'next', 'replay', 'speed', 'set', 'act', 'undo', 'redo', 'save', 'labels', 'eye', 'clear'] as const
 
 export type TunerPoseBoardOp = (typeof TUNER_POSE_OPS)[number]
 
@@ -119,6 +121,8 @@ export function parseTunerPoseBoard(v: unknown): TunerPoseBoard | null {
     playMode: r.playMode === true,
     shown: r.shown === true,
     labels: r.labels !== false,
+    eye: r.eye === true,
+    eyeCan: r.eyeCan === true,
     undo: n(r.undo),
     redo: n(r.redo),
     dirty: r.dirty === true,

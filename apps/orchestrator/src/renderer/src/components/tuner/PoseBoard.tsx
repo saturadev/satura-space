@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight, Crosshair, Pause, Play, Redo2, RotateCcw, Save, SkipForward, Square, Tags, Undo2 } from 'lucide-react'
+import { ChevronRight, Crosshair, Eye, Pause, Play, Redo2, RotateCcw, Save, SkipForward, Square, Tags, Undo2 } from 'lucide-react'
 import type { TunerPoseBoard, TunerPoseBoardRequest, TunerPoseKey, TunerPoseNumber } from '@shared/tuner-poseboard'
 
 type Send = (req: TunerPoseBoardRequest) => void
@@ -248,6 +248,7 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
       data-pose-running={running ? 'yes' : 'no'}
       data-pose-play-mode={board.playMode ? 'yes' : 'no'}
       data-pose-dirty={board.dirty ? 'yes' : 'no'}
+      data-pose-eye={!board.eyeCan ? 'none' : board.eye ? 'on' : 'off'}
       data-pose-undo={board.undo}
       data-pose-redo={board.redo}
       data-pose-speed={board.speed}
@@ -261,6 +262,22 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
         {onFrame && (
           <button type="button" data-pose-btn="frame" className={iconBtn} onClick={onFrame} data-ti-tip="Move the scene camera to this staging (F)">
             <Crosshair className="h-3 w-3" />
+          </button>
+        )}
+        {board.eyeCan && (
+          <button
+            type="button"
+            data-pose-btn="eye"
+            aria-pressed={board.eye}
+            onClick={() => send({ op: 'eye', flag: !board.eye })}
+            data-ti-tip={
+              board.eye
+                ? 'Eye view is on: the scene view looks through the game camera of this staging. Click to fly freely again.'
+                : 'Eye view: look through the game camera of this staging (first person) and drag the handles from there'
+            }
+            className={`${iconBtn} ${board.eye ? 'bg-accent/25 text-ink' : ''}`}
+          >
+            <Eye className="h-3 w-3" />
           </button>
         )}
         <button type="button" data-pose-btn="undo" className={iconBtn} disabled={board.undo === 0} onClick={() => send({ op: 'undo' })} data-ti-tip="Undo the last change. One drag is one step.">
