@@ -31,6 +31,7 @@ public abstract class SaturaStaging : MonoBehaviour
 
     GameObject _template;
     internal bool Used;
+    [SerializeField, HideInInspector] List<SaturaPoseShots> _saturaPoses = new List<SaturaPoseShots>();
 
     public string RunningScenario => SaturaHandles.RunningOn(this);
 
@@ -60,11 +61,18 @@ public abstract class SaturaStaging : MonoBehaviour
 
     public virtual Bounds FocusBounds()
     {
+        var all = GetComponentsInChildren<Renderer>();
+        return BoundsOf(all, true, out var subject) ? subject : BoundsOf(all, false, out var whole) ? whole : new Bounds(transform.position, Vector3.one);
+    }
+
+    static bool BoundsOf(Renderer[] all, bool skipBlocks, out Bounds b)
+    {
         bool any = false;
-        var b = new Bounds(transform.position, Vector3.one);
-        foreach (var r in GetComponentsInChildren<Renderer>())
+        b = default;
+        foreach (var r in all)
         {
             if (r == null || !r.enabled || r is ParticleSystemRenderer) continue;
+            if (skipBlocks && SaturaPrototype.Uses(r)) continue;
             if (!any)
             {
                 b = r.bounds;
@@ -72,7 +80,7 @@ public abstract class SaturaStaging : MonoBehaviour
             }
             else b.Encapsulate(r.bounds);
         }
-        return b;
+        return any;
     }
 
     public string PrefabPath()
@@ -99,6 +107,85 @@ public abstract class SaturaStaging : MonoBehaviour
         if (board.Keys.Count == 0 && board.Variants.Count == 0 && board.Hold == null && string.IsNullOrEmpty(board.Scenario)) return null;
         board.Seal();
         return board;
+    }
+
+    SaturaPoseShots PoseShots(string key, bool create)
+    {
+        foreach (var k in _saturaPoses)
+            if (k.key == key) return k;
+        if (!create) return null;
+        var made = new SaturaPoseShots { key = key ?? "" };
+        _saturaPoses.Add(made);
+        return made;
+    }
+
+    string PosePath(Transform t)
+    {
+        if (t == null || t == transform) return "";
+        var parts = new List<string>();
+        for (var c = t; c != null && c != transform; c = c.parent) parts.Add(c.name);
+        parts.Reverse();
+        return string.Join("/", parts);
+    }
+
+    Transform PoseTarget(string path) => string.IsNullOrEmpty(path) ? transform : transform.Find(path);
+
+    public bool HasPose(string key) => PoseShots(key, false) != null;
+
+    public void KeepPose(string key, Transform target)
+    {
+        if (target == null) return;
+        var shots = PoseShots(key, true);
+        var path = PosePath(target);
+        SaturaPoseShot shot = null;
+        foreach (var s in shots.shots)
+            if (s.path == path) shot = s;
+        if (shot == null)
+        {
+            shot = new SaturaPoseShot { path = path };
+            shots.shots.Add(shot);
+        }
+        shot.position = target.localPosition;
+        shot.rotation = target.localRotation;
+        shot.scale = target.localScale;
+    }
+
+    public bool ApplyPose(string key)
+    {
+        var shots = PoseShots(key, false);
+        if (shots == null) return false;
+        bool any = false;
+        foreach (var s in shots.shots)
+        {
+            var t = PoseTarget(s.path);
+            if (t == null) continue;
+            t.localPosition = s.position;
+            t.localRotation = s.rotation;
+            t.localScale = s.scale;
+            any = true;
+        }
+        return any;
+    }
+
+    public bool BlendPose(string from, string to, float amount)
+    {
+        var a = PoseShots(from, false);
+        var b = PoseShots(to, false);
+        if (a == null || b == null) return false;
+        bool any = false;
+        foreach (var s in a.shots)
+        {
+            SaturaPoseShot e = null;
+            foreach (var x in b.shots)
+                if (x.path == s.path) e = x;
+            var t = PoseTarget(s.path);
+            if (e == null || t == null) continue;
+            t.localPosition = Vector3.LerpUnclamped(s.position, e.position, amount);
+            t.localRotation = Quaternion.SlerpUnclamped(s.rotation, e.rotation, amount);
+            t.localScale = Vector3.LerpUnclamped(s.scale, e.scale, amount);
+            any = true;
+        }
+        return any;
     }
 
     protected void Check(bool condition, string what)
@@ -168,6 +255,7 @@ public abstract class SaturaStaging : MonoBehaviour
         made.name = gameObject.name;
         made.transform.SetSiblingIndex(transform.GetSiblingIndex());
         var fresh = made.GetComponent(GetType()) as SaturaStaging;
+        if (fresh != null) fresh._saturaPoses = _saturaPoses;
         gameObject.SetActive(false);
         Destroy(gameObject);
         return fresh;

@@ -88,6 +88,12 @@ public static partial class MCPTestBridge
         float far = a.near > 0f && a.far > a.near ? a.far : s.Far;
         bool orthoClip = a.position != null ? a.near > 0f && a.far > a.near : s.OrthoClip;
         TunerViewMatricesFor(pos, rot, fov, ortho, w, h, near, far, orthoClip, out view, out proj);
+        if (PoseEyeHeld(s))
+        {
+            pos = s.CamPos;
+            rot = s.CamRot;
+            TunerViewMatrices(s, w, h, out view, out proj);
+        }
         float px = a.x * w, py = (1f - a.y) * h;
         var hits = new List<TunerPickHit>();
         PickTunerDraws(s, v, mat, view, proj, w, h, px, py, pos, rot, hits, now);
@@ -401,6 +407,12 @@ public static partial class MCPTestBridge
         float far = a.near > 0f && a.far > a.near ? a.far : s.Far;
         bool orthoClip = a.position != null ? a.near > 0f && a.far > a.near : s.OrthoClip;
         TunerViewMatricesFor(pos, rot, fov, ortho, w, h, near, far, orthoClip, out view, out proj);
+        if (PoseEyeHeld(s))
+        {
+            pos = s.CamPos;
+            rot = s.CamRot;
+            TunerViewMatrices(s, w, h, out view, out proj);
+        }
         float x0 = Mathf.Min(a.x, a.x1), x1 = Mathf.Max(a.x, a.x1);
         float y0 = 1f - Mathf.Max(a.y, a.y1), y1 = 1f - Mathf.Min(a.y, a.y1);
         var ids = new List<string>();

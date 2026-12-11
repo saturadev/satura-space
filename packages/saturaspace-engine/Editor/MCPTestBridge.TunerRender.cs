@@ -1258,6 +1258,7 @@ public static partial class MCPTestBridge
         var view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.Inverse(Matrix4x4.TRS(s.CamPos, s.CamRot, Vector3.one));
         float aspect = (float)w / h;
         var proj = TunerProjection(s.Fov, s.Ortho, aspect, s.Near, s.Far, s.OrthoClip);
+        TunerShift(s, ref proj);
         GeometryUtility.CalculateFrustumPlanes(proj * view, _tunerFrustum);
         bool real = TunerUsesCamera(s);
         long stage = TpNow();

@@ -143,7 +143,7 @@ public static partial class MCPTestBridge
         if (string.IsNullOrEmpty(path) || !path.StartsWith("Assets/", StringComparison.Ordinal) || path.EndsWith(".unity", StringComparison.Ordinal)) return;
         if (EditorApplication.isPlaying)
         {
-            if (!_tunerAgentEdit) _tunerPlaySaves[path] = EditorApplication.timeSinceStartup + TUNER_PLAY_SAVE_DELAY;
+            if (!_tunerAgentEdit && !PoseHoldsAsset(path)) _tunerPlaySaves[path] = EditorApplication.timeSinceStartup + TUNER_PLAY_SAVE_DELAY;
             return;
         }
         if (_tunerAgentEdit) return;

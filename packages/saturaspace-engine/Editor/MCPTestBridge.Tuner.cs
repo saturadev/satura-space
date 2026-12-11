@@ -333,6 +333,7 @@ public static partial class MCPTestBridge
         public Vector3 CamPos = new Vector3(0f, 2f, -6f);
         public Quaternion CamRot = Quaternion.identity;
         public float Fov = 50f;
+        public Vector2 Shift;
         public float Ortho;
         public bool OrthoClip;
         public float Near = TUNER_NEAR;
@@ -688,6 +689,7 @@ public static partial class MCPTestBridge
             TunerResult(from, id, "no tuner session '" + a.session + "'", null);
             return;
         }
+        bool eye = PoseEyeLift(s);
         var wasPos = s.CamPos;
         var wasRot = s.CamRot;
         float wasFov = s.Fov, wasOrtho = s.Ortho;
@@ -718,6 +720,7 @@ public static partial class MCPTestBridge
         NoteTunerProjection(s);
         if (a.width > 0 && a.height > 0) ClampTunerSize(a.width, a.height, out s.Width, out s.Height);
         if (a.points >= 1f) s.Ppp = s.Width / a.points;
+        if (eye) PoseEyeDrop(s);
         s.Dirty = true;
         TunerResult(from, id, null, null);
     }
@@ -1870,12 +1873,13 @@ public static partial class MCPTestBridge
             if (playing && s.Scene) s.RendSig = TunerRendererSig();
             heavy = playing;
         }
+        TickTunerStaging(s, now, playing);
+        TickTunerPoseBoard(s, now, playing);
+        PoseEyeTick(s);
         if (s.Hidden) return;
         var view = TunerViewOf(s, false);
         long animStart = System.Diagnostics.Stopwatch.GetTimestamp();
         TickTunerAnimator(s, now, playing);
-        TickTunerStaging(s, now, playing);
-        TickTunerPoseBoard(s, now, playing);
         if (view != null)
         {
             view.Stats.Ticks++;

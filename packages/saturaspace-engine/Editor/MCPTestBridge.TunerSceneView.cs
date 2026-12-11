@@ -777,6 +777,14 @@ public static partial class MCPTestBridge
         view = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.Inverse(Matrix4x4.TRS(s.CamPos, s.CamRot, Vector3.one));
         float aspect = (float)w / h;
         proj = TunerProjection(s.Fov, s.Ortho, aspect, s.Near, s.Far, s.OrthoClip);
+        TunerShift(s, ref proj);
+    }
+
+    static void TunerShift(TunerSession s, ref Matrix4x4 proj)
+    {
+        if (s.Ortho > 0f || s.Shift == Vector2.zero) return;
+        proj.m02 = -s.Shift.x;
+        proj.m12 = -s.Shift.y;
     }
 
     static Matrix4x4 TunerProjection(float fov, float ortho, float aspect, float near, float far, bool orthoClip)

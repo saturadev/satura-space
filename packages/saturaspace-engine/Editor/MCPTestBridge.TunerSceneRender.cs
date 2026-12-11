@@ -433,7 +433,7 @@ public static partial class MCPTestBridge
         cam.farClipPlane = s.Far;
         cam.aspect = (float)w / h;
         cam.ResetWorldToCameraMatrix();
-        if (s.Ortho > 0f && !s.OrthoClip) cam.projectionMatrix = proj;
+        if ((s.Ortho > 0f && !s.OrthoClip) || (s.Ortho <= 0f && s.Shift != Vector2.zero)) cam.projectionMatrix = proj;
         else cam.ResetProjectionMatrix();
         var prefab = ActiveTunerPrefab(s);
         bool lighting = prefab != null && Unsupported.SetOverrideLightingSettings(prefab.Scene);

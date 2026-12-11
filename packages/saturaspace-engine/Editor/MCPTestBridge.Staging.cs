@@ -198,6 +198,19 @@ public static partial class MCPTestBridge
         }
     }
 
+    static readonly HashSet<string> _stagingBlocksWarned = new HashSet<string>();
+
+    static void WarnStagingBlocks()
+    {
+        foreach (var staging in SaturaHandles.LiveStagings())
+        {
+            if (!_stagingBlocksWarned.Add(SaturaStaging.PathOf(staging.transform))) continue;
+            var loose = SaturaPrototype.Unpainted(staging.gameObject);
+            if (loose.Count == 0) continue;
+            Debug.LogWarning("[Satura] Staging " + staging.name + ": " + loose.Count + " block(s) without the prototype material (" + string.Join(", ", loose.Take(6).Select(r => r.name)) + "). Staging blocks use SaturaPrototype: SaturaPrototype.Paint(block, color), or SaturaPrototype.Block(...) for a new one.", staging);
+        }
+    }
+
     static bool HandleTunerStaging(int id, string cmd, string line, ControlClient from)
     {
         if (cmd != "tuner/staging") return false;
@@ -224,6 +237,7 @@ public static partial class MCPTestBridge
                 SessionState.SetString(SS_STAGING_OPEN, string.Join("\n", StagingOpen()));
                 _stagingSent.Remove(s.Name);
                 _poseSent.Remove(s.Name);
+                WarnStagingBlocks();
                 break;
             case "close":
                 StagingOpen().Remove(s.Name);

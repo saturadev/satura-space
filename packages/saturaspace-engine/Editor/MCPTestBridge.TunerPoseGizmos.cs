@@ -35,6 +35,7 @@ public static partial class MCPTestBridge
             public Vector3 at, from, axis;
             public float r, radius;
             public bool line, ring;
+            public Vector3[] quad;
         }
 
         sealed class Item
@@ -43,12 +44,15 @@ public static partial class MCPTestBridge
             public Color c;
             public SaturaPoseFrame f;
             public object val;
-            public bool ok, behind, tagLeft, shown;
-            public Vector3 anchor;
+            public bool ok, behind, shown, laid, flat;
+            public int slot;
+            public Vector3 anchor, normal;
             public Vector2 gui;
             public Rect tag;
             public string name, value, say;
+            public float valueW, zoom = 1f;
             public readonly List<Part> parts = new List<Part>();
+            public readonly List<Vector2> arms = new List<Vector2>();
             public bool Widget => h.Kind == SaturaPoseKind.Number || h.Kind == SaturaPoseKind.Toggle;
         }
 
@@ -64,21 +68,42 @@ public static partial class MCPTestBridge
         sealed class Dot
         {
             public string id, title;
+            public Vector3 world;
             public Vector2 gui;
+            public Rect label;
+            public Color c;
+        }
+
+        struct Grip
+        {
+            public Vector2 at;
+            public float r;
+            public Color c;
+            public bool hot;
+        }
+
+        struct Note
+        {
+            public Vector2 at;
+            public string text;
             public Color c;
         }
 
         static readonly Color[] Palette = { Hex("#ff8a5c"), Hex("#ffd43b"), Hex("#63e6be"), Hex("#74c0fc"), Hex("#e599f7"), Hex("#a9e34b"), Hex("#ffa8a8"), Hex("#66d9e8"), Hex("#ffc078"), Hex("#b197fc"), Hex("#8ce99a"), Hex("#faa2c1") };
         static readonly Color[] AxisColor = { new Color(1f, 0.42f, 0.42f), new Color(0.41f, 0.86f, 0.49f), new Color(0.36f, 0.62f, 1f) };
         static readonly Color Ink = new Color(0.91f, 0.93f, 0.96f);
+        static readonly Color Dark = new Color(0.06f, 0.07f, 0.09f);
 
         static readonly List<Item> items = new List<Item>();
         static readonly List<Dot> dots = new List<Dot>();
         static readonly List<Rect> placed = new List<Rect>();
+        static readonly List<Grip> knobs = new List<Grip>();
+        static readonly List<Note> notes = new List<Note>();
         static readonly List<Vector3> arcPoints = new List<Vector3>();
         static readonly Dictionary<string, float> widths = new Dictionary<string, float>();
+        static readonly Dictionary<string, float> valueWidths = new Dictionary<string, float>();
         static readonly GUIContent content = new GUIContent();
-        static string selId, lastHover, hoverPart, lastThrown;
+        static string selId, lastHover, lastPart, hoverPart, lastThrown;
         static Drag drag;
         static Item hover;
         static Dot dotHover;
@@ -86,8 +111,11 @@ public static partial class MCPTestBridge
         static Event ev;
         static Camera cam;
         static float viewW = 400f, viewH = 600f;
+        static int movers;
+        static float dim = 1f;
+        static char wideDigit;
         static Vector2 mouse;
-        static GUIStyle small, bold;
+        static GUIStyle small, bold, tiny;
         static FieldInfo previousNearest;
         static bool previousLooked;
         const int ControlId = 0x5C0051A1;
@@ -177,12 +205,13 @@ public static partial class MCPTestBridge
             small = new GUIStyle { fontSize = 10, alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
             small.normal.textColor = Color.white;
             bold = new GUIStyle(small) { fontSize = 11, fontStyle = FontStyle.Bold };
+            tiny = new GUIStyle(small) { fontSize = 9 };
         }
 
         static float TW(string text, GUIStyle st)
         {
             if (string.IsNullOrEmpty(text)) return 0f;
-            string key = (st == bold ? "b" : "s") + text;
+            string key = (st == bold ? "b" : st == tiny ? "t" : "s") + text;
             if (!widths.TryGetValue(key, out float w))
             {
                 content.text = text;
@@ -213,17 +242,28 @@ public static partial class MCPTestBridge
             GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, c, width, radius);
         }
 
+        static void Disc(Vector2 m, float radius, Color c) => Fill(new Rect(m.x - radius, m.y - radius, radius * 2f, radius * 2f), c, radius);
+
         static void Line2D(Color c, float width, params Vector3[] points)
         {
             Handles.color = c;
             Handles.DrawAAPolyLine(width, points);
         }
 
+        static void Diamond(Vector2 m, float r, Color c)
+        {
+            Handles.color = c;
+            Handles.DrawAAConvexPolygon(new Vector3(m.x, m.y - r), new Vector3(m.x + r, m.y), new Vector3(m.x, m.y + r), new Vector3(m.x - r, m.y));
+        }
+
         static Color Hex(string hex) => ColorUtility.TryParseHtmlString(hex, out var c) ? c : Color.white;
         static Color A(Color c, float a) => new Color(c.r, c.g, c.b, a);
+        static Color Lit(Color c) => Color.Lerp(c, Color.white, 0.5f);
+        static Color Tone(Color c) => dim >= 1f ? c : new Color(c.r, c.g, c.b, c.a * dim);
         static float Num(object v) => v is float f ? f : v is int i ? i : v is bool b ? (b ? 1f : 0f) : 0f;
         static Vector3 Local(SaturaPoseFrame f, Vector3 v) => f.Origin + f.Rotation * Vector3.Scale(v, f.Scale);
         static float Or1(float v) => Mathf.Abs(v) < 1e-9f ? 1f : v;
+        static Vector3 Unit(int i) => i == 0 ? Vector3.right : i == 1 ? Vector3.up : Vector3.forward;
 
         static Vector3 ToLocal(SaturaPoseFrame f, Vector3 world)
         {
@@ -231,13 +271,26 @@ public static partial class MCPTestBridge
             return new Vector3(l.x / Or1(f.Scale.x), l.y / Or1(f.Scale.y), l.z / Or1(f.Scale.z));
         }
 
-        static Vector3 Axis(SaturaPoseFrame f, int i) => f.Rotation * ((i == 0 ? Vector3.right : i == 1 ? Vector3.up : Vector3.forward) * (f.Scale[i] < 0f ? -1f : 1f));
+        static Vector3 Axis(SaturaPoseFrame f, int i) => f.Rotation * (Unit(i) * (f.Scale[i] < 0f ? -1f : 1f));
 
         static float Px(Vector3 p)
         {
             if (cam.orthographic) return cam.orthographicSize * 2f / viewH;
             float d = Vector3.Dot(p - cam.transform.position, cam.transform.forward);
             return Mathf.Max(d, 0.02f) * 2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / viewH;
+        }
+
+        static Vector3 ViewDir(Vector3 p)
+        {
+            if (cam.orthographic) return cam.transform.forward;
+            var d = p - cam.transform.position;
+            return d.sqrMagnitude < 1e-10f ? cam.transform.forward : d.normalized;
+        }
+
+        static Vector3 Side(Vector3 dir, Vector3 at)
+        {
+            var s = Vector3.Cross(dir, ViewDir(at));
+            return s.sqrMagnitude < 1e-8f ? cam.transform.up : s.normalized;
         }
 
         static float DirLength(SaturaPoseFrame f) => Mathf.Clamp(Px(f.Origin) * 46f, 0.03f, 0.14f);
@@ -249,11 +302,19 @@ public static partial class MCPTestBridge
             return f.Origin + f.Rotation * (l.normalized * length);
         }
 
+        static Vector3 DirAt(SaturaPoseFrame f, float turn, float lift, float length)
+        {
+            float a = turn * Mathf.Deg2Rad, e = lift * Mathf.Deg2Rad;
+            return DirTip(f, new Vector3(Mathf.Sin(a) * Mathf.Cos(e), Mathf.Sin(e), Mathf.Cos(a) * Mathf.Cos(e)), length);
+        }
+
         static Vector3 AngleAt(SaturaPoseFrame f, float deg)
         {
             float r = Mathf.Abs(f.Scale.x) < 1e-6f ? 0.15f : f.Scale.x, a = deg * (f.Scale.y < 0f ? -1f : 1f) * Mathf.Deg2Rad;
             return f.Origin + f.Rotation * new Vector3(Mathf.Sin(a) * r, 0f, Mathf.Cos(a) * r);
         }
+
+        static Vector3 RayAt(SaturaPoseFrame f, float v) => f.Origin + f.Rotation * Vector3.forward * (v * Or1(f.Scale.x));
 
         static Vector3 RingAt(Part p, float deg)
         {
@@ -277,7 +338,9 @@ public static partial class MCPTestBridge
             return best;
         }
 
-        static bool Full(Item it) => items.Count <= 6 || it.h.Id == selId || hover == it;
+        static bool Focused(Item it) => hover != null ? hover == it : it.h.Id == selId;
+
+        static bool Opens(string id) => id == selId || id == lastHover;
 
         static void Collect()
         {
@@ -295,17 +358,20 @@ public static partial class MCPTestBridge
                 {
                     if (h.Box) continue;
                     var was = items.FirstOrDefault(i => i.h.Id == h.Id);
-                    fresh.Add(new Item { h = h, c = Palette[n++ % Palette.Length], tag = was != null ? was.tag : default(Rect), shown = was != null && was.shown, tagLeft = was != null && was.tagLeft });
+                    fresh.Add(new Item { h = h, c = Palette[n++ % Palette.Length], tag = was != null ? was.tag : default(Rect), shown = was != null && was.shown, laid = was != null && was.laid, slot = was != null ? was.slot : 0 });
                 }
             }
             items.Clear();
             items.AddRange(fresh);
             if (drag != null && !items.Any(i => i.h.Id == drag.id)) drag = null;
+            movers = items.Count(i => i.h.Kind == SaturaPoseKind.Point || i.h.Kind == SaturaPoseKind.Transform);
             foreach (var it in items) Place(it);
             LayoutTags();
 
             if (board != null && !editable && PoseRunning(board))
-                foreach (var k in board.Keys)
+            {
+                placed.Clear();
+                foreach (var k in board.Ordered())
                 {
                     if (!k.Holdable || k.Mark == null || k.Wrap) continue;
                     Vector3? at = null;
@@ -313,8 +379,26 @@ public static partial class MCPTestBridge
                     catch { }
                     if (at == null) continue;
                     var p = HandleUtility.WorldToGUIPointWithDepth(at.Value);
-                    if (p.z > 0.01f) dots.Add(new Dot { id = k.Id, title = k.Title, gui = p, c = string.IsNullOrEmpty(k.Color) ? Color.white : Hex(k.Color) });
+                    if (p.z <= 0.01f) continue;
+                    var d = new Dot { id = k.Id, title = k.Title, world = at.Value, gui = p, c = string.IsNullOrEmpty(k.Color) ? Color.white : Hex(k.Color) };
+                    var r = new Rect(p.x + 10f, p.y - 7f, TW(d.title, tiny) + 10f, 14f);
+                    for (int guard = 0; guard < 20; guard++)
+                    {
+                        bool hit = false;
+                        foreach (var q in placed)
+                            if (r.Overlaps(q))
+                            {
+                                r.y = q.yMax + 1f;
+                                hit = true;
+                                break;
+                            }
+                        if (!hit) break;
+                    }
+                    d.label = r;
+                    placed.Add(r);
+                    dots.Add(d);
                 }
+            }
 
             if (drag != null)
             {
@@ -323,39 +407,39 @@ public static partial class MCPTestBridge
             }
             else
             {
+                float best = 1e9f;
                 foreach (var it in items)
-                    if (it.ok && !it.behind && it.shown && it.tag.Contains(mouse))
-                    {
-                        hover = it;
-                        hoverPart = it.Widget ? "widget" : "tag";
-                        break;
-                    }
-                if (hover == null)
                 {
-                    float best = 1e9f;
-                    foreach (var it in items)
+                    if (!it.ok || it.behind) continue;
+                    foreach (var p in it.parts)
                     {
-                        if (!it.ok || it.behind) continue;
-                        foreach (var p in it.parts)
+                        Vector2 a = HandleUtility.WorldToGUIPoint(p.at);
+                        float d = p.ring ? RingDistance(p) : p.line ? HandleUtility.DistancePointToLineSegment(mouse, HandleUtility.WorldToGUIPoint(p.from), a) : (a - mouse).magnitude;
+                        if (d >= p.r) continue;
+                        d -= (p.name == "main" ? 4f : 0f) + (it.h.Id == selId ? 6f : 0f) + (it.h.Id == lastHover && p.name == lastPart ? 3f : 0f);
+                        if (d < best)
                         {
-                            Vector2 a = HandleUtility.WorldToGUIPoint(p.at);
-                            float d = p.ring ? RingDistance(p) : p.line ? HandleUtility.DistancePointToLineSegment(mouse, HandleUtility.WorldToGUIPoint(p.from), a) : (a - mouse).magnitude;
-                            if (d >= p.r) continue;
-                            d -= (p.name == "main" ? 4f : 0f) + (it.h.Id == selId ? 100f : 0f);
-                            if (d < best)
-                            {
-                                best = d;
-                                hover = it;
-                                hoverPart = p.name;
-                            }
+                            best = d;
+                            hover = it;
+                            hoverPart = p.name;
                         }
                     }
                 }
                 if (hover == null)
+                    foreach (var it in items)
+                        if (it.ok && !it.behind && it.shown && it.tag.Contains(mouse))
+                        {
+                            hover = it;
+                            hoverPart = it.Widget ? "widget" : "tag";
+                            break;
+                        }
+                if (hover == null)
                     foreach (var d in dots)
-                        if ((d.gui - mouse).magnitude < 9f) dotHover = d;
+                        if ((d.gui - mouse).magnitude < 11f || d.label.Contains(mouse)) dotHover = d;
             }
-            string hint = hover != null ? Describe(hover, hoverPart) : dotHover != null ? "The working point at key pose \u201C" + dotHover.title + "\u201D on the last pass. Click to hold there." : "";
+            lastHover = hover != null ? hover.h.Id : null;
+            lastPart = hoverPart;
+            string hint = hover != null ? Describe(hover, hoverPart) : dotHover != null ? "Key pose mark: where the working point was at \u201C" + dotHover.title + "\u201D on the last pass. Click to hold there." : "";
             if (hint != (_poseHint ?? ""))
             {
                 _poseHint = hint;
@@ -366,7 +450,9 @@ public static partial class MCPTestBridge
         static void Place(Item it)
         {
             it.parts.Clear();
+            it.arms.Clear();
             it.ok = false;
+            it.flat = false;
             var h = it.h;
             try
             {
@@ -393,41 +479,83 @@ public static partial class MCPTestBridge
                 case SaturaPoseKind.Point:
                 case SaturaPoseKind.Transform:
                 {
-                    var p = h.Kind == SaturaPoseKind.Transform ? h.Target.position : Local(f, (Vector3)it.val);
+                    bool tr = h.Kind == SaturaPoseKind.Transform;
+                    var p = tr ? h.Target.position : Local(f, (Vector3)it.val);
                     float u = Px(p);
+                    string axes = tr ? "xyz" : h.AxesText ?? "xyz";
+                    bool open = movers <= 4 || Opens(h.Id);
                     it.anchor = p;
-                    it.parts.Add(new Part { name = "main", at = p, r = 13f });
-                    if (items.Count <= 6 || h.Id == selId || lastHover == h.Id || h.Kind == SaturaPoseKind.Transform)
+                    it.parts.Add(new Part { name = "main", at = p, r = 14f });
+                    foreach (char a in axes)
                     {
-                        foreach (char a in h.Kind == SaturaPoseKind.Transform ? "xyz" : h.AxesText ?? "xyz")
+                        int ai = "xyz".IndexOf(a);
+                        if (ai < 0) continue;
+                        var dir = Axis(f, ai);
+                        it.arms.Add(HandleUtility.WorldToGUIPoint(p + dir * u * 54f));
+                        if (open) it.parts.Add(new Part { name = a.ToString(), at = p + dir * u * 50f, from = p + dir * u * 14f, r = 10f, line = true });
+                    }
+                    if (!tr && axes.Length == 2 && Opens(h.Id))
+                    {
+                        int i0 = "xyz".IndexOf(axes[0]), i1 = "xyz".IndexOf(axes[1]);
+                        if (i0 >= 0 && i1 >= 0 && i0 != i1)
                         {
-                            int ai = "xyz".IndexOf(a);
-                            if (ai < 0) continue;
-                            var dir = Axis(f, ai);
-                            it.parts.Add(new Part { name = a.ToString(), at = p + dir * u * 52f, from = p + dir * u * 14f, r = 9f, line = true });
+                            Vector3 a0 = Axis(f, i0) * u, a1 = Axis(f, i1) * u;
+                            it.parts.Add(new Part { name = "plane", at = p + (a0 + a1) * 19f, r = 10f, quad = new[] { p + (a0 + a1) * 12f, p + a0 * 26f + a1 * 12f, p + (a0 + a1) * 26f, p + a0 * 12f + a1 * 26f } });
                         }
                     }
-                    if (h.Kind == SaturaPoseKind.Transform && (items.Count <= 3 || h.Id == selId || lastHover == h.Id))
+                    if (tr && (movers <= 3 || Opens(h.Id)))
                         for (int i = 0; i < 3; i++)
-                            it.parts.Add(new Part { name = "r" + "xyz"[i], at = p, axis = h.Target.rotation * (i == 0 ? Vector3.right : i == 1 ? Vector3.up : Vector3.forward), radius = u * 70f, r = 7f, ring = true });
+                            it.parts.Add(new Part { name = "r" + "xyz"[i], at = p, axis = h.Target.rotation * Unit(i), radius = u * 66f, r = 8f, ring = true });
                     break;
                 }
                 case SaturaPoseKind.Direction:
                     it.anchor = DirTip(f, (Vector3)it.val, DirLength(f));
-                    it.parts.Add(new Part { name = "main", at = it.anchor, r = 13f });
+                    it.parts.Add(new Part { name = "main", at = it.anchor, r = 15f });
+                    it.arms.Add(HandleUtility.WorldToGUIPoint(f.Origin));
                     break;
                 case SaturaPoseKind.Angle:
+                {
                     it.anchor = AngleAt(f, Num(it.val));
-                    it.parts.Add(new Part { name = "main", at = it.anchor, r = 13f });
+                    it.parts.Add(new Part { name = "main", at = it.anchor, r = 14f });
+                    it.arms.Add(HandleUtility.WorldToGUIPoint(f.Origin));
+                    float lo = Mathf.Min(Mathf.Min(h.Min, h.Max), 0f), hi = Mathf.Max(Mathf.Max(h.Min, h.Max), 0f);
+                    int n = Mathf.Clamp(Mathf.CeilToInt((hi - lo) / 30f), 1, 12);
+                    for (int i = 0; i <= n; i++) it.arms.Add(HandleUtility.WorldToGUIPoint(AngleAt(f, Mathf.Lerp(lo, hi, i / (float)n))));
                     break;
+                }
                 case SaturaPoseKind.Distance:
-                    it.anchor = f.Origin + f.Rotation * Vector3.forward * (Num(it.val) * Or1(f.Scale.x));
-                    it.parts.Add(new Part { name = "main", at = it.anchor, r = 13f });
+                    if (h.IsThreshold)
+                    {
+                        float reach = Mathf.Max(Mathf.Abs(h.Max), Mathf.Abs(h.Min)) * Mathf.Abs(Or1(f.Scale.x)), want = Px(f.Origin) * 90f;
+                        it.zoom = reach > 1e-9f && reach < want ? Nice(want / reach) : 1f;
+                        f.Scale.x = Or1(f.Scale.x) * it.zoom;
+                        it.f = f;
+                    }
+                    it.anchor = RayAt(f, Num(it.val));
+                    it.parts.Add(new Part { name = "main", at = it.anchor, r = 14f });
+                    it.arms.Add(HandleUtility.WorldToGUIPoint(f.Origin));
+                    it.arms.Add(HandleUtility.WorldToGUIPoint(RayAt(f, h.Min)));
+                    it.arms.Add(HandleUtility.WorldToGUIPoint(RayAt(f, h.Max)));
+                    if (h.IsThreshold)
+                    {
+                        float radius = (it.anchor - f.Origin).magnitude;
+                        it.parts.Add(new Part { name = "ring", at = f.Origin, axis = cam.transform.forward, radius = radius, r = 7f, ring = true });
+                        for (int i = 0; i < 4; i++) it.arms.Add(HandleUtility.WorldToGUIPoint(f.Origin + (i < 2 ? cam.transform.right : cam.transform.up) * (radius * (i % 2 == 0 ? 1f : -1f))));
+                    }
                     break;
                 case SaturaPoseKind.Surface:
+                {
                     it.anchor = f.Origin;
-                    it.parts.Add(new Part { name = "main", at = it.anchor, r = 15f });
+                    it.parts.Add(new Part { name = "main", at = it.anchor, r = 18f });
+                    var from = cam.transform.position;
+                    var to = it.anchor - from;
+                    if (!cam.orthographic && to.sqrMagnitude > 1e-6f && Physics.Raycast(from, to.normalized, out var hit, to.magnitude + 0.1f, ~(1 << 2), QueryTriggerInteraction.Ignore) && (hit.point - it.anchor).magnitude < 0.05f)
+                    {
+                        it.normal = hit.normal;
+                        it.flat = true;
+                    }
                     break;
+                }
                 default:
                     it.anchor = f.Origin;
                     break;
@@ -436,6 +564,84 @@ public static partial class MCPTestBridge
             it.gui = gp;
             it.behind = gp.z <= 0.01f;
             it.ok = true;
+        }
+
+        static string Template(SaturaPoseHandle h)
+        {
+            switch (h.Kind)
+            {
+                case SaturaPoseKind.Point:
+                case SaturaPoseKind.Transform:
+                    return string.Join(" \u00B7 ", (h.Kind == SaturaPoseKind.Transform ? "xyz" : h.AxesText ?? "xyz").Select(a => "\u221288.8")) + UnitOf(h);
+                case SaturaPoseKind.Direction: return "\u2194 \u2212188\u00B0  \u2195 \u221288\u00B0";
+                case SaturaPoseKind.Toggle: return "off";
+                default:
+                {
+                    string a = Format(h, h.Min), b = Format(h, h.Max);
+                    return a.Length > b.Length ? a : b;
+                }
+            }
+        }
+
+        static string Widest(string text)
+        {
+            if (wideDigit == '\0')
+            {
+                float most = 0f;
+                for (char d = '0'; d <= '9'; d++)
+                {
+                    float w = TW(d.ToString(), bold);
+                    if (w > most)
+                    {
+                        most = w;
+                        wideDigit = d;
+                    }
+                }
+            }
+            var chars = text.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+                if (chars[i] >= '0' && chars[i] <= '9') chars[i] = wideDigit;
+            return new string(chars);
+        }
+
+        static float ValueWidth(Item it)
+        {
+            float w = TW(it.value, bold);
+            if (!valueWidths.TryGetValue(it.h.Id, out float best))
+            {
+                if (valueWidths.Count > 2000) valueWidths.Clear();
+                best = TW(Widest(Template(it.h)), bold);
+            }
+            if (w > best) best = w;
+            valueWidths[it.h.Id] = best;
+            return best;
+        }
+
+        static Rect Slot(Item it, int slot, float w, float hgt)
+        {
+            bool left = (slot & 1) == 1;
+            int level = slot >> 1, k = (level + 1) / 2;
+            float dy = level == 0 ? 0f : (level % 2 == 1 ? k : -k) * (hgt + 4f), gap = level == 0 ? (it.Widget ? 14f : 18f) : 10f;
+            return new Rect(left ? it.gui.x - gap - w : it.gui.x + gap, it.gui.y - hgt / 2f + dy, w, hgt);
+        }
+
+        static bool Free(Rect r, Item own, bool strict)
+        {
+            if (r.x < 4f || r.y < 4f || r.xMax > viewW - 4f || r.yMax > viewH - 4f) return false;
+            foreach (var p in placed)
+                if (r.x < p.xMax + 2f && r.xMax + 2f > p.x && r.y < p.yMax + 2f && r.yMax + 2f > p.y) return false;
+            var wide = new Rect(r.x - 10f, r.y - 10f, r.width + 20f, r.height + 20f);
+            foreach (var it in items)
+            {
+                if (!it.ok || it.behind) continue;
+                if (it != own && !it.Widget && wide.Contains(it.gui)) return false;
+                if (!strict) continue;
+                var near = new Rect(r.x - 4f, r.y - 4f, r.width + 8f, r.height + 8f);
+                foreach (var tip in it.arms)
+                    for (int i = 1; i <= 4; i++)
+                        if (near.Contains(Vector2.Lerp(it.gui, tip, i / 4f))) return false;
+            }
+            return true;
         }
 
         static void LayoutTags()
@@ -450,35 +656,34 @@ public static partial class MCPTestBridge
             foreach (var it in items.Where(i => i.ok && !i.behind).OrderBy(i => i.gui.y))
             {
                 var h = it.h;
-                it.shown = _poseLabels || it.Widget || h.Id == selId || h.Id == lastHover;
-                if (!it.shown)
-                {
-                    it.tag = default(Rect);
-                    continue;
-                }
-                it.name = h.Label != null && h.Label.Length > 36 ? h.Label.Substring(0, 35) + "\u2026" : h.Label ?? "";
+                it.shown = _poseLabels || it.Widget || Opens(h.Id);
+                it.name = h.Label != null && h.Label.Length > 30 ? h.Label.Substring(0, 29).TrimEnd() + "\u2026" : h.Label ?? "";
                 it.value = Format(h, it.val);
-                float lead = h.Kind == SaturaPoseKind.Number ? 24f : h.Kind == SaturaPoseKind.Toggle ? 30f : 14f;
-                float w = lead + TW(it.name, small) + (it.value.Length > 0 ? 6f + TW(it.value, bold) : 0f) + 8f, hgt = it.Widget ? 22f : 18f;
-                float x = it.gui.x + 16f, y = it.gui.y - hgt / 2f;
-                it.tagLeft = it.gui.x < middle ? it.gui.x - 16f - w > 4f : x + w > viewW - 4f;
-                if (it.tagLeft) x = it.gui.x - 16f - w;
-                x = Mathf.Max(4f, x);
-                y = Mathf.Clamp(y, 4f, viewH - hgt - 4f);
-                for (int guard = 0; guard < 40; guard++)
+                it.valueW = it.value.Length > 0 ? ValueWidth(it) : 0f;
+                float lead = h.Kind == SaturaPoseKind.Number ? 17f : h.Kind == SaturaPoseKind.Toggle ? 33f : 13f, trail = h.Kind == SaturaPoseKind.Number ? 17f : 9f;
+                float w = lead + TW(it.name, small) + (it.valueW > 0f ? 6f + it.valueW : 0f) + trail, hgt = h.Kind == SaturaPoseKind.Number ? 25f : it.Widget ? 22f : 18f;
+                int side = (it.gui.x < middle ? it.gui.x - 18f - w > 4f : it.gui.x + 18f + w > viewW - 4f) ? 1 : 0;
+                int chosen = -1;
+                if (it.laid && (drag != null || Free(Slot(it, it.slot, w, hgt), it, false))) chosen = it.slot;
+                for (int level = 0; level <= 12 && chosen < 0; level++)
+                    for (int s = 0; s < 2 && chosen < 0; s++)
+                        if (Free(Slot(it, level * 2 + (s == 0 ? side : 1 - side), w, hgt), it, true)) chosen = level * 2 + (s == 0 ? side : 1 - side);
+                for (int level = 0; level <= 12 && chosen < 0; level++)
+                    for (int s = 0; s < 2 && chosen < 0; s++)
+                        if (Free(Slot(it, level * 2 + (s == 0 ? side : 1 - side), w, hgt), it, false)) chosen = level * 2 + (s == 0 ? side : 1 - side);
+                var r = Slot(it, chosen < 0 ? side : chosen, w, hgt);
+                if (chosen < 0)
                 {
-                    bool hit = false;
-                    foreach (var p in placed)
-                        if (x < p.xMax + 2f && x + w + 2f > p.x && y < p.yMax + 2f && y + hgt + 2f > p.y)
-                        {
-                            y = p.yMax + 3f;
-                            hit = true;
-                            break;
-                        }
-                    if (!hit) break;
+                    r.x = Mathf.Clamp(r.x, 4f, Mathf.Max(4f, viewW - w - 4f));
+                    r.y = Mathf.Clamp(r.y, 4f, Mathf.Max(4f, viewH - hgt - 4f));
                 }
-                it.tag = new Rect(x, y, w, hgt);
-                placed.Add(it.tag);
+                else
+                {
+                    it.slot = chosen;
+                    it.laid = true;
+                }
+                it.tag = r;
+                placed.Add(r);
             }
         }
 
@@ -490,7 +695,7 @@ public static partial class MCPTestBridge
             return span >= 50f ? 0 : span >= 5f ? 1 : 2;
         }
 
-        static string Unit(SaturaPoseHandle h) => string.IsNullOrEmpty(h.UnitText) ? "" : " " + h.UnitText;
+        static string UnitOf(SaturaPoseHandle h) => string.IsNullOrEmpty(h.UnitText) ? "" : " " + h.UnitText;
 
         static string Format(SaturaPoseHandle h, object val)
         {
@@ -501,7 +706,7 @@ public static partial class MCPTestBridge
                 {
                     var v = (Vector3)val;
                     string axes = h.Kind == SaturaPoseKind.Transform ? "xyz" : h.AxesText ?? "xyz";
-                    return string.Join(" \u00B7 ", axes.Select(a => N(v["xyz".IndexOf(a)] * h.Scale, 1))) + Unit(h);
+                    return string.Join(" \u00B7 ", axes.Select(a => N(v["xyz".IndexOf(a)] * h.Scale, 1))) + UnitOf(h);
                 }
                 case SaturaPoseKind.Direction:
                 {
@@ -511,54 +716,136 @@ public static partial class MCPTestBridge
                     return "\u2194 " + N(Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg, 0) + "\u00B0  \u2195 " + N(Mathf.Asin(Mathf.Clamp(v.y / len, -1f, 1f)) * Mathf.Rad2Deg, 0) + "\u00B0";
                 }
                 case SaturaPoseKind.Angle: return N(Num(val), 1) + "\u00B0";
-                case SaturaPoseKind.Distance: return N(Num(val) * h.Scale, Mathf.Abs(h.Max * h.Scale) <= 6f ? 2 : 1) + Unit(h);
-                case SaturaPoseKind.Number: return N(Num(val) * h.Scale, Digits(h)) + Unit(h);
+                case SaturaPoseKind.Distance: return N(Num(val) * h.Scale, Mathf.Abs(h.Max * h.Scale) <= 6f ? 2 : 1) + UnitOf(h);
+                case SaturaPoseKind.Number: return N(Num(val) * h.Scale, Digits(h)) + UnitOf(h);
                 case SaturaPoseKind.Toggle: return Num(val) > 0.5f ? "on" : "off";
             }
             return "";
         }
 
+        static string Sentence(string text)
+        {
+            text = (text ?? "").Trim();
+            while (text.EndsWith(".", StringComparison.Ordinal)) text = text.Substring(0, text.Length - 1);
+            return text.Length > 0 ? char.ToUpperInvariant(text[0]) + text.Substring(1) + ". " : "";
+        }
+
         static string Describe(Item it, string part)
         {
             var h = it.h;
-            string how;
+            string kind, how;
+            string axes = h.Kind == SaturaPoseKind.Transform ? "xyz" : h.AxesText ?? "xyz";
+            string from = string.IsNullOrEmpty(h.FromText) ? "" : " (" + h.FromText + ")";
             switch (h.Kind)
             {
                 case SaturaPoseKind.Point:
                 case SaturaPoseKind.Transform:
-                    how = part == "main" || part == "tag" ? "Drag the ball to move it in the screen plane; the arrows move it along one axis" + (h.Kind == SaturaPoseKind.Transform ? ", the rings rotate it" : "")
-                        : part != null && part.Length == 2 ? "Drag the ring to rotate around " + char.ToUpperInvariant(part[1])
-                        : "Drag along " + (part ?? "").ToUpperInvariant();
+                {
+                    bool tr = h.Kind == SaturaPoseKind.Transform;
+                    kind = tr ? "Transform" : "Point";
+                    string free = axes.Length == 2 ? "in the " + axes.ToUpperInvariant() + " plane" : axes.Length == 1 ? "along " + axes.ToUpperInvariant() : "freely";
+                    if (part != null && part.Length == 2 && part[0] == 'r') how = "Drag this ring to rotate around " + char.ToUpperInvariant(part[1]);
+                    else if (part != null && part.Length == 1) how = "Drag this arrow to move along " + part.ToUpperInvariant() + " only";
+                    else if (part == "plane") how = "Drag the square to move in the " + axes.ToUpperInvariant() + " plane";
+                    else how = "Drag the knob to move it " + free + ", an arrow to move along one axis" + (tr ? ", a ring to rotate" : ". The dotted lines lead back to its zero, the cross" + from);
                     break;
-                case SaturaPoseKind.Direction: how = "Drag the arrow tip to turn it"; break;
-                case SaturaPoseKind.Angle: how = "Drag the ball along the arc"; break;
-                case SaturaPoseKind.Distance: how = "Drag the ball along the line"; break;
-                case SaturaPoseKind.Number: how = "Drag right or up for more, left or down for less; Shift for finer steps"; break;
-                case SaturaPoseKind.Surface: how = "Drag it over the surfaces of the scene"; break;
-                default: how = "Click to switch"; break;
+                }
+                case SaturaPoseKind.Direction:
+                    kind = "Direction";
+                    how = "Drag the arrowhead to turn the arrow around its pivot, the small ring" + from + ". \u2194 is the turn sideways from the dotted zero line, \u2195 the lift from the level circle";
+                    break;
+                case SaturaPoseKind.Angle:
+                    kind = "Angle";
+                    how = "Drag the knob along the arc. The dotted line is 0\u00B0" + from + ", the thin arc is the allowed range, " + N(h.Min, 0) + "\u00B0 to " + N(h.Max, 0) + "\u00B0";
+                    break;
+                case SaturaPoseKind.Distance:
+                    if (h.IsThreshold)
+                    {
+                        kind = "Threshold";
+                        how = "Drag the knob or the ring to resize the tolerance around the cross" + from + ", " + Format(h, h.Min) + " to " + Format(h, h.Max) + (it.zoom > 1f ? ". The ring is drawn " + N(it.zoom, 0) + " times larger to be grabbed, the thin inner ring is its real size" : "") + ". The pose stays, the verdict changes" + (string.IsNullOrEmpty(it.say) ? "" : " (" + it.say + ")");
+                    }
+                    else
+                    {
+                        kind = "Distance";
+                        how = "Drag the knob along the ruler, " + Format(h, h.Min) + " to " + Format(h, h.Max) + ". The long tick is zero" + from;
+                    }
+                    break;
+                case SaturaPoseKind.Number:
+                    kind = "Number";
+                    how = "Drag the tag right for more, left for less, " + Format(h, h.Min) + " to " + Format(h, h.Max) + "; Shift for finer steps";
+                    break;
+                case SaturaPoseKind.Surface:
+                    kind = "Surface point";
+                    how = "Drag the target over the surfaces of the scene";
+                    break;
+                default:
+                    kind = "Toggle";
+                    how = "Click the tag to switch";
+                    break;
             }
             string value = Format(h, it.val);
-            string shows = h.IsThreshold ? " A threshold: the pose stays, the verdict changes" + (string.IsNullOrEmpty(it.say) ? "." : " (" + it.say + ").") : string.IsNullOrEmpty(it.say) ? "" : " " + it.say + ".";
-            return h.Label + (value.Length > 0 ? ": " + value : "") + (string.IsNullOrEmpty(h.HintText) ? "" : " \u2014 " + h.HintText) + ". " + how + "." + shows;
+            string says = h.IsThreshold || string.IsNullOrEmpty(it.say) ? "" : " " + Sentence(it.say).TrimEnd();
+            return kind + ": " + Sentence(h.Label + (value.Length > 0 ? " = " + value : "")) + Sentence(h.HintText) + how + "." + says;
         }
 
-        static void Ball(Vector3 p, float points, Color c)
+        static void Knob(Vector3 p, float radius, Color c, bool hot)
         {
-            Handles.color = c;
-            Handles.SphereHandleCap(0, p, Quaternion.identity, Px(p) * points, EventType.Repaint);
+            var g = HandleUtility.WorldToGUIPointWithDepth(p);
+            if (g.z > 0.01f) knobs.Add(new Grip { at = g, r = radius, c = Tone(c), hot = hot });
+        }
+
+        static void Say(Vector3 p, string text, Color c, Vector2 shift)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var g = HandleUtility.WorldToGUIPointWithDepth(p);
+            if (g.z > 0.01f) notes.Add(new Note { at = new Vector2(g.x, g.y) + shift, text = text, c = c });
+        }
+
+        static Vector2 Away(Vector3 from, Vector3 to, float points)
+        {
+            Vector2 d = HandleUtility.WorldToGUIPoint(to) - HandleUtility.WorldToGUIPoint(from);
+            return d.sqrMagnitude < 1e-6f ? new Vector2(0f, points) : d.normalized * points;
         }
 
         static void Cone(Vector3 p, Vector3 dir, float points, Color c)
         {
             if (dir.sqrMagnitude < 1e-10f) return;
-            Handles.color = c;
+            Handles.color = Tone(c);
             Handles.ConeHandleCap(0, p, Quaternion.LookRotation(dir), Px(p) * points, EventType.Repaint);
         }
 
         static void Line(Vector3 a, Vector3 b, Color c, float width)
         {
-            Handles.color = c;
+            Handles.color = Tone(c);
             Handles.DrawAAPolyLine(width, a, b);
+        }
+
+        static void Dotted(Vector3 a, Vector3 b, Color c)
+        {
+            Handles.color = Tone(c);
+            Handles.DrawDottedLine(a, b, 3f);
+        }
+
+        static void Circle(Vector3 centre, Vector3 normal, float radius, Color c, float width)
+        {
+            Handles.color = Tone(c);
+            Handles.DrawWireDisc(centre, normal, radius, width);
+        }
+
+        static void Cross(Vector3 p, Color c, float points)
+        {
+            float u = Px(p) * points;
+            Vector3 r = cam.transform.right * u, up = cam.transform.up * u;
+            Line(p - r, p + r, A(Color.black, 0.5f), 3.5f);
+            Line(p - up, p + up, A(Color.black, 0.5f), 3.5f);
+            Line(p - r, p + r, c, 1.5f);
+            Line(p - up, p + up, c, 1.5f);
+        }
+
+        static void Tick(Vector3 p, Vector3 side, float points, Color c, float width)
+        {
+            var s = side * (Px(p) * points);
+            Line(p - s, p + s, c, width);
         }
 
         static void Arc(SaturaPoseFrame f, float from, float to, Color c, float width)
@@ -566,8 +853,34 @@ public static partial class MCPTestBridge
             int n = Mathf.Max(2, Mathf.CeilToInt(Mathf.Abs(to - from) / 6f) + 1);
             arcPoints.Clear();
             for (int i = 0; i < n; i++) arcPoints.Add(AngleAt(f, from + (to - from) * i / (n - 1)));
+            Handles.color = Tone(c);
+            Handles.DrawAAPolyLine(width, arcPoints.ToArray());
+        }
+
+        static void Sweep(SaturaPoseFrame f, float length, float turn0, float lift0, float turn1, float lift1, Color c, float width)
+        {
+            int n = Mathf.Max(2, Mathf.CeilToInt(Mathf.Max(Mathf.Abs(turn1 - turn0), Mathf.Abs(lift1 - lift0)) / 6f) + 1);
+            arcPoints.Clear();
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)(n - 1);
+                arcPoints.Add(DirAt(f, Mathf.Lerp(turn0, turn1, t), Mathf.Lerp(lift0, lift1, t), length));
+            }
             Handles.color = c;
             Handles.DrawAAPolyLine(width, arcPoints.ToArray());
+        }
+
+        static float Nice(float v)
+        {
+            float pow = Mathf.Pow(10f, Mathf.Floor(Mathf.Log10(Mathf.Max(v, 1e-6f)))), m = v / pow;
+            return (m <= 1f ? 1f : m <= 2f ? 2f : m <= 5f ? 5f : 10f) * pow;
+        }
+
+        static float Step(float span, int most)
+        {
+            float raw = Mathf.Max(Mathf.Abs(span), 1e-6f) / most;
+            float pow = Mathf.Pow(10f, Mathf.Floor(Mathf.Log10(raw))), m = raw / pow;
+            return (m <= 1f ? 1f : m <= 2f ? 2f : m <= 5f ? 5f : 10f) * pow;
         }
 
         static void WorldDraw()
@@ -584,162 +897,299 @@ public static partial class MCPTestBridge
                 Handles.matrix = Matrix4x4.identity;
                 Handles.zTest = CompareFunction.Always;
             }
-            lastHover = hover != null ? hover.h.Id : null;
+            knobs.Clear();
+            notes.Clear();
+            for (int i = 1; i < dots.Count; i++) Dotted(dots[i - 1].world, dots[i].world, A(Color.white, 0.35f));
+            Item top = null;
+            dim = hover != null && !hover.Widget ? 0.4f : 1f;
             foreach (var it in items)
             {
                 if (!it.ok || it.behind || it.Widget) continue;
-                var h = it.h;
-                var f = it.f;
-                var c = it.c;
-                bool sel = hover == it || h.Id == selId, full = Full(it), hot = hover == it;
-                string part = hot ? hoverPart : null;
-                switch (h.Kind)
+                if (Focused(it)) top = it;
+                else Draw(it, false);
+            }
+            dim = 1f;
+            if (top != null) Draw(top, true);
+        }
+
+        static void Draw(Item it, bool focus)
+        {
+            var h = it.h;
+            var f = it.f;
+            var c = it.c;
+            bool hot = hover == it;
+            string part = hot ? hoverPart : null;
+            bool grip = part == "main" || part == "tag";
+            float knob = grip ? 8.5f : focus ? 7.5f : 6.5f;
+            var kc = c;
+            switch (h.Kind)
+            {
+                case SaturaPoseKind.Point:
+                case SaturaPoseKind.Transform:
                 {
-                    case SaturaPoseKind.Point:
-                    case SaturaPoseKind.Transform:
+                    var p = it.anchor;
+                    float u = Px(p);
+                    if (focus && h.Kind == SaturaPoseKind.Point)
                     {
-                        var p = it.anchor;
-                        if (h.Kind == SaturaPoseKind.Point)
+                        var v = (Vector3)it.val;
+                        var a = f.Origin;
+                        for (int i = 0; i < 3; i++)
                         {
-                            Handles.color = A(c, 0.6f);
-                            Handles.DrawDottedLine(f.Origin, p, 3f);
+                            var b = a + f.Rotation * (Unit(i) * (v[i] * f.Scale[i]));
+                            if ((b - a).sqrMagnitude > 1e-10f) Dotted(a, b, A(AxisColor[i], 0.85f));
+                            a = b;
                         }
-                        foreach (var a in it.parts)
+                        Cross(f.Origin, Ink, 5f);
+                        Say(f.Origin, string.IsNullOrEmpty(h.FromText) ? "0" : h.FromText, Ink, new Vector2(0f, 13f));
+                    }
+                    foreach (var a in it.parts)
+                    {
+                        bool on = part == a.name;
+                        if (a.ring)
                         {
-                            if (a.ring)
+                            var col = AxisColor["xyz".IndexOf(a.name[1])];
+                            var view = ViewDir(a.at);
+                            var prev = RingAt(a, 0f);
+                            for (int i = 1; i <= 48; i++)
                             {
-                                int ri = "xyz".IndexOf(a.name[1]);
-                                arcPoints.Clear();
-                                for (int i = 0; i <= 48; i++) arcPoints.Add(RingAt(a, i * 7.5f));
-                                Handles.color = part == a.name ? Color.white : A(AxisColor[ri], 0.85f);
-                                Handles.DrawAAPolyLine(part == a.name ? 4f : 2.5f, arcPoints.ToArray());
-                                continue;
+                                var next = RingAt(a, i * 7.5f);
+                                bool front = Vector3.Dot((prev + next) * 0.5f - a.at, view) <= 0f;
+                                Line(prev, next, on ? A(Lit(col), front ? 1f : 0.45f) : A(col, front ? 0.9f : 0.25f), on ? 4f : front ? 2.5f : 1.5f);
+                                prev = next;
                             }
-                            if (!a.line) continue;
-                            int ai = "xyz".IndexOf(a.name);
-                            var col = part == a.name ? Color.white : AxisColor[ai];
-                            Line(p, a.at, col, part == a.name ? 4f : 3f);
-                            Cone(a.at, a.at - p, 11f, col);
                         }
-                        Ball(p, part == "main" ? 17f : sel ? 15f : 12f, part == "main" ? Color.Lerp(c, Color.white, 0.45f) : c);
-                        break;
-                    }
-                    case SaturaPoseKind.Direction:
-                    {
-                        var tip = it.anchor;
-                        var dir = (tip - f.Origin).normalized;
-                        float u = Px(tip);
-                        Line(f.Origin, tip - dir * u * 6f, c, 3.5f);
-                        Cone(tip - dir * u * 5f, dir, 13f, hot ? Color.Lerp(c, Color.white, 0.45f) : c);
-                        Ball(f.Origin, 5f, A(c, 0.9f));
-                        if (hot) Ball(tip, 8f, Color.white);
-                        break;
-                    }
-                    case SaturaPoseKind.Angle:
-                    {
-                        float val = Num(it.val);
-                        if (full) Arc(f, h.Min, h.Max, A(c, 0.4f), 1.5f);
-                        Arc(f, 0f, val, c, 4f);
-                        if (full)
+                        else if (a.quad != null)
                         {
-                            Handles.color = A(c, 0.6f);
-                            Handles.DrawDottedLine(f.Origin, AngleAt(f, 0f), 3f);
+                            string axes = h.AxesText ?? "xyz";
+                            int third = "xyz".IndexOf("xyz".Replace(axes[0].ToString(), "").Replace(axes[1].ToString(), ""));
+                            var col = AxisColor[Mathf.Clamp(third, 0, 2)];
+                            Handles.color = Color.white;
+                            Handles.DrawSolidRectangleWithOutline(a.quad, A(col, on ? 0.5f : 0.16f), on ? Lit(col) : A(col, 0.85f));
                         }
-                        Line(f.Origin, it.anchor, A(c, 0.9f), 2f);
-                        Ball(it.anchor, hot ? 17f : sel ? 15f : 12f, hot ? Color.Lerp(c, Color.white, 0.45f) : c);
-                        break;
-                    }
-                    case SaturaPoseKind.Distance:
-                    {
-                        var dir = f.Rotation * Vector3.forward;
-                        float sc = Or1(f.Scale.x);
-                        if (full) Line(f.Origin + dir * (h.Min * sc), f.Origin + dir * (h.Max * sc), A(c, 0.4f), 1.5f);
-                        Line(f.Origin, it.anchor, c, 4f);
-                        Ball(f.Origin, 6f, A(c, 0.9f));
-                        if (h.IsThreshold)
+                        else if (a.line)
                         {
-                            Handles.color = A(c, 0.9f);
-                            Handles.DrawWireDisc(f.Origin, cam.transform.forward, Num(it.val), 2f);
+                            var col = AxisColor["xyz".IndexOf(a.name)];
+                            col = on ? Lit(col) : A(col, focus ? 1f : 0.8f);
+                            var dir = (a.at - p).normalized;
+                            Line(p + dir * u * 8f, a.at - dir * u * 6f, col, on ? 4f : focus ? 3f : 2.5f);
+                            Cone(a.at - dir * u * 4f, dir, on ? 14f : 11f, col);
                         }
-                        Ball(it.anchor, hot ? 17f : sel ? 15f : 12f, hot ? Color.Lerp(c, Color.white, 0.45f) : c);
-                        break;
                     }
-                    case SaturaPoseKind.Surface:
+                    Knob(p, knob, kc, grip);
+                    break;
+                }
+                case SaturaPoseKind.Direction:
+                {
+                    var tip = it.anchor;
+                    var o = f.Origin;
+                    var dir = (tip - o).normalized;
+                    float u = Px(tip), length = DirLength(f);
+                    if (focus)
                     {
-                        Handles.color = A(c, 0.9f);
-                        Handles.DrawWireDisc(it.anchor, cam.transform.forward, Px(it.anchor) * 16f, 2f);
-                        Ball(it.anchor, hot ? 15f : 11f, hot ? Color.white : c);
-                        break;
+                        var v = (Vector3)it.val;
+                        float len = v.magnitude;
+                        float turn = len < 1e-6f ? 0f : Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg, lift = len < 1e-6f ? 0f : Mathf.Asin(Mathf.Clamp(v.y / len, -1f, 1f)) * Mathf.Rad2Deg;
+                        Circle(o, ViewDir(o), length, A(c, 0.22f), 1f);
+                        Sweep(f, length, -180f, 0f, 0f, 0f, A(c, 0.4f), 1f);
+                        Sweep(f, length, 0f, 0f, 180f, 0f, A(c, 0.4f), 1f);
+                        Dotted(o, DirAt(f, 0f, 0f, length * 1.12f), A(Ink, 0.8f));
+                        if (Mathf.Abs(lift) > 0.5f) Dotted(o, DirAt(f, turn, 0f, length), A(c, 0.7f));
+                        Sweep(f, length, 0f, 0f, turn, 0f, A(c, 0.95f), 2f);
+                        Sweep(f, length, turn, 0f, turn, lift, A(c, 0.95f), 2f);
+                        Say(DirAt(f, 0f, 0f, length * 1.12f), string.IsNullOrEmpty(h.FromText) ? "0\u00B0" : h.FromText, Ink, Away(o, DirAt(f, 0f, 0f, length), 9f));
                     }
+                    Line(o, tip - dir * u * 9f, grip ? Lit(c) : c, grip ? 4.5f : focus ? 3.5f : 3f);
+                    Cone(tip - dir * u * 5f, dir, grip ? 17f : focus ? 14f : 13f, grip ? Lit(c) : c);
+                    Circle(o, ViewDir(o), Px(o) * 4f, A(Color.black, 0.5f), 3.5f);
+                    Circle(o, ViewDir(o), Px(o) * 4f, c, 1.5f);
+                    break;
+                }
+                case SaturaPoseKind.Angle:
+                {
+                    float val = Num(it.val);
+                    var o = f.Origin;
+                    if (focus)
+                    {
+                        var zero = AngleAt(f, 0f);
+                        var ahead = AngleAt(f, 1f);
+                        var n = f.Rotation * Vector3.up;
+                        float radius = (zero - o).magnitude, sign = Vector3.Dot(Vector3.Cross(n, zero - o), ahead - zero) >= 0f ? 1f : -1f;
+                        Handles.color = A(c, 0.1f);
+                        Handles.DrawSolidArc(o, n, zero - o, val * sign, radius);
+                        Arc(f, h.Min, h.Max, A(c, 0.5f), 1.5f);
+                        float span = Mathf.Abs(h.Max - h.Min), step = span <= 45f ? 5f : span <= 120f ? 15f : span <= 240f ? 30f : 45f;
+                        for (float a = Mathf.Ceil(Mathf.Min(h.Min, h.Max) / step) * step; a <= Mathf.Max(h.Min, h.Max) + 0.01f; a += step)
+                        {
+                            var at = AngleAt(f, a);
+                            Tick(at, (at - o).normalized, 2.5f, A(c, 0.6f), 1.5f);
+                        }
+                        foreach (float end in new[] { h.Min, h.Max })
+                        {
+                            var at = AngleAt(f, end);
+                            Tick(at, (at - o).normalized, 5.5f, A(c, 0.95f), 2f);
+                            if (Mathf.Abs(end) > 0.01f && span < 359f) Say(at, N(end, 0) + "\u00B0", c, Away(o, at, 15f));
+                        }
+                        Dotted(o, o + (zero - o) * 1.12f, A(Ink, 0.85f));
+                        Say(o + (zero - o) * 1.12f, string.IsNullOrEmpty(h.FromText) ? "0\u00B0" : h.FromText, Ink, Away(o, zero, 10f));
+                        Cross(o, A(Ink, 0.9f), 4f);
+                    }
+                    Arc(f, 0f, val, A(c, focus ? 1f : 0.85f), focus ? 4f : 2.5f);
+                    Line(o, it.anchor, A(c, focus ? 0.95f : 0.55f), focus ? 2f : 1.5f);
+                    Knob(it.anchor, knob, kc, grip);
+                    break;
+                }
+                case SaturaPoseKind.Distance:
+                {
+                    var o = f.Origin;
+                    var dir = f.Rotation * Vector3.forward * Mathf.Sign(Or1(f.Scale.x));
+                    var side = Side(dir, o);
+                    bool ring = part == "ring";
+                    if (h.IsThreshold)
+                    {
+                        var n = cam.transform.forward;
+                        float radius = (it.anchor - o).magnitude;
+                        Handles.color = Tone(A(c, hot ? 0.22f : 0.12f));
+                        Handles.DrawSolidDisc(o, n, radius);
+                        Circle(o, n, radius, A(Color.black, 0.4f), 4f);
+                        Circle(o, n, radius, ring || grip ? Lit(c) : A(c, focus ? 1f : 0.9f), ring || grip ? 3f : 2f);
+                        if (it.zoom > 1f)
+                        {
+                            Circle(o, n, radius / it.zoom, A(Ink, 0.9f), 1f);
+                            if (focus) Say(o + cam.transform.up * radius, "\u00D7" + N(it.zoom, 0), c, new Vector2(0f, -10f));
+                        }
+                        Cross(o, A(Ink, focus ? 0.95f : 0.75f), 3.5f);
+                        if (focus) Dotted(o, it.anchor, A(c, 0.9f));
+                    }
+                    if (focus && !h.IsThreshold)
+                    {
+                        Vector3 lo = RayAt(f, h.Min), hi = RayAt(f, h.Max);
+                        Line(lo, hi, A(c, 0.5f), 1.5f);
+                        float shown = Mathf.Abs(Or1(h.Scale)), step = Step((h.Max - h.Min) * shown, 10) / shown;
+                        for (float a = Mathf.Ceil(Mathf.Min(h.Min, h.Max) / step - 0.001f) * step; a <= Mathf.Max(h.Min, h.Max) + step * 0.001f; a += step) Tick(RayAt(f, a), side, 2.5f, A(c, 0.6f), 1.5f);
+                        Tick(lo, side, 5.5f, A(c, 0.95f), 2f);
+                        Tick(hi, side, 5.5f, A(c, 0.95f), 2f);
+                        var shift = Away(o, o + side * Px(o) * 20f, 14f);
+                        if (Mathf.Abs(h.Min) > 1e-6f) Say(lo, Format(h, h.Min), c, shift);
+                        Say(hi, Format(h, h.Max), c, shift);
+                    }
+                    if (!h.IsThreshold)
+                    {
+                        Line(o, it.anchor, A(c, focus ? 1f : 0.85f), focus ? 4f : 3f);
+                        Tick(o, side, 7f, A(Color.black, 0.5f), 4f);
+                        Tick(o, side, 7f, Ink, 2f);
+                    }
+                    Knob(it.anchor, knob, kc, grip);
+                    break;
+                }
+                case SaturaPoseKind.Surface:
+                {
+                    var p = it.anchor;
+                    var n = it.flat ? it.normal : -ViewDir(p);
+                    float u = Px(p), radius = u * (grip ? 18f : 15f);
+                    var a = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.forward).normalized;
+                    var b = Vector3.Cross(n, a);
+                    var col = grip ? Lit(c) : c;
+                    Handles.color = Tone(A(c, grip ? 0.22f : 0.12f));
+                    Handles.DrawSolidDisc(p, n, radius);
+                    Circle(p, n, radius, A(Color.black, 0.45f), 4f);
+                    Circle(p, n, radius, col, 2f);
+                    foreach (var d in new[] { a, -a, b, -b }) Line(p + d * radius * 0.6f, p + d * radius * 1.5f, col, 2f);
+                    if (it.flat) Line(p, p + n * u * 16f, A(col, 0.9f), 1.5f);
+                    Knob(p, grip ? 6f : 4.5f, col, grip);
+                    break;
                 }
             }
         }
 
-        static void Ring(Vector2 m, float radius, float from, float to, Color c, float width)
+        static void EyeFrameGui()
         {
-            int n = Mathf.Max(2, Mathf.CeilToInt(Mathf.Abs(to - from) / 15f) + 1);
-            var pts = new Vector3[n];
-            for (int i = 0; i < n; i++)
+            if (!_poseEyeFramed) return;
+            var r = new Rect(_poseEyeFrame.x * viewW, _poseEyeFrame.y * viewH, _poseEyeFrame.width * viewW, _poseEyeFrame.height * viewH);
+            var shade = new Color(0f, 0f, 0f, 0.35f);
+            if (r.x > 0.5f)
             {
-                float a = (from + (to - from) * i / (n - 1)) * Mathf.Deg2Rad;
-                pts[i] = new Vector3(m.x + Mathf.Sin(a) * radius, m.y - Mathf.Cos(a) * radius);
+                EditorGUI.DrawRect(new Rect(0f, 0f, r.x, viewH), shade);
+                EditorGUI.DrawRect(new Rect(r.xMax, 0f, viewW - r.xMax, viewH), shade);
             }
-            Line2D(c, width, pts);
+            if (r.y > 0.5f) EditorGUI.DrawRect(new Rect(r.x, 0f, r.width, r.y), shade);
+            EditorGUI.DrawRect(new Rect(r.x, r.yMax, r.width, viewH - r.yMax), shade);
+            var line = new Color(1f, 1f, 1f, 0.5f);
+            EditorGUI.DrawRect(new Rect(r.x, r.y, r.width, 1f), line);
+            EditorGUI.DrawRect(new Rect(r.x, r.yMax - 1f, r.width, 1f), line);
+            EditorGUI.DrawRect(new Rect(r.x, r.y, 1f, r.height), line);
+            EditorGUI.DrawRect(new Rect(r.xMax - 1f, r.y, 1f, r.height), line);
         }
 
         static void TagsGui()
         {
+            EyeFrameGui();
+            foreach (var k in knobs)
+            {
+                Disc(k.at, k.r + (k.hot ? 3.5f : 2f), A(Color.black, 0.55f * k.c.a));
+                if (k.hot) Disc(k.at, k.r + 2f, Color.white);
+                Disc(k.at, k.r, k.c);
+                Disc(k.at - new Vector2(k.r * 0.28f, k.r * 0.3f), k.r * 0.36f, A(Color.white, 0.4f * k.c.a));
+            }
+            placed.Clear();
+            foreach (var n in notes)
+            {
+                float w = TW(n.text, tiny) + 8f;
+                var r = new Rect(n.at.x - w / 2f, n.at.y - 6.5f, w, 13f);
+                if (placed.Any(p => p.Overlaps(r))) continue;
+                placed.Add(r);
+                Fill(r, A(Dark, 0.6f), 6.5f);
+                Text(new Rect(r.x + 4f, r.y, w, 13f), n.text, tiny, n.c);
+            }
             foreach (var d in dots)
             {
                 bool on = dotHover == d;
-                Fill(new Rect(d.gui.x - 5f, d.gui.y - 5f, 10f, 10f), A(Color.black, 0.55f), 5f);
-                Fill(new Rect(d.gui.x - 3.5f, d.gui.y - 3.5f, 7f, 7f), on ? Color.white : d.c, 3.5f);
-                if (on)
-                {
-                    float w = TW(d.title, small) + 12f;
-                    var r = new Rect(d.gui.x - w / 2f, d.gui.y - 24f, w, 16f);
-                    Fill(r, A(Color.black, 0.8f), 8f);
-                    Text(new Rect(r.x + 6f, r.y, w, 16f), d.title, small, d.c);
-                }
+                Diamond(d.gui, on ? 9f : 7.5f, on ? Color.white : A(Color.black, 0.6f));
+                Diamond(d.gui, on ? 6.5f : 5f, d.c);
+                Fill(d.label, A(Dark, on ? 0.95f : 0.6f), 7f);
+                if (on) Stroke(d.label, d.c, 7f, 1f);
+                Text(new Rect(d.label.x + 5f, d.label.y, d.label.width, d.label.height), d.title, tiny, on ? Color.white : d.c);
             }
             foreach (var it in items)
             {
                 if (!it.ok || it.behind || !it.shown) continue;
                 var r = it.tag;
                 var h = it.h;
+                var c = it.c;
                 bool hot = hover == it, sel = hot || h.Id == selId;
-                Vector2 near = new Vector2(it.tagLeft ? r.xMax : r.x, r.center.y);
-                if ((near - it.gui).magnitude > 20f || it.Widget) Line2D(A(it.c, 0.55f), 1.5f, it.gui, near);
-                if (it.Widget) Fill(new Rect(it.gui.x - 3f, it.gui.y - 3f, 6f, 6f), it.c, 3f);
-                Fill(r, A(new Color(0.06f, 0.07f, 0.09f), hot ? 0.95f : 0.78f), r.height / 2f);
-                if (sel) Stroke(r, A(it.c, hot ? 1f : 0.7f), r.height / 2f, 1.2f);
+                Vector2 near = new Vector2(Mathf.Clamp(it.gui.x, r.x + r.height / 2f, r.xMax - r.height / 2f), Mathf.Clamp(it.gui.y, r.y, r.yMax));
+                if ((near - it.gui).magnitude > 6f && (it.Widget || (near - it.gui).magnitude > 30f || sel)) Line2D(A(c, sel ? 0.8f : 0.45f), 1f, it.gui, near);
+                Fill(r, A(Dark, hot ? 0.95f : 0.8f), r.height / 2f);
                 float x;
                 if (h.Kind == SaturaPoseKind.Number)
                 {
-                    float share = Mathf.InverseLerp(h.Min, h.Max, Num(it.val));
-                    var m = new Vector2(r.x + 12f, r.center.y);
-                    Ring(m, 7.5f, -135f, 135f, A(Color.white, 0.25f), 2.5f);
-                    Ring(m, 7.5f, -135f, -135f + 270f * share, it.c, 2.5f);
-                    float a = (-135f + 270f * share) * Mathf.Deg2Rad;
-                    Line2D(Color.white, 2f, m, new Vector3(m.x + Mathf.Sin(a) * 6.5f, m.y - Mathf.Cos(a) * 6.5f));
-                    x = r.x + 24f;
+                    float share = Mathf.Clamp01(Mathf.InverseLerp(h.Min, h.Max, Num(it.val)));
+                    float x0 = r.x + 13f, x1 = r.xMax - 13f, ty = r.yMax - 5.5f, tx = Mathf.Lerp(x0, x1, share), my = r.y + 9.5f;
+                    Line2D(A(Color.white, 0.28f), 2.5f, new Vector3(x0, ty), new Vector3(x1, ty));
+                    if (tx - x0 > 0.5f) Line2D(c, 2.5f, new Vector3(x0, ty), new Vector3(tx, ty));
+                    Disc(new Vector2(tx, ty), hot ? 5.5f : 4.5f, A(Color.black, 0.6f));
+                    Disc(new Vector2(tx, ty), hot ? 4f : 3f, Color.white);
+                    var arrows = A(Color.white, hot ? 1f : 0.55f);
+                    Line2D(arrows, 1.5f, new Vector3(r.x + 10f, my - 3.5f), new Vector3(r.x + 6.5f, my), new Vector3(r.x + 10f, my + 3.5f));
+                    Line2D(arrows, 1.5f, new Vector3(r.xMax - 10f, my - 3.5f), new Vector3(r.xMax - 6.5f, my), new Vector3(r.xMax - 10f, my + 3.5f));
+                    x = r.x + 17f;
                 }
                 else if (h.Kind == SaturaPoseKind.Toggle)
                 {
                     bool on = Num(it.val) > 0.5f;
-                    var sw = new Rect(r.x + 5f, r.center.y - 6f, 22f, 12f);
-                    Fill(sw, on ? it.c : A(Color.white, 0.22f), 6f);
-                    Fill(new Rect(on ? sw.xMax - 11f : sw.x + 1f, sw.y + 1f, 10f, 10f), Color.white, 5f);
-                    x = r.x + 31f;
+                    var sw = new Rect(r.x + 5f, r.center.y - 6.5f, 23f, 13f);
+                    Fill(sw, on ? c : A(Color.white, hot ? 0.35f : 0.22f), 6.5f);
+                    Fill(new Rect(on ? sw.xMax - 12f : sw.x + 1f, sw.y + 1f, 11f, 11f), Color.white, 5.5f);
+                    x = r.x + 33f;
                 }
                 else
                 {
-                    Fill(new Rect(r.x + 5f, r.center.y - 3f, 6f, 6f), it.c, 3f);
-                    x = r.x + 14f;
+                    Fill(new Rect(r.x + 5f, r.y + 4f, 3f, r.height - 8f), c, 1.5f);
+                    x = r.x + 13f;
                 }
-                float wn = TW(it.name, small);
-                Text(new Rect(x, r.y, wn + 2f, r.height), it.name, small, hot ? Color.white : A(Ink, 0.92f));
-                if (it.value.Length > 0) Text(new Rect(x + wn + 6f, r.y, TW(it.value, bold) + 2f, r.height), it.value, bold, it.c);
+                if (sel) Stroke(r, A(c, hot ? 1f : 0.65f), r.height / 2f, 1.2f);
+                float wn = TW(it.name, small), th = h.Kind == SaturaPoseKind.Number ? 19f : r.height;
+                Text(new Rect(x, r.y, wn + 2f, th), it.name, small, hot ? Color.white : A(Ink, 0.92f));
+                if (it.value.Length > 0) Text(new Rect(x + wn + 6f, r.y, it.valueW + 2f, th), it.value, bold, c);
             }
         }
 
@@ -803,7 +1253,7 @@ public static partial class MCPTestBridge
                         return true;
                     }
                     string axes = tr ? "xyz" : h.AxesText ?? "xyz";
-                    if (d.part == "main")
+                    if (d.part == "main" || d.part == "plane")
                     {
                         var n = axes.Length == 2 ? Axis(f, "xyz".IndexOf("xyz".Replace(axes[0].ToString(), "").Replace(axes[1].ToString(), ""))) : cam.transform.forward;
                         if (!OnPlane(ray, n, d.startWorld, out at)) return false;
@@ -843,6 +1293,7 @@ public static partial class MCPTestBridge
                     if (probe) return true;
                     var v = at - f.Origin;
                     float a = Mathf.Atan2(Vector3.Dot(v, f.Rotation * Vector3.right), Vector3.Dot(v, f.Rotation * Vector3.forward)) * Mathf.Rad2Deg * (f.Scale.y < 0f ? -1f : 1f), was = Num(it.val);
+                    if (f.Scale.x < -1e-6f) a += 180f;
                     while (a - was > 180f) a -= 360f;
                     while (a - was < -180f) a += 360f;
                     Put(it, Mathf.Round(Mathf.Clamp(a, h.Min, h.Max) * 10f) / 10f, d.gesture);
@@ -850,6 +1301,14 @@ public static partial class MCPTestBridge
                 }
                 case SaturaPoseKind.Distance:
                 {
+                    if (d.part == "ring")
+                    {
+                        if (!OnPlane(ray, cam.transform.forward, f.Origin, out at)) return false;
+                        if (probe) return true;
+                        float grow = (at - f.Origin).magnitude - (d.grab - f.Origin).magnitude;
+                        Put(it, Round(Mathf.Clamp(d.startF + grow / Mathf.Abs(Or1(f.Scale.x)) * Mathf.Sign(Or1(d.startF)), h.Min, h.Max), 0.05f), d.gesture);
+                        return true;
+                    }
                     var dir = f.Rotation * Vector3.forward;
                     if (!Along(ray, f.Origin, dir, out at)) return false;
                     if (probe) return true;

@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Reflection;
 using UnityEngine;
 
@@ -97,6 +96,7 @@ public sealed class SaturaPoseHandle
     public string Label = "";
     public SaturaPoseKind Kind;
     public string HintText = "";
+    public string FromText = "";
     public string UnitText = "";
     public string AxesText = "xyz";
     public float Min;
@@ -123,6 +123,12 @@ public sealed class SaturaPoseHandle
     public SaturaPoseHandle Hint(string text)
     {
         HintText = text ?? "";
+        return this;
+    }
+
+    public SaturaPoseHandle From(string what)
+    {
+        FromText = what ?? "";
         return this;
     }
 
@@ -366,7 +372,6 @@ public sealed class SaturaPoseBoard
     public readonly SaturaStaging Staging;
     public string Title = "";
     public string Scenario = "";
-    public string Store = "";
     public int Variant;
     public object Owner;
     public Action<int> OnVariant;
@@ -378,6 +383,7 @@ public sealed class SaturaPoseBoard
     public Func<Vector3> Focus;
     public Action Replay;
     public Action Draw;
+    public Func<Camera> Eye;
     public readonly List<SaturaPoseVariant> Variants = new List<SaturaPoseVariant>();
     public readonly List<SaturaPoseKey> Keys = new List<SaturaPoseKey>();
 
@@ -432,14 +438,6 @@ public sealed class SaturaPoseBoard
             list.Add(k);
         }
         return list;
-    }
-
-    public string StorePath()
-    {
-        if (!string.IsNullOrEmpty(Store)) return Store;
-        var scene = Staging != null ? Staging.gameObject.scene.name : "";
-        var name = Staging != null ? Staging.GetType().Name : "Poses";
-        return "Assets/SaturaPoses/" + (string.IsNullOrEmpty(scene) ? "" : scene + "-") + name + ".json";
     }
 
     public void Seal()
@@ -618,157 +616,5 @@ public sealed class SaturaPoseShots
 {
     public string key = "";
     public List<SaturaPoseShot> shots = new List<SaturaPoseShot>();
-}
-
-[Serializable]
-public sealed class SaturaPoseFile
-{
-    public List<SaturaPoseShots> keys = new List<SaturaPoseShots>();
-}
-
-public static class SaturaPoseStore
-{
-    static readonly Dictionary<string, SaturaPoseFile> Files = new Dictionary<string, SaturaPoseFile>();
-    static readonly HashSet<string> Unsaved = new HashSet<string>();
-
-    static string Full(string path)
-    {
-        return Path.IsPathRooted(path) ? path : Path.Combine(Path.GetDirectoryName(Application.dataPath), path);
-    }
-
-    public static SaturaPoseFile Load(string path)
-    {
-        if (Files.TryGetValue(path, out var file)) return file;
-        file = null;
-        try
-        {
-            var full = Full(path);
-            if (File.Exists(full)) file = JsonUtility.FromJson<SaturaPoseFile>(File.ReadAllText(full));
-        }
-        catch (Exception e) { Debug.LogWarning("[Poses] could not read " + path + ": " + e.Message); }
-        if (file == null) file = new SaturaPoseFile();
-        Files[path] = file;
-        return file;
-    }
-
-    public static bool IsDirty(string path) => Unsaved.Contains(path);
-
-    public static string Json(string path) => JsonUtility.ToJson(Load(path), true);
-
-    public static void Restore(string path, string json, bool dirty)
-    {
-        SaturaPoseFile file = null;
-        try { file = JsonUtility.FromJson<SaturaPoseFile>(json); }
-        catch { }
-        Files[path] = file ?? new SaturaPoseFile();
-        if (dirty) Unsaved.Add(path);
-        else Unsaved.Remove(path);
-    }
-
-    public static void Forget(string path)
-    {
-        Files.Remove(path);
-        Unsaved.Remove(path);
-    }
-
-    public static void Save(string path)
-    {
-        var full = Full(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(full));
-        File.WriteAllText(full, Json(path) + "\n");
-        Unsaved.Remove(path);
-    }
-
-    public static string PathOf(Transform root, Transform t)
-    {
-        if (t == null || t == root) return "";
-        var parts = new List<string>();
-        for (var c = t; c != null && c != root; c = c.parent) parts.Add(c.name);
-        parts.Reverse();
-        return string.Join("/", parts);
-    }
-
-    static SaturaPoseShots Shots(string path, string key, bool create)
-    {
-        var file = Load(path);
-        foreach (var k in file.keys)
-            if (k.key == key) return k;
-        if (!create) return null;
-        var made = new SaturaPoseShots { key = key };
-        file.keys.Add(made);
-        return made;
-    }
-
-    public static SaturaPoseShot Find(string path, string key, string target)
-    {
-        var shots = Shots(path, key, false);
-        if (shots == null) return null;
-        foreach (var s in shots.shots)
-            if (s.path == target) return s;
-        return null;
-    }
-
-    public static void Put(string path, string key, Transform root, Transform t)
-    {
-        if (t == null) return;
-        var shots = Shots(path, key, true);
-        var target = PathOf(root, t);
-        SaturaPoseShot shot = null;
-        foreach (var s in shots.shots)
-            if (s.path == target) shot = s;
-        if (shot == null)
-        {
-            shot = new SaturaPoseShot { path = target };
-            shots.shots.Add(shot);
-        }
-        shot.position = t.localPosition;
-        shot.rotation = t.localRotation;
-        shot.scale = t.localScale;
-        Unsaved.Add(path);
-    }
-
-    static Transform Resolve(Transform root, string target)
-    {
-        if (root == null) return null;
-        return string.IsNullOrEmpty(target) ? root : root.Find(target);
-    }
-
-    public static bool Apply(string path, string key, Transform root)
-    {
-        var shots = Shots(path, key, false);
-        if (shots == null) return false;
-        bool any = false;
-        foreach (var s in shots.shots)
-        {
-            var t = Resolve(root, s.path);
-            if (t == null) continue;
-            t.localPosition = s.position;
-            t.localRotation = s.rotation;
-            t.localScale = s.scale;
-            any = true;
-        }
-        return any;
-    }
-
-    public static bool Blend(string path, string from, string to, float amount, Transform root)
-    {
-        var a = Shots(path, from, false);
-        var b = Shots(path, to, false);
-        if (a == null || b == null) return false;
-        bool any = false;
-        foreach (var s in a.shots)
-        {
-            SaturaPoseShot e = null;
-            foreach (var x in b.shots)
-                if (x.path == s.path) e = x;
-            var t = Resolve(root, s.path);
-            if (e == null || t == null) continue;
-            t.localPosition = Vector3.LerpUnclamped(s.position, e.position, amount);
-            t.localRotation = Quaternion.SlerpUnclamped(s.rotation, e.rotation, amount);
-            t.localScale = Vector3.LerpUnclamped(s.scale, e.scale, amount);
-            any = true;
-        }
-        return any;
-    }
 }
 }

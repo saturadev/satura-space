@@ -16,10 +16,14 @@ public static partial class MCPTestBridge
     const string SS_POSE_GROUP = "satura.poses.group";
     const string SS_POSE_SHOWN = "satura.poses.shown";
     const string SS_POSE_LABELS = "satura.poses.labels";
+    const string SS_POSE_EYE = "satura.poses.eye";
+    const string SS_POSE_CLEAR = "satura.poses.clear:";
+    const string SS_POSE_UNDO = "satura.poses.undo";
+    const string SS_POSE_REDO = "satura.poses.redo";
     const double POSE_EMIT = 0.1;
     const double POSE_REBUILD = 0.4;
     const double POSE_REBUILD_SOON = 0.05;
-    const int POSE_UNDO_MAX = 200;
+    const string POSE_UNDO = "Pose: ";
 
     [Serializable]
     class PoseArgs
@@ -43,15 +47,6 @@ public static partial class MCPTestBridge
         public PoseArgs args;
     }
 
-    sealed class PoseUndoStep
-    {
-        public readonly List<Object> Owners = new List<Object>();
-        public readonly List<string> Jsons = new List<string>();
-        public string Store;
-        public string StoreJson;
-        public bool StoreDirty;
-    }
-
     static SaturaPoseBoard _poseBoard;
     static SaturaStaging _poseStaging;
     static double _poseBuiltAt = -10;
@@ -67,15 +62,116 @@ public static partial class MCPTestBridge
     static string _poseAppliedShots;
     static bool _poseShown;
     static bool _poseLabels = true;
+    static bool _poseEye;
+    static readonly Dictionary<string, PoseFreeCamera> _poseFree = new Dictionary<string, PoseFreeCamera>();
+
+    sealed class PoseFreeCamera
+    {
+        public Vector3 Pos;
+        public Quaternion Rot;
+        public float Fov, Ortho, Near, Far;
+        public bool OrthoClip;
+
+        public void Take(TunerSession s)
+        {
+            (Pos, Rot, Fov, Ortho, Near, Far, OrthoClip) = (s.CamPos, s.CamRot, s.Fov, s.Ortho, s.Near, s.Far, s.OrthoClip);
+        }
+
+        public void Give(TunerSession s)
+        {
+            (s.CamPos, s.CamRot, s.Fov, s.Ortho, s.Near, s.Far, s.OrthoClip) = (Pos, Rot, Fov, Ortho, Near, Far, OrthoClip);
+            s.Shift = Vector2.zero;
+        }
+    }
+
+    static bool PoseEyeHeld(TunerSession s) => s != null && _poseFree.ContainsKey(s.Name);
+
+    static bool _poseEyeFramed;
+    static Rect _poseEyeFrame;
+
+    static float PoseClear(TunerSession s) => Mathf.Clamp(SessionState.GetFloat(SS_POSE_CLEAR + s.Name, 1f), 0.15f, 1f);
+
+    static Camera PoseEyeCamera(TunerSession s)
+    {
+        if (!_poseEye || !_poseShown || !StagingOpen().Contains(s.Name)) return null;
+        var b = PoseBoardNow();
+        if (b == null || b.Eye == null) return null;
+        try
+        {
+            var cam = b.Eye();
+            return cam != null && cam.isActiveAndEnabled ? cam : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    static bool PoseEyeLift(TunerSession s)
+    {
+        if (!_poseFree.TryGetValue(s.Name, out var free)) return false;
+        free.Give(s);
+        return true;
+    }
+
+    static void PoseEyeDrop(TunerSession s)
+    {
+        if (_poseFree.TryGetValue(s.Name, out var free)) free.Take(s);
+        _poseFree.Remove(s.Name);
+        PoseEyeTick(s);
+    }
+
+    static void PoseEyeTick(TunerSession s)
+    {
+        var cam = PoseEyeCamera(s);
+        bool held = _poseFree.TryGetValue(s.Name, out var free);
+        if (cam == null)
+        {
+            if (!held) return;
+            _poseEyeFramed = false;
+            free.Give(s);
+            _poseFree.Remove(s.Name);
+            NoteTunerProjection(s);
+            s.Dirty = true;
+            return;
+        }
+        if (!held)
+        {
+            free = new PoseFreeCamera();
+            free.Take(s);
+            _poseFree[s.Name] = free;
+        }
+        var t = cam.transform;
+        float near = Mathf.Max(0.001f, cam.nearClipPlane), far = Mathf.Max(near + 1f, cam.farClipPlane);
+        float clear = PoseClear(s);
+        float viewAspect = s.Height > 0 ? (float)s.Width / s.Height : 1f;
+        float camAspect = cam.aspect > 0.01f ? cam.aspect : viewAspect;
+        float tall = Mathf.Min(viewAspect / camAspect, clear);
+        float wide = tall * camAspect / viewAspect;
+        float fov = Mathf.Min(170f, 2f * Mathf.Atan(Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / tall) * Mathf.Rad2Deg);
+        var shift = new Vector2(0f, 1f - clear);
+        _poseEyeFrame = new Rect((1f - wide) * 0.5f, (clear - tall) * 0.5f, wide, tall);
+        _poseEyeFramed = true;
+        if (s.CamPos == t.position && s.CamRot == t.rotation && Mathf.Approximately(s.Fov, fov) && s.Shift == shift && s.Ortho == 0f && Mathf.Approximately(s.Near, near) && Mathf.Approximately(s.Far, far)) return;
+        (s.CamPos, s.CamRot, s.Fov, s.Ortho, s.Near, s.Far, s.OrthoClip) = (t.position, t.rotation, fov, 0f, near, far, false);
+        s.Shift = shift;
+        s.CamMovedAt = EditorApplication.timeSinceStartup;
+        NoteTunerProjection(s);
+        s.Dirty = true;
+    }
     static bool _poseRestored;
     static int _poseGestures;
+    static int _poseUndoGroup = -1;
+    static int _poseUndoSteps;
+    static int _poseRedoSteps;
+    static MethodInfo _poseRecords;
+    static bool _poseRecordsLooked;
     static List<SaturaStaging> _poseStagings = new List<SaturaStaging>();
     static double _poseStagingsAt = -10;
-    static readonly List<PoseUndoStep> _poseUndo = new List<PoseUndoStep>();
-    static readonly List<PoseUndoStep> _poseRedo = new List<PoseUndoStep>();
+    static readonly List<string> _poseUndoNames = new List<string>();
+    static readonly List<string> _poseRedoNames = new List<string>();
     static readonly Dictionary<Object, string> _poseClean = new Dictionary<Object, string>();
     static readonly HashSet<Object> _poseTouched = new HashSet<Object>();
-    static readonly HashSet<string> _poseStores = new HashSet<string>();
     static readonly Dictionary<Type, bool> _poseTypes = new Dictionary<Type, bool>();
     static readonly Dictionary<string, string> _poseGroups = new Dictionary<string, string>();
     static readonly Dictionary<string, string> _poseSent = new Dictionary<string, string>();
@@ -85,6 +181,7 @@ public static partial class MCPTestBridge
     static void InitPoseBoard()
     {
         if (Inert) return;
+        Undo.undoRedoEvent += PoseUndone;
         EditorApplication.playModeStateChanged += _ =>
         {
             _poseBoard = null;
@@ -105,6 +202,9 @@ public static partial class MCPTestBridge
         _poseGroup = SessionState.GetString(SS_POSE_GROUP, "");
         _poseShown = SessionState.GetBool(SS_POSE_SHOWN, false);
         _poseLabels = SessionState.GetBool(SS_POSE_LABELS, true);
+        _poseEye = SessionState.GetBool(SS_POSE_EYE, false);
+        _poseUndoSteps = SessionState.GetInt(SS_POSE_UNDO, 0);
+        _poseRedoSteps = SessionState.GetInt(SS_POSE_REDO, 0);
     }
 
     static void PoseRemember()
@@ -114,6 +214,7 @@ public static partial class MCPTestBridge
         SessionState.SetString(SS_POSE_GROUP, _poseGroup ?? "");
         SessionState.SetBool(SS_POSE_SHOWN, _poseShown);
         SessionState.SetBool(SS_POSE_LABELS, _poseLabels);
+        SessionState.SetBool(SS_POSE_EYE, _poseEye);
     }
 
     static bool PoseDeclares(Type t)
@@ -285,101 +386,126 @@ public static partial class MCPTestBridge
         return string.Join("|", new[] { p.x, p.y, p.z, r.x, r.y, r.z, r.w, s.x, s.y, s.z }.Select(v => v.ToString("R", Inv)));
     }
 
-    static void PoseRestoreSnapshot(Object owner, string json)
-    {
-        var t = owner as Transform;
-        if (t == null)
-        {
-            EditorJsonUtility.FromJsonOverwrite(json, owner);
-            return;
-        }
-        var v = json.Split('|').Select(x => float.Parse(x, Inv)).ToArray();
-        if (v.Length < 10) return;
-        t.localPosition = new Vector3(v[0], v[1], v[2]);
-        t.localRotation = new Quaternion(v[3], v[4], v[5], v[6]);
-        t.localScale = new Vector3(v[7], v[8], v[9]);
-    }
-
-    static PoseUndoStep PoseCapture(IEnumerable<Object> owners, string store)
-    {
-        var step = new PoseUndoStep();
-        foreach (var o in owners)
-        {
-            if (o == null || step.Owners.Contains(o)) continue;
-            step.Owners.Add(o);
-            step.Jsons.Add(PoseSnapshot(o));
-        }
-        if (!string.IsNullOrEmpty(store))
-        {
-            step.Store = store;
-            step.StoreJson = SaturaPoseStore.Json(store);
-            step.StoreDirty = SaturaPoseStore.IsDirty(store);
-        }
-        return step;
-    }
-
     static void PoseNoteClean(IEnumerable<Object> owners)
     {
         foreach (var o in owners)
             if (o != null && !_poseClean.ContainsKey(o) && !EditorUtility.IsDirty(o)) _poseClean[o] = PoseSnapshot(o);
     }
 
-    static void PoseBefore(Object[] owners, string store, string gesture)
+    static Object[] PoseLive(IEnumerable<Object> owners) => owners == null ? new Object[0] : owners.Where(o => o != null).Distinct().ToArray();
+
+    static void PoseBefore(Object[] owners, string gesture, string label)
     {
         PoseNoteClean(owners);
-        if (gesture != null && gesture == _poseGesture) return;
-        _poseGesture = gesture;
-        _poseUndo.Add(PoseCapture(owners, store));
-        if (_poseUndo.Count > POSE_UNDO_MAX) _poseUndo.RemoveAt(0);
-        _poseRedo.Clear();
+        bool fresh = gesture == null || gesture != _poseGesture;
+        if (fresh)
+        {
+            Undo.IncrementCurrentGroup();
+            _poseGesture = gesture;
+            _poseUndoGroup = Undo.GetCurrentGroup();
+        }
+        if (owners.Length == 0) return;
+        foreach (var o in owners) _poseTouched.Add(o);
+        if (fresh) PoseKeepSteps(_poseUndoSteps + 1, 0);
+        Undo.RecordObjects(owners, POSE_UNDO + label);
+        Undo.SetCurrentGroupName(POSE_UNDO + label);
     }
 
-    static void PoseTouch(IEnumerable<Object> owners, string store)
+    static void PoseSettle(IEnumerable<Object> owners)
     {
         foreach (var o in owners)
-        {
-            if (o == null) continue;
-            _poseTouched.Add(o);
-            if (_poseClean.TryGetValue(o, out var clean) && PoseSnapshot(o) == clean) EditorUtility.ClearDirty(o);
-            else
-            {
-                EditorUtility.SetDirty(o);
-                var c = o as Component;
-                var go = c != null ? c.gameObject : o as GameObject;
-                if (go != null && !Application.isPlaying && go.scene.IsValid()) EditorSceneManager.MarkSceneDirty(go.scene);
-            }
-        }
-        if (!string.IsNullOrEmpty(store)) _poseStores.Add(store);
+            if (o != null && EditorUtility.IsPersistent(o) && _poseClean.TryGetValue(o, out var clean) && PoseSnapshot(o) == clean) EditorUtility.ClearDirty(o);
+    }
+
+    static void PoseTouch(Object[] owners)
+    {
+        Undo.FlushUndoRecordObjects();
+        if (_poseGesture != null && _poseUndoGroup >= 0) Undo.CollapseUndoOperations(_poseUndoGroup);
+        PoseSettle(owners);
         PoseInvalidate(false);
         PoseRedraw();
     }
 
-    static string PoseStoreOf(SaturaPoseBoard b, SaturaPoseHandle h) => h != null && !string.IsNullOrEmpty(h.ShotKey) && b != null ? b.StorePath() : null;
+    static void PoseKeepSteps(int undo, int redo)
+    {
+        PoseRestore();
+        undo = Math.Max(0, undo);
+        redo = Math.Max(0, redo);
+        if (undo == _poseUndoSteps && redo == _poseRedoSteps) return;
+        _poseUndoSteps = undo;
+        _poseRedoSteps = redo;
+        SessionState.SetInt(SS_POSE_UNDO, undo);
+        SessionState.SetInt(SS_POSE_REDO, redo);
+    }
+
+    static void PoseUndone(in UndoRedoInfo info)
+    {
+        _poseGesture = null;
+        if (info.undoName != null && info.undoName.StartsWith(POSE_UNDO, StringComparison.Ordinal))
+            PoseKeepSteps(_poseUndoSteps + (info.isRedo ? 1 : -1), _poseRedoSteps + (info.isRedo ? -1 : 1));
+        if (_poseTouched.Count == 0 && _poseBoard == null) return;
+        PoseSettle(_poseTouched.ToArray());
+        PoseInvalidate(true);
+        PoseRedraw();
+    }
+
+    static bool PoseHoldsAsset(string path)
+    {
+        foreach (var o in _poseTouched)
+            if (o != null && EditorUtility.IsPersistent(o) && AssetDatabase.GetAssetPath(o) == path) return true;
+        return false;
+    }
+
+    static void PoseSteps(out int undo, out int redo)
+    {
+        PoseRestore();
+        if (!_poseRecordsLooked)
+        {
+            _poseRecordsLooked = true;
+            _poseRecords = typeof(Undo).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).FirstOrDefault(m => m.Name == "GetRecords" && m.GetParameters().Length == 2 && m.GetParameters()[1].ParameterType == typeof(List<string>));
+        }
+        if (_poseRecords != null)
+        {
+            _poseUndoNames.Clear();
+            _poseRedoNames.Clear();
+            try
+            {
+                _poseRecords.Invoke(null, new object[] { _poseUndoNames, _poseRedoNames });
+                PoseKeepSteps(Math.Min(_poseUndoSteps, _poseUndoNames.Count(n => n != null && n.StartsWith(POSE_UNDO, StringComparison.Ordinal))), Math.Min(_poseRedoSteps, _poseRedoNames.Count(n => n != null && n.StartsWith(POSE_UNDO, StringComparison.Ordinal))));
+            }
+            catch { _poseRecords = null; }
+        }
+        undo = _poseUndoSteps;
+        redo = _poseRedoSteps;
+    }
 
     static string PoseSet(SaturaPoseBoard b, SaturaPoseHandle h, object value, string gesture)
     {
         if (h == null || h.Set == null) return "this handle cannot be set";
-        PoseBefore(h.Owners, null, gesture);
+        var owners = PoseLive(h.Owners);
+        PoseBefore(owners, gesture, h.Label);
+        string error = null;
         try { h.Set(value); }
         catch (Exception e)
         {
             var inner = e is TargetInvocationException && e.InnerException != null ? e.InnerException : e;
-            return h.Label + ": " + inner.Message;
+            error = h.Label + ": " + inner.Message;
         }
-        PoseTouch(h.Owners, null);
-        return null;
+        PoseTouch(owners);
+        return error;
     }
 
     static void PoseSetTransform(SaturaPoseBoard b, SaturaPoseHandle h, Vector3 localPosition, Quaternion localRotation, string gesture)
     {
         var t = h.Target;
         if (t == null) return;
-        var store = PoseStoreOf(b, h);
-        PoseBefore(h.Owners, store, gesture);
+        bool keep = !string.IsNullOrEmpty(h.ShotKey) && b != null && b.Staging != null;
+        var owners = PoseLive(keep ? h.Owners.Concat(new Object[] { b.Staging }) : h.Owners);
+        PoseBefore(owners, gesture, h.Label);
         t.localPosition = localPosition;
         t.localRotation = localRotation;
-        if (store != null) SaturaPoseStore.Put(store, h.ShotKey, b.Staging.transform, t);
-        PoseTouch(h.Owners, store);
+        if (keep) b.Staging.KeepPose(h.ShotKey, t);
+        PoseTouch(owners);
     }
 
     static void PoseChanged(SaturaPoseHandle h, bool final)
@@ -387,22 +513,6 @@ public static partial class MCPTestBridge
         if (h == null || h.Changed == null) return;
         try { h.Changed(final); }
         catch (Exception e) { Debug.LogException(e); }
-    }
-
-    static void PoseSwap(List<PoseUndoStep> from, List<PoseUndoStep> to)
-    {
-        if (from.Count == 0) return;
-        var step = from[from.Count - 1];
-        from.RemoveAt(from.Count - 1);
-        var live = step.Owners.Where(o => o != null).ToList();
-        PoseNoteClean(live);
-        to.Add(PoseCapture(live, step.Store));
-        for (int i = 0; i < step.Owners.Count; i++)
-            if (step.Owners[i] != null) PoseRestoreSnapshot(step.Owners[i], step.Jsons[i]);
-        if (step.Store != null) SaturaPoseStore.Restore(step.Store, step.StoreJson, true);
-        _poseGesture = null;
-        PoseTouch(live, step.Store);
-        PoseInvalidate(true);
     }
 
     static bool PoseDirty()
@@ -420,8 +530,6 @@ public static partial class MCPTestBridge
             var go = c != null ? c.gameObject : o as GameObject;
             if (go != null && go.scene.IsValid() && go.scene.isDirty) return true;
         }
-        foreach (var s in _poseStores)
-            if (SaturaPoseStore.IsDirty(s)) return true;
         return false;
     }
 
@@ -434,9 +542,9 @@ public static partial class MCPTestBridge
             if (o == null) continue;
             if (EditorUtility.IsPersistent(o))
             {
-                EditorUtility.SetDirty(o);
                 AssetDatabase.SaveAssetIfDirty(o);
                 _poseClean[o] = PoseSnapshot(o);
+                _poseTouched.Remove(o);
                 continue;
             }
             var c = o as Component;
@@ -444,19 +552,13 @@ public static partial class MCPTestBridge
             if (go == null || !go.scene.IsValid()) continue;
             if (Application.isPlaying)
             {
-                if (!(o is Transform) || !_poseStores.Any(SaturaPoseStore.IsDirty)) lost++;
+                lost++;
                 continue;
             }
             if (!scenes.Contains(go.scene)) scenes.Add(go.scene);
         }
         foreach (var scene in scenes)
             if (scene.isDirty && !string.IsNullOrEmpty(scene.path)) EditorSceneManager.SaveScene(scene);
-        foreach (var store in _poseStores.ToArray())
-        {
-            if (!SaturaPoseStore.IsDirty(store)) continue;
-            SaturaPoseStore.Save(store);
-            if (store.StartsWith("Assets/", StringComparison.Ordinal)) AssetDatabase.ImportAsset(store);
-        }
         PoseRedraw();
         return lost > 0 ? lost + " scene object(s) changed in Play Mode were not saved: Play Mode changes to the scene are not kept. Bind those handles to an asset, or pose them in Edit Mode." : null;
     }
@@ -466,11 +568,7 @@ public static partial class MCPTestBridge
         if (b == null || b.Staging == null || string.IsNullOrEmpty(key)) return;
         var k = b.Find(key);
         if (k == null || !k.Groups.Any(g => g.Handles.Any(h => h.ShotKey == key))) return;
-        try
-        {
-            SaturaPoseStore.Apply(b.StorePath(), key, b.Staging.transform);
-            _poseStores.Add(b.StorePath());
-        }
+        try { b.Staging.ApplyPose(key); }
         catch (Exception e) { _poseError = e.Message; }
     }
 
@@ -568,14 +666,25 @@ public static partial class MCPTestBridge
             _poseLabels = a.flag;
             return null;
         }
+        if (a.op == "clear")
+        {
+            SessionState.SetFloat(SS_POSE_CLEAR + a.session, a.value);
+            return null;
+        }
+        if (a.op == "eye")
+        {
+            _poseEye = a.flag;
+            SessionState.SetBool(SS_POSE_EYE, _poseEye);
+            return null;
+        }
         if (a.op == "undo")
         {
-            PoseSwap(_poseUndo, _poseRedo);
+            Undo.PerformUndo();
             return null;
         }
         if (a.op == "redo")
         {
-            PoseSwap(_poseRedo, _poseUndo);
+            Undo.PerformRedo();
             return null;
         }
         if (a.op == "save") return PoseSave();
@@ -666,9 +775,10 @@ public static partial class MCPTestBridge
                 var key = b.Find(_poseKey);
                 var g = key != null ? key.Groups.FirstOrDefault(x => x.Id == (string.IsNullOrEmpty(a.group) ? _poseGroup : a.group)) : null;
                 if (g == null || g.Action == null) return "nothing to do here";
-                PoseBefore(g.ActionOwners, null, PoseNewGesture());
-                g.Action();
-                PoseTouch(g.ActionOwners, null);
+                var owners = PoseLive(g.ActionOwners);
+                PoseBefore(owners, PoseNewGesture(), string.IsNullOrEmpty(g.ActionLabel) ? g.Title : g.ActionLabel);
+                try { g.Action(); }
+                finally { PoseTouch(owners); }
                 PoseInvalidate(true);
                 return null;
             }
@@ -724,7 +834,10 @@ public static partial class MCPTestBridge
         sb.Append("],\"playMode\":").Append(playing ? "true" : "false");
         sb.Append(",\"shown\":").Append(_poseShown ? "true" : "false");
         sb.Append(",\"labels\":").Append(_poseLabels ? "true" : "false");
-        sb.Append(",\"undo\":").Append(_poseUndo.Count.ToString(Inv)).Append(",\"redo\":").Append(_poseRedo.Count.ToString(Inv));
+        sb.Append(",\"eye\":").Append(_poseEye ? "true" : "false");
+        sb.Append(",\"eyeCan\":").Append(PoseBoardNow()?.Eye != null ? "true" : "false");
+        PoseSteps(out int undoSteps, out int redoSteps);
+        sb.Append(",\"undo\":").Append(undoSteps.ToString(Inv)).Append(",\"redo\":").Append(redoSteps.ToString(Inv));
         sb.Append(",\"dirty\":").Append(PoseDirty() ? "true" : "false");
         var idle = PoseBoardNow();
         bool waits = idle != null && idle.Keys.Count > 0 && !PoseEditable(idle);
