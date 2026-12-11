@@ -52,6 +52,25 @@ public static partial class SaturaHandles
         return run.ToJson();
     }
 
+    public static List<SaturaStaging> LiveStagings() => SaturaStaging.LiveAll();
+
+    public static string ScenarioPath(SaturaStaging staging, string name)
+    {
+        if (staging == null) return null;
+        Handle loop = null;
+        foreach (var h in All())
+        {
+            if (h.Target != staging || !h.Scenario) continue;
+            if (!string.IsNullOrEmpty(name))
+            {
+                if (h.Name == name) return h.Path;
+                continue;
+            }
+            if (h.Loop && (loop == null || h.Method.MetadataToken < loop.Method.MetadataToken)) loop = h;
+        }
+        return loop != null ? loop.Path : null;
+    }
+
     internal static string RunningOn(SaturaStaging staging)
     {
         if (staging == null) return null;
@@ -103,6 +122,8 @@ public static partial class SaturaHandles
             SaturaJson.Write(sb, SaturaStaging.PathOf(s.transform));
             sb.Append(",\"scene\":");
             SaturaJson.Write(sb, s.gameObject.scene.path);
+            sb.Append(",\"prefab\":");
+            SaturaJson.Write(sb, s.PrefabPath());
             sb.Append(",\"type\":");
             SaturaJson.Write(sb, s.GetType().Name);
             sb.Append(",\"running\":");

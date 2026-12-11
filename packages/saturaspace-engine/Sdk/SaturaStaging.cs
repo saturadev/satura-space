@@ -58,6 +58,49 @@ public abstract class SaturaStaging : MonoBehaviour
         _template.transform.localScale = t.localScale;
     }
 
+    public virtual Bounds FocusBounds()
+    {
+        bool any = false;
+        var b = new Bounds(transform.position, Vector3.one);
+        foreach (var r in GetComponentsInChildren<Renderer>())
+        {
+            if (r == null || !r.enabled || r is ParticleSystemRenderer) continue;
+            if (!any)
+            {
+                b = r.bounds;
+                any = true;
+            }
+            else b.Encapsulate(r.bounds);
+        }
+        return b;
+    }
+
+    public string PrefabPath()
+    {
+#if UNITY_EDITOR
+        var key = "satura.staging.prefab:" + gameObject.scene.path + ":" + PathOf(transform);
+        if (Application.isPlaying) return UnityEditor.SessionState.GetString(key, "");
+        var path = UnityEditor.PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(gameObject) ?? "";
+        UnityEditor.SessionState.SetString(key, path);
+        return path;
+#else
+        return "";
+#endif
+    }
+
+    protected virtual void Poses(SaturaPoseBoard board)
+    {
+    }
+
+    public SaturaPoseBoard PoseBoard()
+    {
+        var board = new SaturaPoseBoard(this);
+        Poses(board);
+        if (board.Keys.Count == 0 && board.Variants.Count == 0 && board.Hold == null && string.IsNullOrEmpty(board.Scenario)) return null;
+        board.Seal();
+        return board;
+    }
+
     protected void Check(bool condition, string what)
     {
         var label = string.IsNullOrWhiteSpace(what) ? "check" : what.Trim();
@@ -153,7 +196,7 @@ public abstract class SaturaStaging : MonoBehaviour
             .ToList();
     }
 
-    internal static string PathOf(Transform t)
+    public static string PathOf(Transform t)
     {
         var parts = new List<string>();
         for (; t != null; t = t.parent) parts.Add(t.name);

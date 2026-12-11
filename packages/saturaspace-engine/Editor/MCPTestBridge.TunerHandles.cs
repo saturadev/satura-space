@@ -232,7 +232,8 @@ public static partial class MCPTestBridge
                 }
             }
         CollectTunerSceneEditors(set);
-        return _tunerToolShown || _tunerSceneEditors.Count > 0;
+        bool poses = PoseSceneWanted(s);
+        return _tunerToolShown || _tunerSceneEditors.Count > 0 || poses;
     }
 
     static void CollectTunerSceneEditors(HashSet<GameObject> shown)
@@ -325,6 +326,7 @@ public static partial class MCPTestBridge
                 finally { ResetTunerGizmoState(); }
             }
         }
+        PoseSceneGui();
         var tool = s_TunerTool;
         if (tool == null || !_tunerToolShown) return;
         ResetTunerGizmoState();
@@ -335,7 +337,7 @@ public static partial class MCPTestBridge
 
     static void DrawTunerHandlesRepaint(TunerSession s)
     {
-        if (_tunerHandleInPass || (!_tunerToolShown && _tunerSceneEditors.Count == 0) || !EnsureTunerHandleGui()) return;
+        if (_tunerHandleInPass || (!_tunerToolShown && _tunerSceneEditors.Count == 0 && !_poseSceneOn) || !EnsureTunerHandleGui()) return;
         EnsureTunerHandleReflection();
         _tunerEndContainer.Invoke(null, null);
         _tunerBeginContainer.Invoke(null, new[] { _tunerHandleGuiState });
@@ -441,7 +443,7 @@ public static partial class MCPTestBridge
     {
         bool tool = s_TunerTool != null;
         return "\"handles\":{\"tool\":" + (tool ? "true" : "false")
-            + ",\"editors\":" + (_tunerSceneEditors.Count > 0 ? "true" : "false")
+            + ",\"editors\":" + (_tunerSceneEditors.Count > 0 || _poseSceneOn ? "true" : "false")
             + ",\"name\":" + JStr(tool ? s_TunerTool.GetType().Name : "")
             + ",\"near\":" + (_tunerHandleNearest != 0 ? "true" : "false")
             + ",\"hot\":" + (_tunerHandleHot != 0 ? "true" : "false")
@@ -531,7 +533,7 @@ public static partial class MCPTestBridge
             _tunerHandleHot = 0;
             Undo.IncrementCurrentGroup();
         }
-        if (used || prevNearest != _tunerHandleNearest || prevHot != _tunerHandleHot || prevMods != mods || (type == EventType.MouseMove && (_tunerToolShown || _tunerHandleNearest != 0)))
+        if (used || prevNearest != _tunerHandleNearest || prevHot != _tunerHandleHot || prevMods != mods || (type == EventType.MouseMove && (_tunerToolShown || _poseSceneOn || _tunerHandleNearest != 0)))
         {
             _tunerHandleGen++;
             s.Dirty = true;

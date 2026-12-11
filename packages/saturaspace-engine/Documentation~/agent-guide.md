@@ -30,7 +30,7 @@ Read the file for an API before you use it:
 | [input system](agent-guide/input-system.md) | switching a project over, reading input |
 | [phone controls](agent-guide/remote-controls.md) | the phone's game controls: generated layout, overrides, gamepad module |
 | [handles](agent-guide/handles.md) | calling and writing `[SaturaHandle]` methods, coroutines, multiplayer |
-| [staging](agent-guide/staging.md) | staging prefabs and scenes, `[SaturaScenario]`, `Check`, loops, run videos |
+| [staging](agent-guide/staging.md) | staging prefabs and scenes, `[SaturaScenario]`, `Check`, loops, run videos, key poses with handles (`Poses`) |
 | [debug](agent-guide/debug.md) | `unity.logs`, `unity.trace`, `unity.source`, `unity.docs` |
 | [video](agent-guide/video.md) | screenshots, `video.record`, `video.cameras` |
 | [fonts](agent-guide/fonts.md) | `TMP_Text` only, SDF and pixel font assets, outlines, `Fonts.Check()` |

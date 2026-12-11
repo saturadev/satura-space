@@ -53,6 +53,52 @@ await handles.result(loop.run)                                           // iter
 await handles.stop(loop.run)                                             // ends the loop and saves its video
 ```
 
+## Poses
+
+A staging script can declare key poses. They show as a `Poses` row in the Staging panel: the user picks a pose, drags its handles in the scene view, sets the timings, and uses Undo and Save there. Nothing is written until Save. Declare them in `Poses`, inside the guard:
+
+```csharp
+protected override void Poses(SaturaPoseBoard b)
+{
+    b.Key("Closed").Poses(leaf);            // move and rotate the transforms; each key keeps its own pose
+    b.Key("Open").Poses(leaf, handle);
+}
+```
+
+Transform poses are kept per key in a JSON file (`b.Store`, default `Assets/SaturaPoses/<Scene>-<Type>.json`). `SaturaPoseStore.Apply(path, "Open", transform)` puts one on, `SaturaPoseStore.Blend(path, "Closed", "Open", t, transform)` blends two.
+
+Handles on the game's own numbers, by field path on one object:
+
+```csharp
+b.Bind(tuning);                                   // an asset or a component; paths like "wind.hand", "list[2].x"
+var k = b.Key("wind", "Wind-up", "#F2A33A");      // id, title, color
+k.Point("Hand", "wind.hand", shoulder);           // a Vector3 in the space of a Transform, a SaturaPoseFrame or a Func of one
+k.Direction("Elbow", "wind.elbow", shoulder);
+k.Angle("Tilt", "wind.tilt", 0, 90, hand);
+k.Distance("Reach", "wind.reach", 0, 0.3f, hand);
+k.Number("Whip", "wind.whip", 0, 2).Unit("x");
+k.Toggle("Mirror", "wind.mirror");
+k.Time("Swing", "wind.time");                     // seconds of the move into this key, on the pose strip
+k.Group("body", "Body").Angle("Lean", "wind.lean", 0, 45, hips);
+```
+
+- Every handle takes `get, set` lambdas in place of the path. `.Hint(text)`, `.Unit(unit, scale)`, `.Range(min, max)`, `.Says(() => text)`, `.OnChange(final => ...)` and `.Records(objects)` refine one.
+- `Move(transform)` moves and rotates a Transform in place, `Surface(marker)` drags a marker over colliders, `group.Button(label, action)` adds a button.
+- Undo and Save cover the bound object, what `Records` names, and the posed transforms.
+- Labels and hints can be in the user's language. Keep them short: a handle label is a few words, the hint carries the rest.
+
+For an animation that plays, name its loop scenario and how to hold it on a key:
+
+```csharp
+b.Loop("Loop", key => hold = key, () => heldOn);   // hold on this key (null: play on); the key it stands on now, or null
+b.AddVariant("Wall"); b.AddVariant("Floor");
+b.Variant = chosen; b.OnVariant = i => chosen = i;
+```
+
+The scenario stops on `hold` when it gets there. Play, Hold, next pose and speed are then in the panel. `b.Replay` plays the move into the held pose again, `b.Reached` names the last key passed, `key.After("hit")` marks a pass-through pose inside the move to another key, `key.Mark` puts a dot in the scene that holds on that key when clicked.
+
+`FocusBounds()` on the staging script says where F and Frame put the camera for it. The default is the bounds of its renderers.
+
 ## Report
 
 A scenario can record what happened, for the panel's report and for you:

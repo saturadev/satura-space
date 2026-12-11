@@ -155,6 +155,14 @@ public static partial class MCPTestBridge
 
     static void OnStagingPlayMode(PlayModeStateChange change)
     {
+        if (change == PlayModeStateChange.ExitingEditMode)
+        {
+            try
+            {
+                foreach (var staging in SaturaHandles.LiveStagings()) staging.PrefabPath();
+            }
+            catch (Exception e) { Debug.LogException(e); }
+        }
         if (change == PlayModeStateChange.EnteredPlayMode) _stagingPlayFrame = Time.frameCount;
         else if (change == PlayModeStateChange.ExitingPlayMode)
         {
@@ -215,6 +223,7 @@ public static partial class MCPTestBridge
                 StagingOpen().Add(s.Name);
                 SessionState.SetString(SS_STAGING_OPEN, string.Join("\n", StagingOpen()));
                 _stagingSent.Remove(s.Name);
+                _poseSent.Remove(s.Name);
                 break;
             case "close":
                 StagingOpen().Remove(s.Name);
@@ -225,6 +234,17 @@ public static partial class MCPTestBridge
                 break;
             case "report":
                 data = StagingReportJson(a.path ?? "");
+                break;
+            case "focus":
+                var focused = SaturaHandles.LiveStagings().FirstOrDefault(x => SaturaStaging.PathOf(x.transform) == a.path);
+                if (focused == null)
+                {
+                    err = "no staging prefab at " + a.path;
+                    break;
+                }
+                var fb = focused.FocusBounds();
+                if (_poseSceneOn && PoseGizmos.Hovered(out var handleAt)) fb = new Bounds(handleAt, Vector3.one * 0.3f);
+                data = "{\"center\":[" + PoseNum(fb.center.x) + "," + PoseNum(fb.center.y) + "," + PoseNum(fb.center.z) + "],\"size\":[" + PoseNum(fb.size.x) + "," + PoseNum(fb.size.y) + "," + PoseNum(fb.size.z) + "]}";
                 break;
             case "stop":
                 if (StagingPending().Remove(a.path ?? ""))
@@ -242,7 +262,7 @@ public static partial class MCPTestBridge
                 err = "unknown staging op '" + a.op + "'";
                 break;
         }
-        if (a.op != "report")
+        if (a.op != "report" && a.op != "focus")
         {
             _stagingSent.Remove(s.Name);
             _stagingAt[s.Name] = 0;

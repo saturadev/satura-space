@@ -587,7 +587,7 @@ public static partial class MCPTestBridge
                     TunerParticlesCommand(id, a, from);
                     break;
                 default:
-                    if (!HandleTunerSave(id, cmd, a, from) && !HandleTunerView(id, cmd, line, from) && !HandleTunerAnnotations(id, cmd, line, from) && !HandleTunerRect(id, cmd, line, from) && !HandleTunerHandles(id, cmd, line, from) && !HandleTunerAnimator(id, cmd, line, from) && !HandleTunerStaging(id, cmd, line, from) && !HandleTunerHierarchy(id, cmd, line, from) && !HandleTunerCanvasView(id, cmd, line, from))
+                    if (!HandleTunerSave(id, cmd, a, from) && !HandleTunerView(id, cmd, line, from) && !HandleTunerAnnotations(id, cmd, line, from) && !HandleTunerRect(id, cmd, line, from) && !HandleTunerHandles(id, cmd, line, from) && !HandleTunerAnimator(id, cmd, line, from) && !HandleTunerStaging(id, cmd, line, from) && !HandleTunerPoseBoard(id, cmd, line, from) && !HandleTunerHierarchy(id, cmd, line, from) && !HandleTunerCanvasView(id, cmd, line, from))
                         TunerResult(from, id, "unknown command: " + cmd, null);
                     break;
             }
@@ -1875,6 +1875,7 @@ public static partial class MCPTestBridge
         long animStart = System.Diagnostics.Stopwatch.GetTimestamp();
         TickTunerAnimator(s, now, playing);
         TickTunerStaging(s, now, playing);
+        TickTunerPoseBoard(s, now, playing);
         if (view != null)
         {
             view.Stats.Ticks++;
