@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { FloatingMenu, MenuLabel, MenuSeparator, menuItemClass } from '../ui/FloatingMenu'
+import { sceneRowName } from '../../lib/tuner/hierarchy'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AlertTriangle, Box, ChevronRight, FileCog, Filter, Folder, Package, Plus, ScanSearch, Search, X } from 'lucide-react'
 import { componentIcon } from '../../lib/tuner/component-icons'
@@ -973,7 +974,7 @@ export const SceneHierarchy = memo(function SceneHierarchy({
   const openMenu = (e: React.MouseEvent, row: HierarchyRow | null, scene: string): void => {
     e.preventDefault()
     e.stopPropagation()
-    if (!editable && !row?.path) return
+    if (!editable && !row?.path && !scene) return
     clearRenameTimer()
     setMenuAlt(e.altKey)
     setMenu({ x: e.clientX, y: e.clientY, row, scene })
@@ -1184,6 +1185,17 @@ export const SceneHierarchy = memo(function SceneHierarchy({
             <Hint>{isMac ? '⌘⌫' : 'Del'}</Hint>
           </button>
           <MenuSeparator />
+        </>
+      )}
+      {!menuRow && menu.scene && (
+        <>
+          <button className={menuItemClass} data-hierarchy-copy-scene="name" onClick={runMenu(() => void navigator.clipboard.writeText(sceneRowName(menu.scene)).catch(() => {}))}>
+            Copy Scene Name
+          </button>
+          <button className={menuItemClass} data-hierarchy-copy-scene="path" onClick={runMenu(() => void navigator.clipboard.writeText(menu.scene).catch(() => {}))}>
+            Copy Scene Path
+          </button>
+          {menuCreate && <MenuSeparator />}
         </>
       )}
       {menuRow?.path && (

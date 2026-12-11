@@ -66,6 +66,8 @@ import { ParticleEffectPanel } from './ParticleEffectPanel'
 import { AnimatorTimeline, animatorKey, sendAnimator } from './animator/AnimatorTimeline'
 import { mergeTunerAnimator, type TunerAnimator } from '@shared/tuner-animator'
 import { parseTunerStagingReport, type TunerStaging } from '@shared/tuner-staging'
+import type { TunerPoseBoard, TunerPoseBoardRequest } from '@shared/tuner-poseboard'
+import { tunerShot } from '../../lib/tuner/shot'
 import type { StagingTrail } from '../../lib/tuner/staging-report'
 import { StagingPanel } from './StagingPanel'
 import { UnsavedMarker } from './UnsavedMarker'
@@ -443,6 +445,9 @@ export function PaneTunerSlot({
   const resyncAtRef = useRef(0)
   const [animOpen, setAnimOpenState] = useState<boolean | null>(memory.animOpen ?? null)
   const [staging, setStaging] = useState<TunerStaging | null>(null)
+  const [poseBoard, setPoseBoard] = useState<TunerPoseBoard | null>(null)
+  const stagingPickRef = useRef<string | null>(null)
+  const frameStagingRef = useRef<(path: string) => void>(() => undefined)
   const [stagingTrails, setStagingTrails] = useState<StagingTrail[] | null>(null)
   const [stagingOpen, setStagingOpenState] = useState<boolean>(memory.stagingOpen ?? false)
   const [sceneBounds, setSceneBounds] = useState<TunerBounds | null | undefined>(undefined)
@@ -875,6 +880,7 @@ export function PaneTunerSlot({
       if (e.shadow !== undefined) liveStore.setShadow(e.shadow)
       if (e.particles !== undefined) setParticles(e.particles)
       if (e.staging !== undefined) setStaging(e.staging)
+      if (e.board !== undefined) setPoseBoard(e.board)
       if (e.frameTrouble !== undefined) {
         debugLog(`[tuner] frames ${e.frameTrouble ? `can't be shown: ${e.frameTrouble}` : 'show again'} tab=${tabId}`)
         setFrameTrouble(e.frameTrouble)
@@ -1726,7 +1732,10 @@ export function PaneTunerSlot({
     }
   }, [projectPath, tabId, emptyTab, sceneBase, sceneMissing, setTabTuner])
 
-  const frameView = useCallback(() => setFrameSignal((n) => n + 1), [])
+  const frameView = useCallback(() => {
+    if (stagingPickRef.current) frameStagingRef.current(stagingPickRef.current)
+    else setFrameSignal((n) => n + 1)
+  }, [])
 
   const [viewTo, setViewTo] = useState<{ orbit: Orbit; seq: number } | null>(null)
   const alignRef = useRef<{ withView: () => void; viewTo: () => void }>({ withView: () => undefined, viewTo: () => undefined })
@@ -2302,6 +2311,36 @@ export function PaneTunerSlot({
     },
     [projectPath, session, animError]
   )
+  const sendPoseBoard = useCallback(
+    (req: TunerPoseBoardRequest) => {
+      void window.api.tuner.poseBoard(projectPath, session, req).then((r) => {
+        if (!r.ok) animError(r.error)
+      })
+    },
+    [projectPath, session, animError]
+  )
+  const frameStaging = useCallback(
+    (path: string) => {
+      void window.api.tuner.staging(projectPath, session, { op: 'focus', path }).then((r) => {
+        const d = r.ok ? (r.data as { center?: unknown; size?: unknown } | null) : null
+        const vec = (v: unknown): Vec3 | null => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (v as Vec3) : null)
+        const center = vec(d?.center)
+        const size = vec(d?.size)
+        if (!center || !size) return
+        const least = 0.3
+        tunerShot({ session, bounds: { center, size: [Math.max(size[0], least), Math.max(size[1], least), Math.max(size[2], least)] }, pad: 1.25 })
+      })
+    },
+    [projectPath, session]
+  )
+  frameStagingRef.current = frameStaging
+  const posePath = poseBoard && poseBoard.shown ? (poseBoard.boards.find((b) => b.name === poseBoard.name)?.path ?? '') : ''
+  const poseFrameKey = posePath ? `${posePath}/${poseBoard?.variant ?? 0}/${poseBoard?.running ? 1 : 0}` : ''
+  useEffect(() => {
+    if (!poseFrameKey || !posePath) return
+    const t = setTimeout(() => frameStaging(posePath), 700)
+    return () => clearTimeout(t)
+  }, [poseFrameKey, posePath, frameStaging])
   const fetchStagingReport = useCallback(
     async (path: string) => {
       const r = await window.api.tuner.staging(projectPath, session, { op: 'report', path })
@@ -2459,6 +2498,12 @@ export function PaneTunerSlot({
     !overlayCard && stagingOpen && phase === 'live' ? (
       <StagingPanel
         staging={staging}
+        board={poseBoard}
+        onBoard={sendPoseBoard}
+        onFocusItem={frameStaging}
+        onSelection={(path) => {
+          stagingPickRef.current = path
+        }}
         onRun={runStaging}
         onStop={stopStaging}
         onOpen={(file) => openFileInApp({ file, projectPath, preview: false, source: 'unity' })}

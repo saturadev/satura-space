@@ -631,6 +631,7 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       particles: (projectPath, session, op, speed) => t.invoke('tuner:particles', { projectPath, session, op, speed }),
       animator: (projectPath, session, req) => t.invoke('tuner:animator', { projectPath, session, req }),
       staging: (projectPath, session, req) => t.invoke('tuner:staging', { projectPath, session, req }),
+      poseBoard: (projectPath, session, req) => t.invoke('tuner:poseboard', { projectPath, session, req }),
       hierarchy: (projectPath, session, req) => t.invoke('tuner:hierarchy', { projectPath, session, req }),
       canvasView: (projectPath, session, canvas, scene) => t.invoke('tuner:canvasView', { projectPath, session, canvas, scene }),
       watch: (projectPath, session, id, ids) => t.send('tuner:watch', { projectPath, session, id, ids }),

@@ -12,6 +12,7 @@ import type { TunerRectInfo, TunerRectRequest, TunerRectsRequest } from './tuner
 import type { TunerHandlesRequest, TunerHandlesState } from './tuner-handles'
 import type { TunerAnimatorUpdate, TunerAnimatorRequest, TunerAnimatorResult, TunerAnimatorSpec } from './tuner-animator'
 import type { TunerStaging, TunerStagingRequest } from './tuner-staging'
+import type { TunerPoseBoard, TunerPoseBoardRequest } from './tuner-poseboard'
 import type { TunerAnnotations, TunerAnnotationsRequest } from './tuner-annotations'
 
 export type TunerResult<T> = { ok: true; data: T } | { ok: false; error: string; data?: T }
@@ -592,6 +593,7 @@ export interface TunerLiveEvent {
   particles?: TunerParticles | null
   animator?: TunerAnimatorUpdate | null
   staging?: TunerStaging | null
+  board?: TunerPoseBoard | null
   frameTrouble?: string | null
 }
 
@@ -651,6 +653,7 @@ export interface TunerApi {
   particles: (projectPath: string, session: string, op: TunerParticlesOp, speed?: number) => Promise<TunerResult<null>>
   animator: (projectPath: string, session: string, req: TunerAnimatorRequest) => Promise<TunerResult<TunerAnimatorResult | null>>
   staging: (projectPath: string, session: string, req: TunerStagingRequest) => Promise<TunerResult<unknown>>
+  poseBoard: (projectPath: string, session: string, req: TunerPoseBoardRequest) => Promise<TunerResult<null>>
   hierarchy: (projectPath: string, session: string, req: TunerHierarchyRequest) => Promise<TunerResult<TunerHierarchyResult>>
   canvasView: (projectPath: string, session: string, canvas: string, scene: string) => Promise<TunerResult<TunerState | null>>
 

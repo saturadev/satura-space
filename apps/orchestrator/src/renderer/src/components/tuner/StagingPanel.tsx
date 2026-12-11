@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, Maximize2, Play, Repeat, Route, Square, X } from 'lucide-react'
 import { stagingLabel, stagingRunning, type TunerStaging, type TunerStagingItem, type TunerStagingReport, type TunerStagingScenario } from '@shared/tuner-staging'
+import type { TunerPoseBoard, TunerPoseBoardRequest } from '@shared/tuner-poseboard'
 import { stagingTrails, type StagingTrail } from '../../lib/tuner/staging-report'
+import { PoseBoard } from './PoseBoard'
 import { Fullscreen } from '../report/Fullscreen'
 import '../report/report-kit.css'
 import { StagingReport } from './StagingReport'
 import { useToolbarMenu } from './useToolbarMenu'
 import { zoomOf } from '../../lib/css-zoom'
-import { UnityStagingPrefabIcon } from './unity-icons'
+import { PoseIcon, UnityStagingPrefabIcon } from './unity-icons'
+import { FloatingMenu, MenuSeparator, menuItemClass } from '../ui/FloatingMenu'
 
 const iconBtn = 'flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-2 transition-colors hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent'
 const solidBtn = 'flex h-5 w-5 shrink-0 items-center justify-center rounded bg-white/10 text-ink transition-colors hover:bg-white/15'
@@ -16,6 +19,7 @@ const SOURCE = /((?:Assets|Packages)\/[^\s:()]+\.\w+|(?:\/|[A-Za-z]:[\\/])[^\s:(
 const REPORT_EVERY_MS = 400
 const memory: { showPath: boolean; picked: string | null } = { showPath: true, picked: null }
 const PANEL_MIN = 180
+const POSES = 'poses:'
 
 function sceneName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1).replace(/\.unity$/i, '')
@@ -51,9 +55,7 @@ function dotColor(sc: TunerStagingScenario): string {
 }
 
 function rowText(sc: TunerStagingScenario): string {
-  if (sc.queued) return 'starting'
-  const r = sc.run
-  return r && r.loop && stagingRunning(sc) ? `#${r.iterations + 1}` : ''
+  return sc.queued ? 'starting' : ''
 }
 
 function resultWord(sc: TunerStagingScenario): { word: string; color: string } {
@@ -331,6 +333,10 @@ function SceneSwitch({ staging, onScene }: { staging: TunerStaging; onScene: (pa
 
 export function StagingPanel({
   staging,
+  board = null,
+  onBoard,
+  onFocusItem,
+  onSelection,
   onRun,
   onStop,
   onOpen,
@@ -344,6 +350,10 @@ export function StagingPanel({
   onHeight
 }: {
   staging: TunerStaging | null
+  board?: TunerPoseBoard | null
+  onBoard?: (req: TunerPoseBoardRequest) => void
+  onFocusItem?: (path: string) => void
+  onSelection?: (path: string | null) => void
   onRun: (path: string, item: string) => void
   onStop: (path: string) => void
   onOpen: (file: string) => void
@@ -395,8 +405,35 @@ export function StagingPanel({
   const [showPath, setShowPathState] = useState(memory.showPath)
   const items = staging?.items ?? []
   const all = items.flatMap((item) => item.scenarios.map((sc) => ({ item, sc })))
-  const current = all.find((x) => x.sc.path === picked) ?? all[0] ?? null
+  const posed = onBoard && board ? items.filter((item) => board.boards.some((b) => b.path === item.path)) : []
+  const poseItem = posed.length === 0 ? null : picked?.startsWith(POSES) ? (posed.find((item) => POSES + item.path === picked) ?? null) : picked && all.some((x) => x.sc.path === picked) ? null : (posed.find((item) => item.name === board?.name) ?? posed[0])
+  const current = poseItem ? null : (all.find((x) => x.sc.path === picked) ?? all[0] ?? null)
   const report = useStagingReport(current?.sc ?? null, fetchReport)
+  const selectedPath = poseItem?.path ?? current?.item.path ?? null
+  const onSelectionRef = useRef(onSelection)
+  onSelectionRef.current = onSelection
+  useEffect(() => {
+    onSelectionRef.current?.(selectedPath)
+  }, [selectedPath])
+  useEffect(() => () => onSelectionRef.current?.(null), [])
+  const [menu, setMenu] = useState<{ x: number; y: number; item: TunerStagingItem; scenario: string } | null>(null)
+  const openMenu = (e: React.MouseEvent, item: TunerStagingItem, scenario = ''): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    setMenu({ x: e.clientX, y: e.clientY, item, scenario })
+  }
+  const copy = (text: string) => (): void => {
+    setMenu(null)
+    void navigator.clipboard.writeText(text).catch(() => {})
+  }
+  const onBoardRef = useRef(onBoard)
+  onBoardRef.current = onBoard
+  const posePath = poseItem?.path ?? ''
+  useEffect(() => {
+    if (!posePath) return
+    onBoardRef.current?.({ op: 'show', flag: true })
+    return () => onBoardRef.current?.({ op: 'show', flag: false })
+  }, [posePath])
   const setShowPath = useCallback((show: boolean) => {
     memory.showPath = show
     setShowPathState(show)
@@ -445,6 +482,39 @@ export function StagingPanel({
           <X className="h-3 w-3" />
         </button>
       </div>
+      {menu && (
+        <FloatingMenu x={menu.x} y={menu.y} onDismiss={() => setMenu(null)}>
+          {menu.item.prefab && (
+            <button className={menuItemClass} data-staging-copy="prefab" onClick={copy(menu.item.prefab)}>
+              Copy Prefab Path
+            </button>
+          )}
+          <button className={menuItemClass} data-staging-copy="path" onClick={copy(menu.item.path)}>
+            Copy Hierarchy Path
+          </button>
+          {menu.scenario && (
+            <button className={menuItemClass} data-staging-copy="scenario" onClick={copy(menu.scenario)}>
+              Copy Scenario Path
+            </button>
+          )}
+          {onFocusItem && (
+            <>
+              <MenuSeparator />
+              <button
+                className={menuItemClass}
+                data-staging-frame
+                onClick={() => {
+                  const path = menu.item.path
+                  setMenu(null)
+                  onFocusItem(path)
+                }}
+              >
+                Frame in Scene View
+              </button>
+            </>
+          )}
+        </FloatingMenu>
+      )}
       {!staging && <div className="px-2 py-1.5 text-ink-3">Reading the scene…</div>}
       {staging?.error && <div className="px-2 py-1.5 text-rose-300">{staging.error}</div>}
       {staging && !staging.error && items.length === 0 && (
@@ -459,13 +529,16 @@ export function StagingPanel({
           <div className="min-h-0 overflow-y-auto border-r border-hairline py-1" data-staging-list>
             {items.map((item) => (
               <div key={item.path} data-staging-item={item.group}>
-                <div className="flex h-6 items-center gap-1.5 px-2 text-ink-2" data-ti-tip={item.path}>
+                <div className="flex h-6 items-center gap-1.5 px-2 text-ink-2" data-ti-tip={item.prefab || item.path} onContextMenu={(e) => openMenu(e, item)}>
                   <UnityStagingPrefabIcon size={14} className="shrink-0 text-violet-300" />
                   {onItem ? (
                     <button
                       type="button"
                       data-staging-item-open
-                      onClick={() => onItem(item.path, item.scene)}
+                      onClick={() => {
+                        onItem(item.path, item.scene)
+                        onFocusItem?.(item.path)
+                      }}
                       className="min-w-0 cursor-pointer truncate text-left underline decoration-white/20 underline-offset-2 hover:text-ink hover:decoration-white/60"
                     >
                       {item.group}
@@ -473,8 +546,26 @@ export function StagingPanel({
                   ) : (
                     <span className="min-w-0 truncate">{item.group}</span>
                   )}
-                  {item.scenarios.length === 0 && <span className="shrink-0 text-ink-3">no scenarios</span>}
+                  {item.scenarios.length === 0 && !posed.includes(item) && <span className="shrink-0 text-ink-3">no scenarios</span>}
                 </div>
+                {posed.includes(item) && (
+                  <div
+                    data-staging-poses={item.path}
+                    data-staging-selected={poseItem === item ? 'yes' : undefined}
+                    className={`flex h-6 cursor-default items-center gap-2 pl-[26px] pr-1.5 ${poseItem === item ? 'bg-sky-500/20' : 'hover:bg-white/5'}`}
+                    onClick={() => {
+                      setPicked(POSES + item.path)
+                      if (board && board.name !== item.name) onBoard?.({ op: 'board', name: item.name })
+                      onFocusItem?.(item.path)
+                    }}
+                    onContextMenu={(e) => openMenu(e, item)}
+                    data-ti-tip="Key poses of this staging: pick a pose, drag its handles in the scene view, set the timings"
+                  >
+                    <PoseIcon size={13} className="shrink-0 text-violet-300" />
+                    <span className="min-w-0 flex-1 truncate text-ink">Poses</span>
+                    {board && board.name === item.name && board.dirty && <span className="h-[6px] w-[6px] shrink-0 rounded-full bg-amber-400" data-ti-tip="Unsaved pose changes" />}
+                  </div>
+                )}
                 {item.scenarios.map((sc) => {
                   const running = stagingRunning(sc)
                   const r = sc.run
@@ -491,7 +582,11 @@ export function StagingPanel({
                       data-staging-video-file={r?.video || undefined}
                       data-staging-selected={selected ? 'yes' : undefined}
                       className={`flex h-6 items-center gap-2 pl-[26px] pr-1.5 ${selected ? 'bg-sky-500/20' : 'hover:bg-white/5'}`}
-                      onClick={() => setPicked(sc.path)}
+                      onClick={() => {
+                        setPicked(sc.path)
+                        onFocusItem?.(item.path)
+                      }}
+                      onContextMenu={(e) => openMenu(e, item, sc.path)}
                     >
                       <span data-staging-mark className="flex w-2 shrink-0 justify-center" data-ti-tip={resultTip(sc)}>
                         <span className={`h-[7px] w-[7px] rounded-full ${dotColor(sc)}`} />
@@ -525,7 +620,13 @@ export function StagingPanel({
               </div>
             ))}
           </div>
-          {current ? (
+          {poseItem && board && onBoard ? (
+            board.name === poseItem.name ? (
+              <PoseBoard board={board} send={onBoard} onFrame={onFocusItem ? () => onFocusItem(poseItem.path) : undefined} />
+            ) : (
+              <div className="px-3 py-2 text-ink-3">Opening the poses of {poseItem.group}…</div>
+            )
+          ) : current ? (
             <Detail
               item={current.item}
               sc={current.sc}

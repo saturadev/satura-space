@@ -54,6 +54,17 @@ export function UnityStagingPrefabIcon({ className, size = 16 }: UnityIconProps)
   )
 }
 
+export function PoseIcon({ className, size = 16 }: UnityIconProps): ReactElement {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} className={className} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx={6} cy={3} r={1.7} fill="currentColor" stroke="none" />
+      <path d="M6 5.8v4M6 9.8 4.2 14M6 9.8 8.3 14M6 6.8 3.3 8.8" />
+      <path d="M6 6.8 9.4 5.4 12 3.3" opacity={0.8} />
+      <circle cx={13.1} cy={2.5} r={1.7} fill="currentColor" stroke="none" opacity={0.55} />
+    </svg>
+  )
+}
+
 export function UnityPrefabVariantIcon({ className, size = 16 }: UnityIconProps): ReactElement {
   const clip = `pv${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   return (

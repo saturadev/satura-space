@@ -5,6 +5,7 @@ import type { TunerRectInfo, TunerRectRequest, TunerRectsRequest } from '@shared
 import type { TunerHandlesRequest, TunerHandlesState } from '@shared/tuner-handles'
 import type { TunerAnimatorRequest, TunerAnimatorResult } from '@shared/tuner-animator'
 import type { TunerStagingRequest } from '@shared/tuner-staging'
+import type { TunerPoseBoardRequest } from '@shared/tuner-poseboard'
 import type { TunerAnnotations, TunerAnnotationsRequest } from '@shared/tuner-annotations'
 import type {
   TunerButtonResult,
@@ -105,6 +106,12 @@ export function registerTunerHandlers(): void {
     'tuner:staging',
     (_e, { projectPath, session, req }: { projectPath: string; session: string; req: TunerStagingRequest }): Promise<TunerResult<unknown>> =>
       tunerService.staging(projectPath, session, req)
+  )
+
+  ipcMain.handle(
+    'tuner:poseboard',
+    (_e, { projectPath, session, req }: { projectPath: string; session: string; req: TunerPoseBoardRequest }): Promise<TunerResult<null>> =>
+      tunerService.poseBoard(projectPath, session, req)
   )
 
   ipcMain.handle(

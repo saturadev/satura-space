@@ -39,6 +39,7 @@ import {
   type TunerAnimatorResult
 } from '@shared/tuner-animator'
 import { cleanTunerStagingRequest, parseTunerStaging, type TunerStagingRequest } from '@shared/tuner-staging'
+import { cleanTunerPoseBoardRequest, parseTunerPoseBoard, type TunerPoseBoardRequest } from '@shared/tuner-poseboard'
 import { unityProvider } from './unity-instance-provider'
 import { setTunerStateProbe } from './tuner-open'
 import { EDITOR_REVEALED_ERROR, HEADLESS_GRAPHICS_ERROR } from '@shared/tuner-ready'
@@ -406,6 +407,7 @@ class TunerService {
       if ('particles' in e) live.particles = parseTunerParticles(e.particles)
       if ('animator' in e) live.animator = parseTunerAnimator(e.animator)
       if ('staging' in e) live.staging = parseTunerStaging(e.staging)
+      if ('board' in e) live.board = parseTunerPoseBoard(e.board)
       this.send(s, 'tuner:live', live)
     } else if (e.event === 'tuner/state') {
       if (e.state && typeof e.state === 'object') this.emitState(s, e.state as TunerState)
@@ -1044,6 +1046,17 @@ class TunerService {
     if (!r || r.status !== 'completed') return { ok: false, error: resultError(r, 'the staging command failed') }
     const data = (r as { data?: unknown }).data
     return { ok: true, data: data ?? null }
+  }
+
+  async poseBoard(projectPath: string, session: string, req: TunerPoseBoardRequest): Promise<TunerResult<null>> {
+    const s = this.find(projectPath, session)
+    if (!s) return { ok: false, error: 'The Tuner session is not running' }
+    if (!s.active) return { ok: false, error: 'The Tuner is not running yet' }
+    const args = cleanTunerPoseBoardRequest(req)
+    if (!args) return { ok: false, error: 'Invalid pose board request' }
+    const r = await s.client.command('tuner/poseboard', { session: s.session, ...args }, EDIT_TIMEOUT_MS)
+    if (!r || r.status !== 'completed') return { ok: false, error: resultError(r, 'the pose board command failed') }
+    return { ok: true, data: null }
   }
 
   async sceneStats(projectPath: string, reset: boolean): Promise<{ session: string; view: string; stats?: TunerSceneStats; error?: string }[]> {

@@ -28,6 +28,7 @@ export interface TunerStagingItem {
   group: string
   path: string
   scene: string
+  prefab: string
   type: string
   running: string
   scenarios: TunerStagingScenario[]
@@ -109,7 +110,7 @@ export interface TunerStagingReport {
   snapshots: TunerStagingSnapshot[]
 }
 
-export type TunerStagingOp = 'open' | 'close' | 'run' | 'stop' | 'report'
+export type TunerStagingOp = 'open' | 'close' | 'run' | 'stop' | 'report' | 'focus'
 
 export interface TunerStagingRequest {
   op: TunerStagingOp
@@ -218,6 +219,7 @@ export function parseTunerStaging(v: unknown): TunerStaging | null {
         group: s(x.group),
         path: s(x.path),
         scene: s(x.scene),
+        prefab: s(x.prefab),
         type: s(x.type),
         running: s(x.running),
         handles: arr(x.handles).map(s),
@@ -242,8 +244,8 @@ export function parseTunerStaging(v: unknown): TunerStaging | null {
 
 export function cleanTunerStagingRequest(raw: unknown): TunerStagingRequest | null {
   const r = rec(raw)
-  if (r.op !== 'open' && r.op !== 'close' && r.op !== 'run' && r.op !== 'stop' && r.op !== 'report') return null
-  if (r.op === 'run' || r.op === 'stop' || r.op === 'report') {
+  if (r.op !== 'open' && r.op !== 'close' && r.op !== 'run' && r.op !== 'stop' && r.op !== 'report' && r.op !== 'focus') return null
+  if (r.op === 'run' || r.op === 'stop' || r.op === 'report' || r.op === 'focus') {
     const path = s(r.path).trim()
     if (!path || path.length > 2048 || /[\r\n]/.test(path)) return null
     return { op: r.op, path }

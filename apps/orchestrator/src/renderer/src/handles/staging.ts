@@ -285,3 +285,103 @@ defineHandle({
     return { snapshot: btn.getAttribute('data-staging-snapshot') }
   }
 })
+
+function readPoses(root: Element): unknown {
+  const panel = panelOf(root)
+  const rows = [...(panel?.querySelectorAll('[data-staging-poses]') ?? [])].map((r) => ({ item: attr(r, 'data-staging-poses'), selected: r.getAttribute('data-staging-selected') === 'yes' }))
+  const b = panel?.querySelector('[data-pose-board]')
+  if (!b) return { open: !!panel, rows, board: null }
+  const boxes = [...b.querySelectorAll('[data-pose-box]')].map((x) => ({ id: attr(x, 'data-pose-box'), value: Number(attr(x, 'data-value')), text: (x.textContent ?? '').replace(/\s+/g, ' ').trim() }))
+  return {
+    open: true,
+    rows,
+    board: {
+      name: attr(b, 'data-pose-board'),
+      key: attr(b, 'data-pose-key'),
+      group: attr(b, 'data-pose-group'),
+      hold: attr(b, 'data-pose-hold'),
+      heldOn: attr(b, 'data-pose-held'),
+      running: attr(b, 'data-pose-running') === 'yes',
+      playMode: attr(b, 'data-pose-play-mode') === 'yes',
+      dirty: attr(b, 'data-pose-dirty') === 'yes',
+      undo: Number(attr(b, 'data-pose-undo')),
+      redo: Number(attr(b, 'data-pose-redo')),
+      speed: Number(attr(b, 'data-pose-speed')),
+      variant: Number(attr(b, 'data-pose-variant')),
+      error: attr(b, 'data-pose-error'),
+      variants: [...b.querySelectorAll('[data-pose-variant-chip]')].map((x) => (x.textContent ?? '').trim()),
+      keys: [...b.querySelectorAll('[data-pose-key-pill]')].map((x) => ({ id: attr(x, 'data-pose-key-pill'), title: (x.textContent ?? '').trim(), state: attr(x, 'data-pose-key-state'), chosen: x.getAttribute('aria-pressed') === 'true' })),
+      groups: [...b.querySelectorAll('[data-pose-group-chip]')].map((x) => ({ id: attr(x, 'data-pose-group-chip'), title: (x.textContent ?? '').trim(), chosen: x.getAttribute('aria-pressed') === 'true' })),
+      buttons: [...b.querySelectorAll('[data-pose-btn]')].map((x) => ({ name: attr(x, 'data-pose-btn'), enabled: !(x as HTMLButtonElement).disabled, text: (x.textContent ?? '').trim() })),
+      boxes,
+      status: (b.querySelector('[data-pose-status]')?.textContent ?? '').trim(),
+      hint: (b.querySelector('[data-pose-hint]')?.textContent ?? '').trim()
+    }
+  }
+}
+
+const POSE_TARGETS: Record<string, string> = { key: 'data-pose-key-pill', group: 'data-pose-group-chip', variant: 'data-pose-variant-chip', btn: 'data-pose-btn', speed: 'data-pose-speed-chip', row: 'data-staging-poses' }
+
+defineHandle({
+  name: 'staging.poses',
+  side: 'renderer',
+  description:
+    'Reads the pose board of the Staging panel in the shown Tuner: the Poses rows (one per staging prefab that declares poses) and, when one is selected, its board: the staging, the chosen key pose and group, the pose it holds on, running and Play Mode, unsaved changes, undo and redo counts, speed, the variants, the key pose pills with their state (held, going, live), the groups, which buttons show and are enabled, the timing boxes with their values, the status and the hint line. Returns { open, rows, board }.',
+  params: {},
+  run() {
+    return readPoses(shownTuner())
+  }
+})
+
+defineHandle({
+  name: 'staging.poseClick',
+  side: 'renderer',
+  description:
+    "Clicks one control of the pose board like a user. target is kind:value: 'row:<staging path>' (the Poses row of a staging prefab), 'key:<id>' (a key pose pill), 'group:<id>', 'variant:<index>', 'speed:<value>' (1, 0.5, 0.25, 0.1, 0) or 'btn:<name>' (play, stop, hold, resume, next, replay, act, undo, redo, save, labels). Opens the Staging panel first. Returns the pose board state after the click.",
+  params: { target: '' },
+  async run(p) {
+    const root = shownTuner()
+    await openPanel(root, true)
+    const raw = String(p.target)
+    const cut = raw.indexOf(':')
+    const kind = cut < 0 ? raw : raw.slice(0, cut)
+    const value = cut < 0 ? '' : raw.slice(cut + 1)
+    const name = POSE_TARGETS[kind]
+    if (!name) throw new Error(`Unknown target kind '${kind}'. Use row, key, group, variant, speed or btn.`)
+    const el = (await waitFor(() => panelOf(root)?.querySelector(`[${name}="${CSS.escape(value)}"]`) as HTMLElement | null)) as HTMLElement | null
+    if (!el) {
+      const known = [...(panelOf(root)?.querySelectorAll(`[${name}]`) ?? [])].map((e) => e.getAttribute(name))
+      throw new Error(`No ${kind} '${value}' on the pose board. There: ${known.join(', ') || 'none'}`)
+    }
+    if ((el as HTMLButtonElement).disabled) throw new Error(`${raw} is disabled right now.`)
+    el.click()
+    await wait(500)
+    return readPoses(root)
+  }
+})
+
+defineHandle({
+  name: 'staging.poseSet',
+  side: 'renderer',
+  description:
+    'Types a value into a timing box of the pose board, the way a double-click and Enter do. id is the box id from staging.poses (boxes[].id); value is the number as shown (seconds, or the unit of the box). Returns the pose board state after it.',
+  params: { id: '', value: 0 },
+  async run(p) {
+    const root = shownTuner()
+    const id = String(p.id)
+    const box = panelOf(root)?.querySelector(`[data-pose-box="${CSS.escape(id)}"]`) as HTMLElement | null
+    if (!box) {
+      const known = [...(panelOf(root)?.querySelectorAll('[data-pose-box]') ?? [])].map((e) => e.getAttribute('data-pose-box'))
+      throw new Error(`No box '${id}' on the pose board. Boxes: ${known.join(', ') || 'none'}`)
+    }
+    box.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    const input = (await waitFor(() => box.querySelector('input') as HTMLInputElement | null)) as HTMLInputElement | null
+    if (!input) throw new Error('The box did not open for typing.')
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    setter?.call(input, String(p.value))
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await wait(500)
+    return readPoses(root)
+  }
+})
