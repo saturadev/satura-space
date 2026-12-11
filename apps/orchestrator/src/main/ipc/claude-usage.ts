@@ -1,10 +1,8 @@
 import { ipcMain } from 'electron'
-import type { ClaudeUsageRemaining } from '@shared/api'
+import type { ClaudeUsageRemaining, RateLimitWindow } from '@shared/api'
 import { fetchClaudeUsageRemaining } from '../claude-usage/fetch-remaining'
 import { isDefaultClaudeAccount, parseStatusLineUsage } from '../claude-usage/statusline-usage'
 import { createUsageCache, type UsageCache } from '../usage/usage-cache'
-import { createUsageFeed, type UsageFeed } from '../usage/usage-feed'
-import { mergeUsage } from '../usage/usage-merge'
 import { readUsageSnapshot, writeUsageSnapshot } from '../usage/usage-store'
 import { isUsageHidden } from '../usage/usage-visibility'
 import { readUsage, registerUsageReader } from '../usage/usage-hub'
@@ -18,13 +16,12 @@ const EMPTY: ClaudeUsageRemaining = {
   status: 'unavailable'
 }
 
-let feed: UsageFeed | null = null
-let cache: UsageCache | null = null
+const STATUSLINE_REPROBE_MS = 60_000
 
-function claudeUsageFeed(): UsageFeed {
-  feed ??= createUsageFeed(EMPTY, { seed: readUsageSnapshot('claude') })
-  return feed
-}
+let cache: UsageCache | null = null
+let shown: ClaudeUsageRemaining | null = null
+let reprobe = false
+let lastReprobeAt = 0
 
 function claudeUsageCache(): UsageCache {
   cache ??= createUsageCache(fetchClaudeUsageRemaining, {
@@ -34,20 +31,30 @@ function claudeUsageCache(): UsageCache {
   return cache
 }
 
+function samePercent(a: RateLimitWindow | null | undefined, b: RateLimitWindow | null | undefined): boolean {
+  return Math.round(a?.usedPercent ?? -1) === Math.round(b?.usedPercent ?? -1)
+}
+
 export function publishClaudeStatusLineUsage(payload: string, configDir: string): void {
-  if (!isDefaultClaudeAccount(configDir)) return
+  if (!isDefaultClaudeAccount(configDir) || isUsageHidden('claude')) return
   const live = parseStatusLineUsage(payload)
   if (!live) return
-  claudeUsageFeed().publish(live)
-  if (!isUsageHidden('claude')) void readUsage('claude').catch(() => {})
+  if (shown && samePercent(live.session, shown.session) && samePercent(live.weekly, shown.weekly)) return
+  const now = Date.now()
+  if (now - lastReprobeAt < STATUSLINE_REPROBE_MS) return
+  lastReprobeAt = now
+  reprobe = true
+  void readUsage('claude').catch(() => {})
 }
 
 export function registerClaudeUsageHandlers(): void {
-  registerUsageReader('claude', async (force) =>
-    isUsageHidden('claude')
-      ? EMPTY
-      : mergeUsage(await claudeUsageCache().get(force), claudeUsageFeed().get())
-  )
+  registerUsageReader('claude', async (force) => {
+    if (isUsageHidden('claude')) return EMPTY
+    const refetch = force || reprobe
+    reprobe = false
+    shown = await claudeUsageCache().get(refetch)
+    return shown
+  })
   ipcMain.handle(
     'claudeUsage:getRemaining',
     (_event, args?: { force?: boolean }): Promise<ClaudeUsageRemaining> => readUsage('claude', args?.force)
