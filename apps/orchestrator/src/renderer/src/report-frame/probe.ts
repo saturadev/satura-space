@@ -30,13 +30,63 @@ function readView(host: HTMLElement): Record<string, unknown> {
   }
 }
 
-export async function probeView(p: { scrollTop?: number; anchor?: string; click?: string }): Promise<Record<string, unknown>> {
+async function watchView(host: HTMLElement, ms: number): Promise<Record<string, unknown>> {
+  const unit = (): number => (host.clientHeight > 0 ? host.getBoundingClientRect().height / host.clientHeight || 1 : 1)
+  const hb = host.getBoundingClientRect()
+  const hit = document.elementFromPoint(hb.left + hb.width / 2, hb.top + hb.height / 2)
+  const anchor = hit?.closest<HTMLElement>('.rk-card, [data-rk-item]') ?? null
+  const read = (): { top: number; at: number | null; heights: Map<string, number>; views: Map<Element, number> } => ({
+    top: Math.round(host.scrollTop),
+    at: anchor?.isConnected ? Math.round((anchor.getBoundingClientRect().top - host.getBoundingClientRect().top) / unit()) : null,
+    heights: new Map([...host.querySelectorAll<HTMLElement>('[data-rk-item]')].map((el) => [el.dataset.rkItem ?? '', el.offsetHeight])),
+    views: new Map([...host.querySelectorAll<HTMLElement>('.srv-main > .sr-viewport, .srv-stage > .sr-viewport')].map((el) => [el, el.offsetHeight]))
+  })
+  const started = performance.now()
+  const log: string[] = []
+  let samples = 0
+  let scrollMoves = 0
+  let anchorMoves = 0
+  let maxAnchorMove = 0
+  let heightChanges = 0
+  let viewportChanges = 0
+  let last = read()
+  while (performance.now() - started < ms) {
+    await wait(33)
+    const now = read()
+    samples++
+    const t = Math.round(performance.now() - started)
+    if (now.top !== last.top) {
+      scrollMoves++
+      log.push(`${t} scrollTop ${last.top} -> ${now.top}`)
+    }
+    if (now.at !== null && last.at !== null && now.at !== last.at) {
+      anchorMoves++
+      maxAnchorMove = Math.max(maxAnchorMove, Math.abs(now.at - last.at))
+      log.push(`${t} on screen ${last.at} -> ${now.at}`)
+    }
+    for (const [k, h] of now.heights) {
+      const before = last.heights.get(k)
+      if (before !== undefined && before !== h) {
+        heightChanges++
+        log.push(`${t} block ${k} ${before} -> ${h}`)
+      }
+    }
+    for (const [el, h] of now.views) {
+      const before = last.views.get(el)
+      if (before !== undefined && before !== h) viewportChanges++
+    }
+    last = now
+  }
+  return { ms: Math.round(performance.now() - started), samples, scrollMoves, anchorMoves, maxAnchorMove, heightChanges, viewportChanges, anchor: anchor ? (anchor.querySelector('.rk-card-title')?.textContent ?? anchor.className).slice(0, 60) : null, log: log.slice(0, 80) }
+}
+
+export async function probeView(p: { scrollTop?: number; anchor?: string; click?: string; watch?: number }): Promise<Record<string, unknown>> {
   let host = hostEl()
   const out: Record<string, unknown> = {}
   const top = Number(p.scrollTop)
   if (Number.isFinite(top) && top >= 0) {
     host.scrollTop = top
-    await wait(700)
+    if (!p.watch) await wait(700)
   }
   const anchor = String(p.anchor ?? '')
   if (anchor) {
@@ -61,6 +111,8 @@ export async function probeView(p: { scrollTop?: number; anchor?: string; click?
     await wait(2500)
     host = hostEl()
   }
+  const watch = Math.min(60000, Math.max(0, Number(p.watch) || 0))
+  if (watch) out.watch = await watchView(host, watch)
   return { ...readView(host), ...out }
 }
 

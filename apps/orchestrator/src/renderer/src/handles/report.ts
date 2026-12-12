@@ -22,17 +22,19 @@ defineHandle({
   name: 'report.view',
   side: 'renderer',
   description:
-    "Reads the report shown in the viewer tab whose file ends with file (the first report tab when empty): the block count of its virtual list, which blocks are mounted and which are visible, the first visible block with its top and text, scrollTop, scrollHeight, clientHeight and DOM node count. scrollTop >= 0 scrolls there first. anchor: 'id' clicks a link to #id the way a report link does, even when the target block is not mounted, and returns where the target landed. click: 'selector' clicks the first element inside the report that matches, or in its open full-screen viewer, like a frame link, and waits for the report to settle. find: 'text' opens the viewer's find bar and types it, then returns the match count, the active match and where the report scrolled; close: true closes the find bar afterwards. Returns that state.",
-  params: { file: '', scrollTop: -1, anchor: '', click: '', find: '', close: false },
+    "Reads the report shown in the viewer tab whose file ends with file (the first report tab when empty): the block count of its virtual list, which blocks are mounted and which are visible, the first visible block with its top and text, scrollTop, scrollHeight, clientHeight and DOM node count. scrollTop >= 0 scrolls there first. watch: ms (up to 60000) then samples every 33 ms without touching anything and returns watch: how often scrollTop, the block heights, the player viewports and the card in the middle of the screen moved, with a log of each change. anchor: 'id' clicks a link to #id the way a report link does, even when the target block is not mounted, and returns where the target landed. click: 'selector' clicks the first element inside the report that matches, or in its open full-screen viewer, like a frame link, and waits for the report to settle. find: 'text' opens the viewer's find bar and types it, then returns the match count, the active match and where the report scrolled; close: true closes the find bar afterwards. Returns that state.",
+  params: { file: '', scrollTop: -1, anchor: '', click: '', find: '', close: false, watch: 0 },
   async run(p) {
     const tab = reportTab(String(p.file ?? ''))
     const frame = frameOf(tab)
     const top = Number(p.scrollTop)
     const anchor = String(p.anchor ?? '')
     const click = String(p.click ?? '')
-    const first = await frame.query<Record<string, unknown>>({ q: 'view', scrollTop: Number.isFinite(top) && top >= 0 ? top : undefined, anchor: anchor || undefined, click: click || undefined }, 20000)
+    const watch = Math.min(60000, Math.max(0, Number(p.watch) || 0))
+    const first = await frame.query<Record<string, unknown>>({ q: 'view', scrollTop: Number.isFinite(top) && top >= 0 ? top : undefined, anchor: anchor || undefined, click: click || undefined, watch: watch || undefined }, 20000 + watch)
     const out: Record<string, unknown> = {}
     if (anchor) out.anchor = first.anchor ?? null
+    if (watch) out.watch = first.watch ?? null
     const text = String(p.find ?? '')
     if (text) {
       if (!requestViewerFind(tab)) throw new Error('This tab has no find bar.')

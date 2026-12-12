@@ -154,7 +154,7 @@ export type FrameEvent =
   | { e: 'zoom'; scale: number; done: boolean }
 
 export type FrameQuery =
-  | { q: 'view'; scrollTop?: number; anchor?: string; click?: string }
+  | { q: 'view'; scrollTop?: number; anchor?: string; click?: string; watch?: number }
   | { q: 'findOpen'; open: boolean }
   | { q: 'find'; text: string }
   | { q: 'findShow'; index: number; scroll: boolean }
