@@ -116,6 +116,7 @@ public static class SaturaGameClock
         Frames++;
         try { FrameEnd?.Invoke(); }
         catch (Exception e) { Debug.LogWarning("[SaturaGameClock] frame callback failed: " + e.Message); }
+        if (!locked) return;
         double now = pace.Elapsed.TotalSeconds;
         double dt = now - realAt;
         if (Current == Mode.Exact)
