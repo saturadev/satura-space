@@ -546,6 +546,17 @@ export default function setup(p: MainPlugin): void {
     return 'ok'
   }
   p.handle({
+    name: 'resume',
+    description: 'Asks the window that has the project open to resume Claude session session in a new agent tab, as Resume agent in the Complex Task Manager does. The phone uses it, since it has no window of its own.',
+    params: { session: '' },
+    run: async (params, ctx) => {
+      const session = String(params.session ?? '')
+      if (!/^[\w-]{8,}$/.test(session)) throw new Error(`No session "${session}".`)
+      p.emit('resume', { project: root(ctx), session })
+      return 'ok'
+    }
+  })
+  p.handle({
     name: 'archive',
     description: 'Archives task id (on: false brings it back). Archived tasks leave the main list of the Complex Task Manager and wait in its Archive section; nothing is deleted.',
     params: { id: '', on: true },

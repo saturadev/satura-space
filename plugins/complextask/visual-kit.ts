@@ -152,10 +152,66 @@ export function mountScene(canvas: HTMLCanvasElement, scene: string, view: Recor
   const observer = new ResizeObserver(resize)
   if (canvas.parentElement) observer.observe(canvas.parentElement)
   resize()
+  let ux = 0
+  let uy = 0
+  let drag: { id: number; x: number; y: number; moved: boolean } | null = null
+  let dragged = false
+  let swayT = 0
+  let last = -1
+  canvas.style.touchAction = 'none'
+  canvas.style.cursor = 'grab'
+  const down = (e: PointerEvent) => {
+    if (e.button !== 0 || drag) return
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
+    dragged = false
+    canvas.setPointerCapture(e.pointerId)
+    canvas.style.cursor = 'grabbing'
+    e.stopPropagation()
+  }
+  const move = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return
+    const dx = e.clientX - drag.x
+    const dy = e.clientY - drag.y
+    if (!drag.moved && Math.hypot(dx, dy) < 3) return
+    drag.moved = true
+    drag.x = e.clientX
+    drag.y = e.clientY
+    uy -= dx * 0.6
+    ux = Math.max(-85 - v.rx, Math.min(85 - v.rx, ux - dy * 0.6))
+    canvas.dataset.orbit = `${Math.round(v.rx + ux)},${Math.round(v.ry + uy)}`
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  const up = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return
+    dragged = drag.moved
+    drag = null
+    canvas.style.cursor = 'grab'
+    e.stopPropagation()
+  }
+  const click = (e: MouseEvent) => {
+    if (!dragged) return
+    dragged = false
+    e.stopPropagation()
+    e.preventDefault()
+  }
+  const touch = (e: TouchEvent) => {
+    e.stopPropagation()
+    if (e.type === 'touchmove' && e.cancelable) e.preventDefault()
+  }
+  canvas.addEventListener('pointerdown', down)
+  canvas.addEventListener('pointermove', move)
+  canvas.addEventListener('pointerup', up)
+  canvas.addEventListener('pointercancel', up)
+  canvas.addEventListener('click', click, true)
+  canvas.addEventListener('touchstart', touch, { passive: true })
+  canvas.addEventListener('touchmove', touch, { passive: false })
   let raf = 0
   const frame = (ms: number) => {
-    root.rotate.x = (v.rx * Math.PI) / 180
-    root.rotate.y = (v.ry * Math.PI) / 180 + ((v.sway * Math.PI) / 180) * Math.sin((ms / 1000) * 0.45 + phase)
+    if (last >= 0 && !drag) swayT += ms - last
+    last = ms
+    root.rotate.x = ((v.rx + ux) * Math.PI) / 180
+    root.rotate.y = ((v.ry + uy) * Math.PI) / 180 + ((v.sway * Math.PI) / 180) * Math.sin((swayT / 1000) * 0.45 + phase)
     const o = new Zdog.Vector({ y: -v.y }).rotate(root.rotate)
     root.translate.set({ x: -o.x, y: -o.y, z: -o.z })
     const p = Math.min(1, Math.max(0, (ms - popAt) / 420))
@@ -186,6 +242,13 @@ export function mountScene(canvas: HTMLCanvasElement, scene: string, view: Recor
     stop: () => {
       cancelAnimationFrame(raf)
       observer.disconnect()
+      canvas.removeEventListener('pointerdown', down)
+      canvas.removeEventListener('pointermove', move)
+      canvas.removeEventListener('pointerup', up)
+      canvas.removeEventListener('pointercancel', up)
+      canvas.removeEventListener('click', click, true)
+      canvas.removeEventListener('touchstart', touch)
+      canvas.removeEventListener('touchmove', touch)
     },
   }
 }

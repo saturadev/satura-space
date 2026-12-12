@@ -62,7 +62,7 @@ async function refresh(key: string, select?: string | null): Promise<void> {
     const mine = e.state.owner ? all.filter((r) => r.owner === e.state.owner || (!!e.state.session && r.session === e.state.session)) : all
     const newest = [...mine].sort((a, b) => b.createdAt - a.createdAt)[0]
     const rows = e.state.owner ? (newest ? [newest] : []) : all
-    const claim = e.state.owner && plugin.agentAlive(e.state.owner) ? mine.filter((r) => (r.owner !== e.state.owner || (!!e.state.session && r.session !== e.state.session)) && !(r.owner && r.owner !== e.state.owner && plugin.agentAlive(r.owner))) : []
+    const claim = e.state.owner && !isMobileLayout() && plugin.agentAlive(e.state.owner) ? mine.filter((r) => (r.owner !== e.state.owner || (!!e.state.session && r.session !== e.state.session)) && !(r.owner && r.owner !== e.state.owner && plugin.agentAlive(r.owner))) : []
     if (claim.length) void plugin.call('bind', project, { owner: e.state.owner, session: e.state.session ?? '', ids: claim.map((r) => r.id).join(',') }).catch(() => undefined)
     const want = select !== undefined ? select : e.state.selected
     const selected = want && rows.some((r) => r.id === want) ? want : rows[0]?.id ?? null
@@ -248,7 +248,7 @@ function AgentLive({ task, projectPath, agent, lost }: { task: Pick<Task, 'owner
         </span>
         {since > 0 && state !== 'gone' && <span className="text-[11.5px] tabular-nums text-ink-4">{state === 'working' || state === 'waiting' ? took(now - since) : ago(since, now)}</span>}
         {state !== 'gone' && (
-          <button type="button" data-complextask-focus-agent onClick={() => plugin.focusAgent({ ptyId: task.owner, session: task.session })} className="ml-auto shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11.5px] text-ink-2 hover:bg-white/[0.06] hover:text-ink">
+          <button type="button" data-complextask-focus-agent onClick={() => plugin.focusAgent({ ptyId: task.owner, session: task.session })} className={`ml-auto shrink-0 whitespace-nowrap rounded-md px-2 text-[11.5px] text-ink-2 hover:bg-white/[0.06] hover:text-ink ${isMobileLayout() ? 'min-h-[44px] bg-white/[0.05]' : 'py-0.5'}`}>
             Show agent
           </button>
         )}
@@ -644,7 +644,12 @@ function StepPopover({ step, index, task, anchor, run, live, projectPath, onClos
       if (!ar.width) return close.current()
       const root = anchor.closest('[data-complextask-root]') as HTMLElement | null
       const pr = (root ?? document.documentElement).getBoundingClientRect()
-      if (isMobileLayout() || pr.width < 560) {
+      if (isMobileLayout()) {
+        setSheet(true)
+        setPos({ left: pr.left, width: pr.width, top: pr.top, height: pr.height })
+        return
+      }
+      if (pr.width < 560) {
         setSheet(true)
         setPos({ left: pr.left, width: pr.width, bottom: Math.max(0, window.innerHeight - pr.bottom), maxHeight: Math.round(pr.height * 0.8) })
         return
@@ -712,6 +717,7 @@ function StepPopover({ step, index, task, anchor, run, live, projectPath, onClos
   const media = plugin.useAgentMedia({ ptyId: task.owner, session: task.session ?? null }, projectPath, !!run)
   const mine = run ? (media ?? []).filter((m) => m.agents?.includes(run.agentId)) : []
   const agent = { ptyId: task.owner, session: task.session ?? null }
+  const full = sheet && isMobileLayout()
   return createPortal(
     <div
       ref={ref}
@@ -720,16 +726,16 @@ function StepPopover({ step, index, task, anchor, run, live, projectPath, onClos
       data-complextask-popover={step.id}
       data-sheet={sheet ? '' : undefined}
       style={{ position: 'fixed', visibility: pos ? 'visible' : 'hidden', ...(pos ?? { left: 0, top: 0, width: 380 }) }}
-      className={`z-[60] flex flex-col overflow-hidden border border-white/[0.1] bg-[#1b1c20] text-ink shadow-2xl shadow-black/60 ${sheet ? 'rounded-t-xl border-b-0' : 'rounded-lg'}`}
+      className={`z-[60] flex flex-col overflow-hidden bg-[#1b1c20] text-ink ${full ? '' : 'border border-white/[0.1] shadow-2xl shadow-black/60'} ${full ? '' : sheet ? 'rounded-t-xl border-b-0' : 'rounded-lg'}`}
     >
-      {sheet && <div className="mx-auto mt-1.5 h-1 w-9 shrink-0 rounded-full bg-white/20" />}
+      {sheet && !full && <div className="mx-auto mt-1.5 h-1 w-9 shrink-0 rounded-full bg-white/20" />}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-white/[0.06] py-1 pl-3 pr-1">
         <Icon className={`h-3.5 w-3.5 shrink-0 ${st.cls}`} strokeWidth={2.2} aria-label={st.label} />
         <span className="font-mono text-[11px] text-ink-4">
           {index + 1} · {step.id}
         </span>
         <span className="flex-1" />
-        <button type="button" onClick={onClose} aria-label="Close" className={`flex items-center justify-center rounded-md text-ink-3 hover:bg-white/[0.08] hover:text-ink ${sheet ? 'h-10 w-10' : 'h-7 w-7'}`}>
+        <button type="button" onClick={onClose} aria-label="Close" className={`flex items-center justify-center rounded-md text-ink-3 hover:bg-white/[0.08] hover:text-ink ${sheet ? 'h-11 w-11' : 'h-7 w-7'}`}>
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -872,7 +878,7 @@ function MediaThumb({ item, agent, projectPath, onZoom }: { item: AgentMedia; ag
       title={`${tone.label}${item.tool ? ` · ${item.tool}` : ''}\n${item.path ?? 'Pasted into the chat'}\n${new Date(item.at).toLocaleString()}`}
       onClick={() => {
         if (src && !failed) onZoom(src, item)
-        else void plugin.agentMediaSrc(agent, projectPath, item).then((s) => s && onZoom(s, item))
+        else void plugin.agentMediaSrc(agent, projectPath, item).then((s) => (s ? onZoom(s, item) : setFailed(true)), () => setFailed(true))
       }}
       className="group relative aspect-video min-w-0 overflow-hidden rounded-md border border-white/[0.08] bg-white/[0.03] hover:border-accent/60"
     >
@@ -910,7 +916,7 @@ function AgentMediaSection({ task, projectPath }: { task: Task; projectPath: str
               const n = k === 'all' ? list.length : count(k)
               if (k !== 'all' && !n) return null
               return (
-                <button key={k} type="button" onClick={() => setFilter(k)} className={`rounded-md px-2 py-0.5 text-[11.5px] ${filter === k ? 'bg-accent/20 text-accent' : 'bg-white/[0.04] text-ink-3 hover:text-ink-2'}`}>
+                <button key={k} type="button" onClick={() => setFilter(k)} className={`rounded-md px-2 text-[11.5px] ${isMobileLayout() ? 'min-h-[44px] px-3' : 'py-0.5'} ${filter === k ? 'bg-accent/20 text-accent' : 'bg-white/[0.04] text-ink-3 hover:text-ink-2'}`}>
                   {k === 'all' ? 'All' : MEDIA_SOURCE[k].label} · {n}
                 </button>
               )
@@ -931,7 +937,7 @@ function Section({ title, count, extra, inset, children, open: initial = true }:
   const [open, setOpen] = useState(initial)
   return (
     <section className="mt-5" data-complextask-section={title}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 text-left ${inset ? 'mx-auto max-w-[956px] px-1' : ''} ${isMobileLayout() ? 'min-h-[40px]' : 'py-1'}`}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 text-left ${inset ? 'mx-auto max-w-[956px] px-1' : ''} ${isMobileLayout() ? 'min-h-[44px]' : 'py-1'}`}>
         <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-ink-4 transition-transform group-hover:text-ink-2 ${open ? 'rotate-90' : ''}`} />
         <span className="text-[13.5px] font-semibold text-ink">{title}</span>
         {count !== undefined && <span className="text-[12.5px] tabular-nums text-ink-3">{count}</span>}
@@ -960,7 +966,7 @@ function StepRef({ step, run, now, live, onStep }: { step: Step; run?: SubagentR
       type="button"
       data-complextask-stepref={step.id}
       onClick={(e) => onStep(step.id, e.currentTarget)}
-      className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border px-2 text-left text-[12px] hover:bg-white/[0.06] ${running ? 'border-accent/40 bg-accent/[0.07]' : 'border-white/[0.08] bg-white/[0.03]'} ${isMobileLayout() ? 'min-h-[36px]' : 'py-1'}`}
+      className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border px-2 text-left text-[12px] hover:bg-white/[0.06] ${running ? 'border-accent/40 bg-accent/[0.07]' : 'border-white/[0.08] bg-white/[0.03]'} ${isMobileLayout() ? 'min-h-[44px]' : 'py-1'}`}
     >
       <Icon className={`h-3.5 w-3.5 shrink-0 ${st.cls}`} strokeWidth={2.2} aria-label={st.label} />
       <span className="shrink-0 font-mono text-[11px] text-ink-3">{step.id}</span>
@@ -994,7 +1000,7 @@ function FindingRow({ f, task, runs, now, live, projectPath, owner, onStep }: { 
       {!done && f.files.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-x-3 font-mono text-[11px] text-ink-3">
           {f.files.map((file) => (
-            <button key={file} type="button" data-complextask-file={file} onClick={() => plugin.openFile(file, projectPath, owner)} className="min-w-0 truncate underline decoration-white/20 underline-offset-2 hover:text-ink">
+            <button key={file} type="button" data-complextask-file={file} onClick={() => plugin.openFile(file, projectPath, owner)} className={`min-w-0 truncate text-left underline decoration-white/20 underline-offset-2 hover:text-ink ${isMobileLayout() ? 'min-h-[44px]' : ''}`}>
               {file}
             </button>
           ))}
@@ -1008,7 +1014,7 @@ function FindingRow({ f, task, runs, now, live, projectPath, owner, onStep }: { 
         {from && (
           <span className="ml-auto inline-flex items-center gap-1 text-[11.5px] text-ink-4">
             from
-            <button type="button" onClick={(e) => onStep(from.id, e.currentTarget)} className="rounded px-1 font-mono text-ink-3 hover:bg-white/[0.06] hover:text-ink">
+            <button type="button" onClick={(e) => onStep(from.id, e.currentTarget)} className={`rounded px-1 font-mono text-ink-3 hover:bg-white/[0.06] hover:text-ink ${isMobileLayout() ? 'min-h-[44px] min-w-[44px] bg-white/[0.04]' : ''}`}>
               {from.id}
             </button>
             · {f.metric}
@@ -1024,7 +1030,7 @@ function FindingGroup({ title, dot, list, initial, children }: { title: string; 
   const [open, setOpen] = useState(initial)
   return (
     <div className="mt-2 first:mt-0" data-complextask-findings-group={title}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 rounded-md px-1 text-left hover:bg-white/[0.03] ${isMobileLayout() ? 'min-h-[40px]' : 'py-1'}`}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`group flex w-full items-center gap-2 rounded-md px-1 text-left hover:bg-white/[0.03] ${isMobileLayout() ? 'min-h-[44px]' : 'py-1'}`}>
         <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-ink-4 transition-transform ${open ? 'rotate-90' : ''}`} />
         <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
         <span className="text-[12.5px] font-semibold text-ink-2">{title}</span>
@@ -1076,7 +1082,7 @@ function OrchestratorLog({ task, now }: { task: Task; now: number }) {
         ))}
       </ol>
       {lines.length > 8 && (
-        <button type="button" onClick={() => setAll(!all)} className="mt-1.5 rounded-md px-2 py-1 text-[12px] text-ink-3 hover:bg-white/[0.06] hover:text-ink-2">
+        <button type="button" onClick={() => setAll(!all)} className={`mt-1.5 rounded-md px-2 text-[12px] text-ink-3 hover:bg-white/[0.06] hover:text-ink-2 ${isMobileLayout() ? 'min-h-[44px]' : 'py-1'}`}>
           {all ? 'Show the latest 8' : `Show all ${lines.length}`}
         </button>
       )}
@@ -1093,7 +1099,53 @@ function resolveMedia(html: string, projectPath: string): string {
   })
 }
 
-function SceneCardView({ option, index, view, picked }: { option: VisualOption; index: number; view: string; picked: boolean | null }) {
+function usePhoneFrameHtml(html: string, projectPath: string): string | null {
+  const phone = isMobileLayout()
+  const [out, setOut] = useState<string | null>(phone ? null : html)
+  useEffect(() => {
+    if (!phone) return setOut(html)
+    let alive = true
+    setOut(null)
+    const root = projectPath.replace(/\\/g, '/').replace(/\/+$/, '')
+    const urls = [...new Set([...html.matchAll(/\b(?:src|poster)=(["'])([^"']+)\1/gi)].map((m) => m[2]).filter((u) => !/^(https?:|data:|blob:|#)/i.test(u)))]
+    const inline = async (url: string): Promise<[string, string | null]> => {
+      const abs = /^(\/|[A-Za-z]:[\\/])/.test(url) ? url : `${root}/${url.replace(/^\.\//, '')}`
+      const kind = /\.(mp4|webm|mov|m4v)$/i.test(abs) ? 'video' : 'image'
+      const src = await plugin.agentMediaSrc({ ptyId: null, session: null }, projectPath, { id: abs, kind, source: 'made', at: 0, path: abs, tool: '' } as AgentMedia).catch(() => null)
+      if (!src || kind === 'video') return [url, src]
+      return [
+        url,
+        await new Promise<string | null>((res) => {
+          const im = new Image()
+          im.onload = () => {
+            try {
+              const c = document.createElement('canvas')
+              c.width = im.naturalWidth || 300
+              c.height = im.naturalHeight || 150
+              c.getContext('2d')!.drawImage(im, 0, 0, c.width, c.height)
+              res(c.toDataURL('image/png'))
+            } catch {
+              res(null)
+            }
+          }
+          im.onerror = () => res(null)
+          im.src = src
+        })
+      ]
+    }
+    void Promise.all(urls.map(inline)).then((pairs) => {
+      if (!alive) return
+      const map = new Map(pairs.filter((p): p is [string, string] => !!p[1]))
+      setOut(html.replace(/\b(src|poster)=(["'])([^"']+)\2/gi, (m, attr: string, q: string, url: string) => (map.has(url) ? `${attr}=${q}${map.get(url)}${q}` : m)))
+    })
+    return () => {
+      alive = false
+    }
+  }, [html, projectPath, phone])
+  return out
+}
+
+function SceneCardView({ option, index, view, picked, onExpand, big }: { option: VisualOption; index: number; view: string; picked: boolean | null; onExpand?: (el: HTMLElement) => void; big?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const card = useRef<SceneCard | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -1108,8 +1160,12 @@ function SceneCardView({ option, index, view, picked }: { option: VisualOption; 
     if (picked) card.current?.pick()
   }, [picked])
   return (
-    <div className={`flex min-w-0 flex-col overflow-hidden rounded-[10px] border bg-[#0b0c0f] ${picked ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-white/10'} ${picked === false ? 'opacity-40' : ''}`} data-complextask-card={option.label}>
-      <div className="relative aspect-[4/3]">
+    <div
+      className={`flex min-w-0 flex-col overflow-hidden rounded-[10px] border bg-[#0b0c0f] ${big ? 'h-full' : ''} ${picked ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-white/10'} ${picked === false ? 'opacity-40' : ''} ${onExpand ? 'cursor-pointer' : ''}`}
+      data-complextask-card={option.label}
+      {...(onExpand ? { role: 'button', tabIndex: 0, 'aria-label': `${option.label}, full size`, onClick: (e: { currentTarget: HTMLElement }) => onExpand(e.currentTarget) } : {})}
+    >
+      <div className={`relative ${big ? 'min-h-0 flex-1' : 'aspect-[4/3]'}`}>
         <canvas ref={ref} className="absolute inset-0 block" />
         {error && <div className="absolute inset-x-2 bottom-1.5 font-mono text-[11px] text-red-400">{error}</div>}
       </div>
@@ -1121,36 +1177,79 @@ function SceneCardView({ option, index, view, picked }: { option: VisualOption; 
   )
 }
 
-function VisualBlock({ task, projectPath }: { task: Task; projectPath: string }) {
+function SceneFull({ option, index, view, picked, from, onClose }: { option: VisualOption; index: number; view: string; picked: boolean | null; from: HTMLElement; onClose: () => void }) {
+  const [rect, setRect] = useState<CSSProperties | null>(null)
+  useMobileBack(onClose, option.label)
+  useLayoutEffect(() => {
+    const place = (): void => {
+      const root = (from.closest('[data-complextask-root]') as HTMLElement | null) ?? document.documentElement
+      const r = root.getBoundingClientRect()
+      setRect({ left: r.left, top: r.top, width: r.width, height: r.height })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [from])
+  return createPortal(
+    <div role="dialog" aria-label={option.label} data-complextask-card-full={option.label} style={{ position: 'fixed', visibility: rect ? 'visible' : 'hidden', ...(rect ?? { left: 0, top: 0, width: 0, height: 0 }) }} className="z-[60] flex flex-col bg-canvas p-3">
+      <SceneCardView option={option} index={index} view={view} picked={picked} big />
+    </div>,
+    document.body
+  )
+}
+
+function VisualBlock({ task, projectPath, agent }: { task: Task; projectPath: string; agent: AgentState }) {
   const v = task.visual
   const [now, setNow] = useState(() => Date.now())
+  const [full, setFull] = useState<{ index: number; from: HTMLElement } | null>(null)
   useEffect(() => {
     const until = v?.until
     if (!until) return
     const t = setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()) + 30)
     return () => clearTimeout(t)
   }, [v?.until])
+  useEffect(() => setFull(null), [v?.at])
+  const frameHtml = usePhoneFrameHtml(v && !v.options?.length ? (isMobileLayout() ? v.html : resolveMedia(v.html, projectPath)) : '', projectPath)
   if (!v || (v.until && v.until <= now)) return null
   const options = v.options ?? []
   const view = JSON.stringify(v.view ?? null)
   const picked = v.picked ?? null
+  const phone = isMobileLayout()
+  const alive = agent === 'working' || agent === 'idle' || agent === 'needs-input'
+  const shown = full ? options[full.index] : undefined
+  const frame = options.length ? '' : frameHtml
   return (
     <div className="mt-3 overflow-hidden rounded-lg border border-accent/40 bg-accent/[0.04]" data-complextask-visual>
       <div className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-1.5">
         <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-ink">{v.title || 'From the agent'}</span>
-        <span className="shrink-0 text-[11px] text-ink-3">{picked ? `Picked: ${picked}` : 'Answer in the agent tab'}</span>
+        {picked ? (
+          <span className="shrink-0 text-[11px] text-ink-3">Picked: {picked}</span>
+        ) : phone && alive ? (
+          <button type="button" data-complextask-answer onClick={() => plugin.focusAgent({ ptyId: task.owner, session: task.session ?? null })} className="-my-1 min-h-[44px] shrink-0 rounded-md px-2 text-[12px] font-medium text-accent hover:bg-white/[0.06]">
+            Answer in the agent tab
+          </button>
+        ) : (
+          <span className="shrink-0 text-[11px] text-ink-3">Answer in the agent tab</span>
+        )}
       </div>
       {options.length ? (
-        <div className="grid gap-2.5 p-2.5" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+        <div className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto overscroll-x-contain p-2.5 @lg:grid @lg:overflow-visible" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }} data-complextask-cards>
           {options.map((o, i) => (
-            <SceneCardView key={`${v.at}-${i}`} option={o} index={i} view={view} picked={picked ? o.label === picked : null} />
+            <div key={`${v.at}-${i}`} className={`shrink-0 snap-center @lg:w-auto @lg:max-w-none ${options.length > 1 ? 'w-[78%] max-w-[320px]' : 'w-full'}`}>
+              <SceneCardView option={o} index={i} view={view} picked={picked ? o.label === picked : null} onExpand={phone ? (from) => setFull({ index: i, from }) : undefined} />
+            </div>
           ))}
         </div>
       ) : (
-        <div className="resize-y overflow-hidden" style={{ height: 420, minHeight: 160 }}>
-          <iframe title={v.title || 'Visual'} sandbox="allow-scripts" srcDoc={`<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#17181b;color:#e6e6e9;font:13px -apple-system,system-ui,sans-serif}</style>${resolveMedia(v.html, projectPath)}`} className="h-full w-full border-0 bg-transparent" />
+        <div className={phone ? 'overflow-hidden' : 'resize-y overflow-hidden'} style={{ height: phone ? 'min(420px, 60vh)' : 420, minHeight: 160 }}>
+          {frame === null ? (
+            <LoadBar label="Loading the images" />
+          ) : (
+            <iframe title={v.title || 'Visual'} sandbox="allow-scripts" srcDoc={`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;background:#17181b;color:#e6e6e9;font:13px -apple-system,system-ui,sans-serif}img,video{max-width:100%;height:auto}</style>${frame}`} className="h-full w-full border-0 bg-transparent" />
+          )}
         </div>
       )}
+      {full && shown && <SceneFull option={shown} index={full.index} view={view} picked={picked ? shown.label === picked : null} from={full.from} onClose={() => setFull(null)} />}
     </div>
   )
 }
@@ -1216,7 +1315,7 @@ function TaskView({ task, projectPath, owner, lost }: { task: Task; projectPath:
         <OrchestratorChip task={task} projectPath={projectPath} />
       </div>
       <AgentLive task={task} projectPath={projectPath} agent={agent} lost={lost} />
-      <VisualBlock task={task} projectPath={projectPath} />
+      <VisualBlock task={task} projectPath={projectPath} agent={lost ? 'gone' : agent} />
       <div className="mt-3 grid grid-cols-1 gap-2 @[300px]:grid-cols-2 @2xl:grid-cols-4">
         <Stat label="Steps" value={`${done} / ${task.steps.length}`} />
         <Stat label="Current step" value={current ? `${current.id} · ${roleLabel(current)}` : shown === 'done' ? 'Finished' : '—'} />
@@ -1345,7 +1444,7 @@ function ReportButtons({ r, projectPath, live, btn }: { r: TaskRow; projectPath:
           title={f}
           className={btn}
           onClick={() => {
-            if (!live || !plugin.openWithAgent(f, projectPath, who)) plugin.openFile(f, projectPath)
+            if (isMobileLayout() || !live || !plugin.openWithAgent(f, projectPath, who)) plugin.openFile(f, projectPath)
           }}
         >
           <FileText className="h-3.5 w-3.5" />
@@ -1356,20 +1455,23 @@ function ReportButtons({ r, projectPath, live, btn }: { r: TaskRow; projectPath:
   )
 }
 
-function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: TaskRow[]; projectPath: string; archived?: boolean }) {
+function HubCard({ r, earlier, projectPath, archived, onOpen }: { r: TaskRow; earlier: TaskRow[]; projectPath: string; archived?: boolean; onOpen?: (id: string) => void }) {
   const agent = useTaskAgent(r.owner, r.session)
   const lost = useLost(r, agent, projectPath)
+  const [failed, setFailed] = useState<string | null>(null)
   const shown = shownStatus({ status: r.status, updatedAt: r.updatedAt, steps: Array.from({ length: r.steps }, (_, i) => ({ status: i < r.done ? 'done' : r.running && i === r.done ? 'running' : 'pending' }) as Step) }, lost ? 'gone' : agent)
   const tone = TASK_TONE[shown]
   const live = agent === 'working' || agent === 'idle' || agent === 'needs-input'
   const who = { ptyId: r.owner, session: r.session }
   const word = lost ? AGENT_WORD.lost : agent ? AGENT_WORD[agent] : AGENT_WORD.lost
-  const can = live || lost
-  const btn = `inline-flex items-center gap-1 rounded-md font-medium disabled:cursor-not-allowed ${isMobileLayout() ? 'min-h-[40px] px-3 text-[13px]' : 'px-2 py-1 text-[12px]'}`
+  const phone = isMobileLayout() && !!onOpen
+  const can = phone || live || lost
+  const btn = `inline-flex items-center gap-1 rounded-md font-medium disabled:cursor-not-allowed ${isMobileLayout() ? 'min-h-[44px] px-3 text-[13px]' : 'px-2 py-1 text-[12px]'}`
   const on = 'bg-white/[0.06] text-ink hover:bg-white/[0.1]'
   const off = 'bg-white/[0.02] text-ink-4'
-  const why = can ? (lost ? 'The agent session is lost, so this opens on its own' : undefined) : 'Status and plan open only next to their agent. Resume the agent first.'
+  const why = can ? (lost && !phone ? 'The agent session is lost, so this opens on its own' : undefined) : 'Status and plan open only next to their agent. Resume the agent first.'
   const openStatus = (): void => {
+    if (phone) return onOpen!(r.id)
     if (lost) {
       const tab = plugin.openDetached('task', projectPath, `Status · ${r.title}`)
       if (tab) pin(tab, r.id, projectPath)
@@ -1380,56 +1482,70 @@ function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: T
   }
   const openPlan = (): void => {
     if (!r.plan) return
-    if (lost) plugin.openFile(r.plan, projectPath)
+    if (phone || lost) plugin.openFile(r.plan, projectPath)
     else plugin.openWithAgent(r.plan, projectPath, who)
   }
+  const resume = (): void => {
+    setFailed(null)
+    if (!phone) {
+      plugin.resumeAgent(r.session!, projectPath)
+      return
+    }
+    void plugin.call('resume', projectPath, { session: r.session }).catch((e: Error) => setFailed(`Resume didn't go through: ${e.message}`))
+  }
+  const head = phone ? { role: 'button', tabIndex: 0, 'data-complextask-hub-open': r.id, onClick: () => onOpen!(r.id) } : {}
   return (
     <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2.5" data-complextask-hub-row={r.id} data-agent={lost ? 'lost' : agent ?? 'none'}>
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-ink">{r.title}</span>
-        <Chip className={tone.cls}>
-          {shown === 'running' && <LiveDot />}
-          {tone.label}
-        </Chip>
-      </div>
-      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-ink-3">
-        <span className={word.cls}>{word.text}</span>
-        <span>·</span>
-        <span className="tabular-nums">
-          {r.done} / {r.steps} steps
-        </span>
-        {r.open > 0 && (
-          <>
-            <span>·</span>
-            <span className="text-amber-200">{r.open} open</span>
-          </>
-        )}
-        {(r.fixing ?? 0) > 0 && (
-          <>
-            <span>·</span>
-            <span className="text-accent">{r.fixing} in progress</span>
-          </>
-        )}
-        <span>·</span>
-        <span>{ago(r.updatedAt, Date.now())}</span>
-      </div>
-      {r.steps > 0 && (
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
-          <div className={`h-full rounded-full ${shown === 'done' ? 'bg-emerald-400/80' : r.status === 'failed' ? 'bg-red-400/80' : 'bg-accent/80'}`} style={{ width: `${Math.round((r.done / r.steps) * 100)}%` }} />
+      <div className={phone ? 'cursor-pointer' : ''} {...head}>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-ink">{r.title}</span>
+          <Chip className={tone.cls}>
+            {shown === 'running' && <LiveDot />}
+            {tone.label}
+          </Chip>
+          {phone && <ChevronRight className="h-4 w-4 shrink-0 text-ink-4" />}
         </div>
-      )}
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-ink-3">
+          <span className={word.cls}>{word.text}</span>
+          <span>·</span>
+          <span className="tabular-nums">
+            {r.done} / {r.steps} steps
+          </span>
+          {r.open > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-amber-200">{r.open} open</span>
+            </>
+          )}
+          {(r.fixing ?? 0) > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-accent">{r.fixing} in progress</span>
+            </>
+          )}
+          <span>·</span>
+          <span>{ago(r.updatedAt, Date.now())}</span>
+        </div>
+        {r.steps > 0 && (
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
+            <div className={`h-full rounded-full ${shown === 'done' ? 'bg-emerald-400/80' : r.status === 'failed' ? 'bg-red-400/80' : 'bg-accent/80'}`} style={{ width: `${Math.round((r.done / r.steps) * 100)}%` }} />
+          </div>
+        )}
+      </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <button type="button" data-complextask-hub="status" disabled={!can} title={why} className={`${btn} ${can ? on : off}`} onClick={openStatus}>
           <ActivityIcon className="h-3.5 w-3.5" />
           Status
         </button>
-        <button type="button" data-complextask-hub="plan" disabled={!can || !r.plan} title={!r.plan ? 'No plan yet' : why} className={`${btn} ${can && r.plan ? on : off}`} onClick={openPlan}>
-          <Route className="h-3.5 w-3.5" />
-          Plan
-        </button>
+        {(!phone || r.plan) && (
+          <button type="button" data-complextask-hub="plan" disabled={!can || !r.plan} title={!r.plan ? 'No plan yet' : why} className={`${btn} ${can && r.plan ? on : off}`} onClick={openPlan}>
+            <Route className="h-3.5 w-3.5" />
+            Plan
+          </button>
+        )}
         <ReportButtons r={r} projectPath={projectPath} live={live} btn={`${btn} ${on}`} />
         {!live && !lost && r.session && (
-          <button type="button" data-complextask-hub="resume" className={`${btn} bg-accent/15 text-accent hover:bg-accent/25`} onClick={() => plugin.resumeAgent(r.session!, projectPath)}>
+          <button type="button" data-complextask-hub="resume" className={`${btn} bg-accent/15 text-accent hover:bg-accent/25`} onClick={resume}>
             Resume agent
           </button>
         )}
@@ -1438,22 +1554,31 @@ function HubCard({ r, earlier, projectPath, archived }: { r: TaskRow; earlier: T
           data-complextask-hub={archived ? 'restore' : 'archive'}
           aria-label={archived ? 'Restore' : 'Archive'}
           title={archived ? 'Back to the list' : 'Move to Archived. Nothing is deleted; to delete a task, ask the agent.'}
-          className={`${btn} ml-auto bg-transparent text-ink-3 hover:bg-white/[0.06] hover:text-ink`}
+          className={`${btn} ml-auto bg-transparent text-ink-3 hover:bg-white/[0.06] hover:text-ink ${isMobileLayout() ? 'min-w-[44px] justify-center' : ''}`}
           onClick={() => {
-            for (const t of [r, ...earlier]) void plugin.call('archive', projectPath, { id: t.id, on: !archived })
+            setFailed(null)
+            for (const t of [r, ...earlier]) void plugin.call('archive', projectPath, { id: t.id, on: !archived }).catch((e: Error) => setFailed(`${archived ? 'Restore' : 'Archive'} didn't go through: ${e.message}`))
           }}
         >
           {archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
           {!isMobileLayout() && (archived ? 'Restore' : 'Archive')}
         </button>
       </div>
+      {failed && <div className="mt-1.5 text-[12px] text-red-300" data-complextask-hub-error>{failed}</div>}
       {earlier.length > 0 && (
         <details className="mt-2 border-t border-white/[0.06] pt-1.5">
-          <summary className="cursor-pointer text-[11.5px] text-ink-3 hover:text-ink-2">Earlier tasks of this agent · {earlier.length}</summary>
+          <summary className={`cursor-pointer text-[11.5px] text-ink-3 hover:text-ink-2 ${isMobileLayout() ? 'flex min-h-[44px] items-center' : ''}`}>Earlier tasks of this agent · {earlier.length}</summary>
           <div className="mt-1 space-y-1">
             {earlier.map((e) => (
               <div key={e.id} className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3" data-complextask-hub-earlier={e.id}>
-                <span className="min-w-0 truncate">{e.title}</span>
+                {phone ? (
+                  <button type="button" data-complextask-hub-open={e.id} onClick={() => onOpen!(e.id)} className="flex min-h-[44px] min-w-0 items-center gap-1 truncate text-left text-ink-2">
+                    <span className="min-w-0 truncate">{e.title}</span>
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+                  </button>
+                ) : (
+                  <span className="min-w-0 truncate">{e.title}</span>
+                )}
                 <span className={`rounded px-1 text-[10.5px] ${TASK_TONE[e.status as ShownStatus]?.cls ?? ''}`}>{TASK_TONE[e.status as ShownStatus]?.label ?? e.status}</span>
                 <ReportButtons r={e} projectPath={projectPath} live={live} btn={`${btn} ${on}`} />
               </div>
@@ -1481,9 +1606,33 @@ function cardsOf(rows: TaskRow[]): { main: TaskRow; earlier: TaskRow[]; at: numb
     .sort((a, b) => b.at - a.at)
 }
 
-function TaskHub({ rows, projectPath }: { rows: TaskRow[]; projectPath: string }) {
+function ArchivedView({ cards, projectPath, onOpen, onBack }: { cards: ReturnType<typeof cardsOf>; projectPath: string; onOpen?: (id: string) => void; onBack: () => void }) {
+  useMobileBack(onBack, 'Archived')
+  return (
+    <div className="mx-auto w-full max-w-[760px] px-4 pb-8 pt-4" data-complextask-archived-view>
+      <div className="mb-3 flex items-center gap-2">
+        <Archive className="h-4 w-4 text-ink-3" />
+        <span className="text-[15px] font-semibold text-ink">Archived</span>
+        <span className="text-[13px] tabular-nums text-ink-3">{cards.length}</span>
+      </div>
+      <div className="space-y-2">
+        {cards.map((c) => (
+          <HubCard key={c.main.id} r={c.main} earlier={c.earlier} projectPath={projectPath} archived onOpen={onOpen} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function TaskHub({ rows, projectPath, onOpen }: { rows: TaskRow[]; projectPath: string; onOpen?: (id: string) => void }) {
   const active = cardsOf(rows.filter((r) => !r.archivedAt))
   const archived = cardsOf(rows.filter((r) => !!r.archivedAt))
+  const [inArchive, setInArchive] = useState(false)
+  const phone = isMobileLayout()
+  useEffect(() => {
+    if (!archived.length) setInArchive(false)
+  }, [archived.length])
+  if (phone && inArchive && archived.length) return <ArchivedView cards={archived} projectPath={projectPath} onOpen={onOpen} onBack={() => setInArchive(false)} />
   return (
     <div className="mx-auto w-full max-w-[760px] px-4 pb-8 pt-4" data-complextask-hub>
       <div className="mb-3 flex items-center gap-2">
@@ -1493,48 +1642,135 @@ function TaskHub({ rows, projectPath }: { rows: TaskRow[]; projectPath: string }
       </div>
       <div className="space-y-2">
         {active.map((c) => (
-          <HubCard key={c.main.id} r={c.main} earlier={c.earlier} projectPath={projectPath} />
+          <HubCard key={c.main.id} r={c.main} earlier={c.earlier} projectPath={projectPath} onOpen={onOpen} />
         ))}
-        {!active.length && <div className="text-[12px] text-ink-4">No active tasks. Archived ones are below.</div>}
+        {!active.length && <div className="text-[12px] text-ink-4">{archived.length ? 'No active tasks. Archived ones are below.' : 'No active tasks.'}</div>}
       </div>
-      {archived.length > 0 && (
-        <details className="mt-4" data-complextask-archived>
-          <summary className="cursor-pointer text-[13px] font-semibold text-ink-2 hover:text-ink">Archived <span className="font-normal tabular-nums text-ink-3">{archived.length}</span></summary>
-          <div className="mt-2 space-y-2 opacity-80">
-            {archived.map((c) => (
-              <HubCard key={c.main.id} r={c.main} earlier={c.earlier} projectPath={projectPath} archived />
-            ))}
-          </div>
-        </details>
-      )}
+      {archived.length > 0 &&
+        (phone ? (
+          <button type="button" data-complextask-archived onClick={() => setInArchive(true)} className="mt-4 flex min-h-[44px] w-full items-center gap-2 rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 text-left">
+            <Archive className="h-4 w-4 shrink-0 text-ink-3" />
+            <span className="text-[13px] font-semibold text-ink-2">Archived</span>
+            <span className="text-[13px] tabular-nums text-ink-3">{archived.length}</span>
+            <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-ink-4" />
+          </button>
+        ) : (
+          <details className="mt-4" data-complextask-archived>
+            <summary className="cursor-pointer text-[13px] font-semibold text-ink-2 hover:text-ink">Archived <span className="font-normal tabular-nums text-ink-3">{archived.length}</span></summary>
+            <div className="mt-2 space-y-2 opacity-80">
+              {archived.map((c) => (
+                <HubCard key={c.main.id} r={c.main} earlier={c.earlier} projectPath={projectPath} archived />
+              ))}
+            </div>
+          </details>
+        ))}
     </div>
   )
 }
 
+function LoadBar({ label }: { label: string }) {
+  return (
+    <div className="mx-auto w-full max-w-[420px] px-6 pt-10" data-complextask-loading>
+      <div className="text-[12.5px] text-ink-3">{label}</div>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.06]">
+        <div className="h-full w-1/3 rounded-full bg-accent" style={{ animation: 'ct-sweep 1.4s linear infinite' }} />
+      </div>
+    </div>
+  )
+}
+
+function Retry({ text, tone = 'error', onRetry }: { text: string; tone?: 'error' | 'plain'; onRetry: () => unknown }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className={`m-4 rounded-lg border px-3 py-2.5 ${tone === 'error' ? 'border-red-500/25 bg-red-500/10' : 'border-white/[0.08] bg-white/[0.03]'}`} data-complextask-retry={tone}>
+      <div className={`text-[12.5px] ${tone === 'error' ? 'text-red-200' : 'text-ink-2'}`}>{text}</div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true)
+          void Promise.resolve(onRetry()).finally(() => setBusy(false))
+        }}
+        className={`mt-2 rounded-md bg-white/[0.08] px-3 text-[12.5px] font-medium text-ink hover:bg-white/[0.12] disabled:opacity-60 ${isMobileLayout() ? 'min-h-[44px]' : 'py-1'}`}
+      >
+        {busy ? 'Trying again…' : 'Try again'}
+      </button>
+    </div>
+  )
+}
+
+function TaskDetail({ id, projectPath, onBack }: { id: string; projectPath: string; onBack: () => void }) {
+  const [task, setTask] = useState<Task | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [seq, setSeq] = useState(0)
+  const agent = useTaskAgent(task?.owner, task?.session)
+  const lost = useLost({ owner: task?.owner ?? null, session: task?.session ?? null }, agent, projectPath)
+  useMobileBack(onBack, task?.title || 'Task')
+  useEffect(() => {
+    let alive = true
+    const load = (): Promise<void> =>
+      plugin.call<Task>('get', projectPath, { id }).then(
+        (t) => {
+          if (!alive) return
+          setTask(t)
+          setError(null)
+        },
+        (e: Error) => {
+          if (alive) setError(e.message)
+        }
+      )
+    void load()
+    const off = plugin.on<UpdateEvent>('update', (ev) => {
+      if (ev.id === id) void load()
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [id, projectPath, seq])
+  if (error) return <Retry text={`Couldn't load this task: ${error}`} onRetry={() => setSeq((n) => n + 1)} />
+  if (!task) return <LoadBar label="Loading the task" />
+  return <TaskView task={task} projectPath={projectPath} owner={null} lost={lost} />
+}
+
 function PinnedPanel({ projectPath, tabId }: PanelProps) {
-  const [id, setId] = useState<string | null>(() => pinned()[tabId]?.task ?? null)
+  const phone = isMobileLayout()
+  const [id, setId] = useState<string | null>(() => (phone ? null : pinned()[tabId]?.task ?? null))
   const [asked, setAsked] = useState(!!id)
   const [task, setTask] = useState<Task | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [seq, setSeq] = useState(0)
   useEffect(() => {
     if (id) {
-      void plugin.call('pin', projectPath, { tab: tabId, task: id }).catch(() => {})
+      if (!phone) void plugin.call('pin', projectPath, { tab: tabId, task: id }).catch(() => {})
       return
     }
     let alive = true
     void plugin
       .call<string | null>('pin', projectPath, { tab: tabId })
-      .then((t) => alive && setId(t || null))
-      .catch(() => {})
+      .then((t) => {
+        if (!alive) return
+        setId(t || null)
+        setError(null)
+      })
+      .catch((e: Error) => alive && setError(e.message))
       .finally(() => alive && setAsked(true))
     return () => {
       alive = false
     }
-  }, [tabId, projectPath])
+  }, [tabId, projectPath, seq])
   useEffect(() => {
     if (!id) return
     let alive = true
     const load = (): void => {
-      void plugin.call<Task>('get', projectPath, { id }).then((t) => alive && setTask(t)).catch(() => alive && setTask(null))
+      void plugin.call<Task>('get', projectPath, { id }).then(
+        (t) => {
+          if (!alive) return
+          setTask(t)
+          setError(null)
+        },
+        (e: Error) => alive && setError(e.message)
+      )
     }
     load()
     const off = plugin.on<UpdateEvent>('update', (ev) => {
@@ -1544,13 +1780,22 @@ function PinnedPanel({ projectPath, tabId }: PanelProps) {
       alive = false
       off()
     }
-  }, [id, projectPath])
+  }, [id, projectPath, seq])
+  const again = (): void => setSeq((n) => n + 1)
   return (
     <div className="@container relative flex h-full min-h-0 bg-canvas text-ink" data-complextask-root data-complextask-pinned={id ?? ''}>
       <style>{ANIM}</style>
       <MediaHost>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {task ? <TaskView task={task} projectPath={projectPath} owner={null} lost /> : <div className="m-4 text-[12.5px] text-ink-4">{id || !asked ? 'Loading…' : 'This tab lost its task. Open it again from Complex Task.'}</div>}
+          {error ? (
+            <Retry text={`Couldn't load this task status: ${error}`} onRetry={again} />
+          ) : task ? (
+            <TaskView task={task} projectPath={projectPath} owner={null} lost />
+          ) : id || !asked ? (
+            <LoadBar label="Loading the task status" />
+          ) : (
+            <Retry tone="plain" text="This tab lost its task. Open it again from the Complex Task Manager." onRetry={again} />
+          )}
         </div>
       </MediaHost>
     </div>
@@ -1562,6 +1807,8 @@ function ComplexTaskPanel({ projectPath, tabId }: PanelProps) {
   const session = plugin.sessionOf(tabId)
   const stateKey = keyOf(projectPath, owner)
   const s = usePanel(projectPath, owner, session)
+  const [detail, setDetail] = useState<string | null>(null)
+  const phone = isMobileLayout() && !owner
   useEffect(() => {
     void refresh(stateKey)
   }, [stateKey, session])
@@ -1570,21 +1817,24 @@ function ComplexTaskPanel({ projectPath, tabId }: PanelProps) {
       <style>{ANIM}</style>
       <MediaHost>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {s.error && <div className="m-4 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-200">{s.error}</div>}
-        {!owner && s.rows.length ? (
-          <TaskHub rows={s.rows} projectPath={projectPath} />
+        {s.error ? (
+          <Retry text={`Couldn't load the complex tasks: ${s.error}`} onRetry={() => refresh(stateKey)} />
+        ) : phone && detail ? (
+          <TaskDetail key={detail} id={detail} projectPath={projectPath} onBack={() => setDetail(null)} />
+        ) : !owner && s.rows.length ? (
+          <TaskHub rows={s.rows} projectPath={projectPath} onOpen={phone ? setDetail : undefined} />
         ) : owner && s.task ? (
           <TaskView task={s.task} projectPath={projectPath} owner={owner} />
-        ) : owner && !s.loading ? (
+        ) : s.loading || !s.loaded ? (
+          <LoadBar label={owner ? 'Loading the task status' : 'Loading the complex tasks'} />
+        ) : owner ? (
           <StartingView owner={owner} session={session} projectPath={projectPath} />
         ) : (
-          !s.loading && (
-            <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-              <CirclePause className="h-6 w-6 text-ink-4" />
-              <div className="text-[13px] text-ink-2">No complex task in this project yet.</div>
-              <div className="max-w-[420px] text-[12px] text-ink-4">{owner ? 'This agent has no complex task yet. Start one with /ai-gamedev-complextask; its plan, steps and findings show up here live.' : "Ask an agent for a task with /ai-gamedev-complextask. Its plan, steps and the critics' findings show up here live."}</div>
-            </div>
-          )
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+            <CirclePause className="h-6 w-6 text-ink-4" />
+            <div className="text-[13px] text-ink-2">No complex task in this project yet.</div>
+            <div className="max-w-[420px] text-[12px] text-ink-4">Ask an agent for a task with /ai-gamedev-complextask. Its plan, steps and the critics' findings show up here live.</div>
+          </div>
         )}
       </div>
       </MediaHost>
@@ -1629,6 +1879,11 @@ export default function setup(p: RendererPlugin): void {
     return [{ label: 'Task', path: t.plan || t.reports.length ? `${base}/.sspace/reports/complextask-${t.id}` : `${base}/.sspace/complextask/${t.id}.json` }]
   })
   p.on<UpdateEvent>('update', onUpdate)
+  p.on<{ project: string; session: string }>('resume', (ev) => {
+    if (isMobileLayout() || !ev?.session || !p.hasProject(ev.project)) return
+    const ok = p.resumeAgent(ev.session, ev.project)
+    debugLog(`[complextask] the phone asked to resume session ${ev.session} in ${ev.project}: ${ok ? 'opened' : 'not opened'}`)
+  })
   p.panel({ id: 'manager', title: 'Complex Task Manager', icon: SquareKanban, component: ComplexTaskPanel, symbol: 'checklist', hint: 'Every complex task of the project, one per agent: opens its status, plan and reports' })
   p.panel({ id: 'complextask', title: 'Complex Task', icon: ActivityIcon, component: ComplexTaskPanel, hidden: true, looseAs: 'manager' })
   p.panel({ id: 'task', title: 'Task status', icon: ActivityIcon, component: PinnedPanel, hidden: true })
