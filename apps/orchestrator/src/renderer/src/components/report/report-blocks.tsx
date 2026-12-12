@@ -10,6 +10,9 @@ const REVEAL_MS = 4000
 const PIN_MS = 2500
 const BUFFER_SCREENS = 1.5
 const MIN_BUFFER = 600
+const QUIET_MS = 150
+const HOLD_AT = [8, 48, 120]
+const HOLD_ON = '.sr-player, .rk-media-wait, .pv-status, .rk-media-acts, .rk-card-title, .rk-card > *, .rk-card, .rk-section > *, .rk-grid > *, .rk-vbody > *'
 
 export function blockList(children: ReactNode, prefix = ''): ReactElement[] {
   const out: ReactElement[] = []
@@ -98,6 +101,9 @@ function VirtualBlocks({ api, blocks, scroller }: { api: ReportApi; blocks: Reac
   const [, setTick] = useState(0)
   const checking = useRef(0)
   const remeasured = useRef(new Set<number>())
+  const hold = useRef<{ el: HTMLElement; top: number } | null>(null)
+  const scrolledAt = useRef(0)
+  const ownTop = useRef(-1)
   const live = useRef({ blocks, count, buffer })
   live.current = { blocks, count, buffer }
   const hostOf = (): HTMLElement | null => scroller.current ?? listRef.current?.closest<HTMLElement>('.rk-host') ?? null
@@ -105,6 +111,39 @@ function VirtualBlocks({ api, blocks, scroller }: { api: ReportApi; blocks: Reac
     const list = listRef.current
     if (!list) return margin.current
     return Math.max(0, Math.round((list.getBoundingClientRect().top - host.getBoundingClientRect().top) / unitOf(list) + host.scrollTop))
+  }
+  const topIn = (el: HTMLElement, host: HTMLElement): number => (el.getBoundingClientRect().top - host.getBoundingClientRect().top) / unitOf(host)
+  const pickHold = (): void => {
+    hold.current = null
+    const host = hostOf()
+    const list = listRef.current
+    if (!host || !list || !host.clientHeight) return
+    const hb = host.getBoundingClientRect()
+    const from = Math.max(hb.top, list.getBoundingClientRect().top)
+    for (const dy of HOLD_AT) {
+      if (from + dy >= hb.bottom) break
+      const hit = document.elementFromPoint(hb.left + hb.width / 2, from + dy)
+      const el = hit && list.contains(hit) ? hit.closest<HTMLElement>(HOLD_ON) : null
+      if (el) {
+        hold.current = { el, top: topIn(el, host) }
+        return
+      }
+    }
+  }
+  const keepHold = (): void => {
+    const h = hold.current
+    const host = hostOf()
+    if (!h || !host || restoring) return
+    if (!h.el.isConnected) {
+      pickHold()
+      return
+    }
+    if (performance.now() - scrolledAt.current < QUIET_MS) return
+    const moved = topIn(h.el, host) - h.top
+    if (Math.abs(moved) < 0.5) return
+    host.scrollTop += moved
+    ownTop.current = host.scrollTop
+    h.top = topIn(h.el, host)
   }
 
   const keep = useMemo(() => {
@@ -292,6 +331,12 @@ function VirtualBlocks({ api, blocks, scroller }: { api: ReportApi; blocks: Reac
     return off
   }, [api])
 
+  const onResize = (): void => {
+    if (hold.current) keepHold()
+    else if (!restoring) pickHold()
+    check()
+  }
+
   const check = (): void => {
     if (checking.current) return
     checking.current = requestAnimationFrame(() => {
@@ -319,6 +364,10 @@ function VirtualBlocks({ api, blocks, scroller }: { api: ReportApi; blocks: Reac
   }
 
   useEffect(() => {
+    if (!restoring) pickHold()
+  }, [restoring])
+
+  useEffect(() => {
     check()
     const t = window.setTimeout(() => setChecked(true), RESTORE_MS)
     return () => {
@@ -328,6 +377,10 @@ function VirtualBlocks({ api, blocks, scroller }: { api: ReportApi; blocks: Reac
   }, [])
 
   const onScroll = (offset: number): void => {
+    const at = hostOf()?.scrollTop ?? -1
+    if (Math.abs(at - ownTop.current) >= 1) scrolledAt.current = performance.now()
+    ownTop.current = -1
+    pickHold()
     const h = handle.current
     if (!h) return
     const b = live.current.buffer
@@ -375,7 +428,7 @@ function VirtualBlocks({ api, blocks, scroller }: { api: ReportApi; blocks: Reac
           item={Item}
           onScroll={onScroll}
           onScrollEnd={onScrollEnd}
-          onResize={check}
+          onResize={onResize}
         >
           {blocks}
         </Virtualizer>

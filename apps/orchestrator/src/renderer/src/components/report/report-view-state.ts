@@ -75,6 +75,25 @@ export function noteMediaInfo(key: string, info: MediaInfo): void {
   while (mediaInfos.size > 500) mediaInfos.delete(mediaInfos.keys().next().value as string)
 }
 
+const boxHeights = new Map<string, number>()
+
+export function knownBoxHeight(keys: string[]): number | undefined {
+  for (const k of keys) {
+    const h = boxHeights.get(k)
+    if (h) return h
+  }
+  return undefined
+}
+
+export function noteBoxHeight(keys: string[], h: number): void {
+  if (!(h > 0)) return
+  for (const k of keys) {
+    boxHeights.delete(k)
+    boxHeights.set(k, h)
+  }
+  while (boxHeights.size > 500) boxHeights.delete(boxHeights.keys().next().value as string)
+}
+
 const pendingLocs = new Map<string, ReportLocation>()
 
 export function holdReportLocation(file: string, loc: ReportLocation): void {

@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -31,7 +32,7 @@ import { ExpandButton, Fullscreen, MediaViewerContext } from './Fullscreen'
 import { SavedChip } from './saved-chip'
 import { CardFooter, CardHeader, CardRow, CardRows, CopyAction, HoverCard } from '../ui/HoverCard'
 import { CodeRef, linkify, linkifyText, openRefIn, remarkCodeRefs } from './code-ref'
-import { imageAspect, noteImageAspect } from './report-view-state'
+import { imageAspect, knownBoxHeight, noteBoxHeight, noteImageAspect } from './report-view-state'
 import { fmtTime } from './zoom-pan'
 import { VideoSyncContext } from './video-sync'
 import { MediaWait, useMediaGate, useMediaInfo, useStreamUrls } from './media-gate'
@@ -878,7 +879,9 @@ function PhoneVideoCard({ src, id, title, fps, events, log, height, frames }: Vi
       {!!(missing || meta.error) && shown}
       {missing ? (
         <div className="rk-missing">{missing}</div>
-      ) : meta.error ? (
+      ) : (
+        <StableBox keys={[`pv|${ratioKey(info)}`, 'pv']} live=".sr-player, .pv-frame">
+      {meta.error ? (
         <MediaWait style={box} label={`Loading ${src.split('/').pop() || 'the video'}`} error={meta.error} onRetry={meta.retry} />
       ) : !mode ? (
         <MediaWait style={box} label={`Loading ${src.split('/').pop() || 'the video'}`} />
@@ -904,6 +907,8 @@ function PhoneVideoCard({ src, id, title, fps, events, log, height, frames }: Vi
         />
         {shown}
         </Suspense>
+      )}
+        </StableBox>
       )}
     </Card>
   )
@@ -938,7 +943,9 @@ function DesktopVideo(props: VideoProps): ReactElement {
     <Card title={title}>
       {missing ? (
         <div className="rk-missing">{missing}</div>
-      ) : !meta.ready || (source && canFrames == null) ? (
+      ) : (
+        <StableBox keys={[`dv|${ratioKey(info)}`, 'dv']} live=".sr-player">
+      {!meta.ready || (source && canFrames == null) ? (
         <MediaWait style={{ height: playerHeight(h) }} label={`Loading ${src.split('/').pop() || 'the video'}`} error={meta.error} onRetry={meta.retry} />
       ) : (
         wait ?? (
@@ -964,10 +971,12 @@ function DesktopVideo(props: VideoProps): ReactElement {
         />
         )
       )}
-      {!missing && meta.ready && (
+      {meta.ready && (
         <div className="rk-media-acts">
           <SaveMedia ask={{ path: api.path(src), name: src.split('/').pop() || src, kind: 'video' }} />
         </div>
+      )}
+        </StableBox>
       )}
     </Card>
   )
@@ -989,6 +998,45 @@ export function MediaView({ src, name, onClose }: { src: string; name: string; o
 
 const nodeLabel = (v: VideoProps, i: number): string =>
   v.label || (typeof v.title === 'string' || typeof v.title === 'number' ? String(v.title) : '') || v.src.split('/').pop()?.replace(/\.[^.]+$/, '') || `Angle ${i + 1}`
+
+function StableBox({ keys, live, children }: { keys: string[]; live: string; children?: ReactNode }): ReactElement {
+  const [el, setEl] = useState<HTMLDivElement | null>(null)
+  const keyText = keys.join('\n')
+  useLayoutEffect(() => {
+    if (!el) return
+    const named = keyText.split('\n')
+    let watching = false
+    const mo = new MutationObserver(() => fit())
+    const fit = (): void => {
+      const w = Math.round(el.clientWidth)
+      if (!w) return
+      const sized = named.map((k) => `${k}|${w}`)
+      const shown = !!el.querySelector(live)
+      if (shown) {
+        el.style.minHeight = ''
+        noteBoxHeight(sized, el.offsetHeight)
+      } else {
+        const h = knownBoxHeight(sized)
+        el.style.minHeight = h ? `${h}px` : ''
+      }
+      if (shown === watching) {
+        watching = !shown
+        if (watching) mo.observe(el, { childList: true, subtree: true })
+        else mo.disconnect()
+      }
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
+  }, [el, keyText, live])
+  return <div ref={setEl}>{children}</div>
+}
+
+const ratioKey = (info: MediaInfo | null | undefined): string => (info && info.width > 0 && info.height > 0 ? (info.width / info.height).toFixed(3) : '')
 
 function useNearBox(on: boolean): [boolean, (el: HTMLDivElement | null) => void] {
   const [el, setEl] = useState<HTMLDivElement | null>(null)
@@ -1125,7 +1173,9 @@ function SyncedVideos({ title, height, items }: { title?: ReactNode; height?: nu
     <Card title={title}>
       {missing ? (
         <div className="rk-missing">{missing}</div>
-      ) : !meta.ready || (decoded && canFrames == null) || !near ? (
+      ) : (
+        <StableBox keys={[`sync|${items.length}|${ratioKey(info)}`, `sync|${items.length}`]} live=".sr-player">
+      {!meta.ready || (decoded && canFrames == null) || !near ? (
         <div ref={setNearBox}>
           <MediaWait style={{ height: playerHeight(h) }} label={`Loading ${items.length} videos`} error={meta.error} onRetry={meta.retry} />
         </div>
@@ -1139,13 +1189,20 @@ function SyncedVideos({ title, height, items }: { title?: ReactNode; height?: nu
       ) : (
         <>
           {player}
-          {phone && (loading || dl.error) && (
-            <div className="pv-status" data-pv-status={dl.error ? 'error' : 'downloading'} data-pv-have={dl.got} data-pv-size={dl.total}>
-              <span className="pv-status-text">{dl.error || `Downloading ${items.length} videos · ${(dl.got / 1e6).toFixed(1)} of ${(dl.total / 1e6).toFixed(1)} MB`}</span>
-              {!dl.error && <ProgressBar value={dl.total ? dl.got / dl.total : 0} className="pv-status-bar" />}
+          {phone && (
+            <div className="pv-status" data-pv-status={dl.error ? 'error' : loading ? 'downloading' : 'done'} data-pv-have={dl.got} data-pv-size={dl.total}>
+              <span className="pv-status-text">
+                {dl.error ||
+                  (loading
+                    ? `Downloading ${items.length} videos · ${(dl.got / 1e6).toFixed(1)} of ${(dl.total / 1e6).toFixed(1)} MB`
+                    : `${items.length} videos${dl.total ? ` · ${(dl.total / 1e6).toFixed(1)} MB on this phone` : ''}`)}
+              </span>
+              {loading && !dl.error && <ProgressBar value={dl.got / dl.total} className="pv-status-bar" />}
             </div>
           )}
         </>
+      )}
+        </StableBox>
       )}
       {!missing && (
         <div className="rk-media-acts">

@@ -14,6 +14,9 @@ export interface FramePlayerHandle {
   target?: () => HTMLElement | null
 }
 
+const fitMemo = new Map<string, string>()
+const fitWaiting = new Set<() => void>()
+
 const sourceIds = new WeakMap<FrameSource, number>()
 let nextSourceId = 1
 
@@ -114,7 +117,15 @@ export function FramePlayer({
       const w = v instanceof HTMLVideoElement ? v.videoWidth : (v?.width ?? 0)
       const h = v instanceof HTMLVideoElement ? v.videoHeight : (v?.height ?? 0)
       const ratio = w && h ? h / w : known
-      if (!ratio || !main || !box || !box.clientWidth) return
+      const memo = `${anglesRef.current?.length ?? 0}|${known.toFixed(4)}|${Math.round(host.clientWidth)}`
+      if (!ratio || !main || !box || !box.clientWidth) {
+        const seen = !main ? fitMemo.get(memo) : undefined
+        if (seen && seen !== fitRef.current) {
+          fitRef.current = seen
+          host.style.maxHeight = seen
+        }
+        return
+      }
       let need = box.clientWidth * ratio
       if (box.classList.contains('srv-stage')) {
         if (box.classList.contains('focus')) return
@@ -131,6 +142,11 @@ export function FramePlayer({
       const stacked = !!side && side.offsetParent !== null && side.offsetTop >= main.offsetTop + main.offsetHeight - 1
       const total = stacked ? Math.max(body / 0.66, body + 120) : body
       const next = `${Math.ceil(Math.max(160, total))}px`
+      if (fitMemo.get(memo) !== next) {
+        fitMemo.set(memo, next)
+        while (fitMemo.size > 200) fitMemo.delete(fitMemo.keys().next().value as string)
+        for (const wake of fitWaiting) wake()
+      }
       if (next === fitRef.current) return
       fitRef.current = next
       host.style.maxHeight = next
@@ -144,9 +160,11 @@ export function FramePlayer({
     ro.observe(host)
     host.addEventListener('loadedmetadata', fit, true)
     host.addEventListener('frame-player:built', fit)
+    fitWaiting.add(later)
     fit()
     return () => {
       cancelAnimationFrame(frame)
+      fitWaiting.delete(later)
       ro.disconnect()
       host.removeEventListener('loadedmetadata', fit, true)
       host.removeEventListener('frame-player:built', fit)
