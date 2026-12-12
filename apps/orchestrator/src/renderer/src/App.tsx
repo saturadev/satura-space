@@ -20,6 +20,7 @@ import { FileVersionsDialog } from './components/ui/FileVersionsDialog'
 import { FilePickerHost } from './components/ui/FilePicker'
 import { LinkChoiceMenu } from './components/browser/LinkChoiceMenu'
 import { QuitDialog } from './components/ui/QuitDialog'
+import { StarPrompt } from './components/ui/StarPrompt'
 import { requestConfirm, useConfirmStore } from './lib/confirm/confirm-store'
 import { watchPairAsks } from './lib/remote/pair-ask'
 import { editorUnsavedScenes, resolveEditorUnsaved, resolveTunerUnsaved, tunerUnsavedProjects } from './lib/tuner/unsaved'
@@ -395,6 +396,7 @@ export function App() {
       <LinkChoiceMenu />
       <ConfirmDialog />
       <FileVersionsDialog />
+      {IS_PRIMARY_WINDOW && !capturing && <StarPrompt />}
       {quitReq && (
         <QuitDialog
           mode={quitReq.variant}

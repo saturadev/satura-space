@@ -17,6 +17,7 @@ import './report'
 import './ui'
 import './claude'
 import './floating'
+import './star'
 import './fn'
 import '../plugins'
 

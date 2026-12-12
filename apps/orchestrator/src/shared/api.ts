@@ -695,6 +695,18 @@ export interface AuthUser {
   email: string
 }
 
+export interface StarPromptInfo {
+  gh: boolean
+  repo: string
+  url: string
+}
+
+export interface StarPromptResult {
+  ok: boolean
+  via: 'gh' | 'browser'
+  error?: string
+}
+
 export interface QuitConfirmRequest {
   title: string
   message: string
@@ -751,6 +763,11 @@ export interface PreloadApi {
     signOut: () => Promise<void>
     onSignedIn: (cb: (user: AuthUser) => void) => () => void
     onSignedOut: (cb: () => void) => () => void
+  }
+  star: {
+    onShow: (cb: (info: StarPromptInfo) => void) => () => void
+    star: () => Promise<StarPromptResult>
+    later: () => Promise<void>
   }
   updater: {
     onStatus: (cb: (status: UpdaterStatus) => void) => () => void

@@ -30,6 +30,7 @@ import type {
   UnityWorldEvent,
   NewProjectProgress,
   OpenFileRequest,
+  StarPromptInfo,
   UpdaterStatus,
   AuthUser,
   WindowSession,
@@ -180,6 +181,14 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
         const handler = (): void => cb()
         return t.on('auth:signed-out', handler)
       }
+    },
+    star: {
+      onShow: (cb: (info: StarPromptInfo) => void) => {
+        const handler = (info: StarPromptInfo): void => cb(info)
+        return t.on('star:show', handler)
+      },
+      star: () => t.invoke('star:star'),
+      later: () => t.invoke('star:later')
     },
     updater: {
       onStatus: (cb: (status: UpdaterStatus) => void) => {

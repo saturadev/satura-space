@@ -50,6 +50,7 @@ import { acquireShutdownStatus, setShutdownSubtitle } from './window/shutdown-wi
 import { setLaunchStep, showLaunchSplash } from './window/splash-window'
 import { installAppMenu } from './window/app-menu'
 import { initUpdater, registerUpdaterIpc } from './updater'
+import { registerStarPrompt } from './star-prompt'
 import { flushStateSync } from './persistence'
 import { abortProjectCreationOnQuit, killProjectCreationNow, recoverInterruptedProjectCreation } from './unity/project-create'
 import { restoreClosedWindowsOrCreate, restoreOnLaunch } from './session-restore'
@@ -88,6 +89,7 @@ app.whenReady().then(() => {
   registerGpuRecovery()
   registerUpdaterIpc()
   initUpdater()
+  registerStarPrompt()
   startRemoteHost()
   registerPushEvents()
   registerAccountUsage()

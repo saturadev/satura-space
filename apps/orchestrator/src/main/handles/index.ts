@@ -29,6 +29,7 @@ import './relay'
 import './mcp'
 import './app'
 import './floating'
+import './star'
 
 export { callHandle, handleResult, listHandles, stopHandle, type CallCtx } from './registry'
 export { releaseRun } from './scratch'
