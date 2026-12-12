@@ -287,6 +287,30 @@
   }
 }
 
+[data-failed] {
+  outline: 2px solid rgb(255 69 58);
+  outline-offset: -2px;
+  animation: remote-failed 3s ease-out forwards;
+}
+
+@keyframes remote-failed {
+  0%,
+  6% {
+    translate: -3px 0;
+  }
+  12% {
+    translate: 3px 0;
+  }
+  18%,
+  70% {
+    translate: 0 0;
+    outline-color: rgb(255 69 58);
+  }
+  100% {
+    outline-color: transparent;
+  }
+}
+
 .ws-xfade {
   display: grid;
 }

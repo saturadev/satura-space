@@ -29,7 +29,7 @@ import { openFileInWorkbench } from '../lib/editor/open-file'
 import { requestGoto } from '../lib/editor/goto-line'
 import { postGitHistoryRequest } from '../lib/git/history-request'
 import { GIT_TAB_LABEL } from '../lib/tab-label'
-import { hydrating, invokeRemote, onDrive, retry, wsTransport } from './ws-transport'
+import { hydrating, invokeRemote, onDrive, wsTransport } from './ws-transport'
 import type { PhonePanelReport, PhoneScreen, PhoneShowTarget } from '@shared/phone-panel'
 import { TAB_KIND } from '@shared/tab-ref'
 import { setPhoneDevice } from '../lib/remote/phone-panel'
@@ -59,7 +59,7 @@ import { installTerminalTouch } from './terminal-touch'
 import { revealTyping, typingPane } from './tuner/typing-pane'
 import { leafIds, panelActions, runAction, usePanelActions } from '../lib/actions/action-tree'
 import { splitPhoneMenus } from './phone-menu-policy'
-import { Presence, navigate } from './motion'
+import { Presence, navigate, showFailed } from './motion'
 import { UnityIdleCard, UnityLoadingCard, isUnityLoading } from './unity-card'
 import { UnityActionsHost, desktopCall, installPhoneActions, logActionTree, usePhonePanelActions, useRefreshOnSelect } from './phone-actions'
 import { heldTabId, isHeldTab, useRestorePrompts } from './restore-prompts'
@@ -577,16 +577,12 @@ function linkUnder(ptyId: string, x: number, y: number): TerminalLinkHit | null 
   return terminalLinkAt(term, term.buffer.active.viewportY + row, col)
 }
 
-function phoneToast(text: string): void {
-  postToShell({ type: 'toast', text, retryId: null })
-}
-
 async function openTerminalLink(ptyId: string, cwd: string, hit: TerminalLinkHit): Promise<void> {
   if (hit.kind === 'url') {
     console.info(`[terminal] tap opens ${hit.url} in the phone's browser`)
     const win = window.open(hit.url, '_blank')
     if (win) win.opener = null
-    else phoneToast(`The browser didn't open ${hit.url}`)
+    else showFailed(`The browser didn't open ${hit.url}`)
     return
   }
   const target = resolveTerminalPath(hit.path, cwd) ?? hit.path
@@ -594,12 +590,12 @@ async function openTerminalLink(ptyId: string, cwd: string, hit: TerminalLinkHit
   const info = await window.api.fs.statPath(target).catch(() => null)
   if (!info?.exists) {
     console.info(`[terminal] tap on ${hit.path}: no file at ${target}`)
-    phoneToast(`There's no file at ${shown}`)
+    showFailed(`There's no file at ${shown}`)
     return
   }
   if (!info.isFile) {
     console.info(`[terminal] tap on ${hit.path}: ${info.resolved} is a folder`)
-    phoneToast(`${shown} is a folder, not a file`)
+    showFailed(`${shown} is a folder, not a file`)
     return
   }
   const file = info.resolved
@@ -780,7 +776,7 @@ function PhonePanel({ tab, projectPath, epoch }: { tab: Tab; projectPath: string
         if (!hit) return false
         void openTerminalLink(ptyId, projectPath, hit).catch((e: Error) => {
           console.info(`[terminal] opening ${hit.kind === 'url' ? hit.url : hit.path} failed: ${e?.message ?? e}`)
-          phoneToast(e?.message || "Couldn't open that file")
+          showFailed(e?.message || "Couldn't open that file")
         })
         return true
       },
@@ -886,7 +882,7 @@ function UnityVideoPanel({ tab, projectPath, epoch, canStart }: { tab: Tab; proj
     onPlay: () =>
       void runAction(panelActions(tab.ptyId), 'unity.play').catch((e: Error) => {
         console.warn(`[unity] Play from the game view failed: ${e.message}`)
-        phoneToast(`Play didn't go through: ${e.message}`)
+        showFailed(`Play didn't go through: ${e.message}`)
       }),
     blocked: inst?.compile === 'error' ? 'Fix the compile errors in the Console' : undefined
   }
@@ -1461,7 +1457,6 @@ export function PhonePanels({ epoch }: { epoch: number }) {
         console.info(`[shell] back ${used ? 'in panel' : 'to projects'}`)
         return used
       },
-      retry: (id: number) => retry(Number(id)),
       setVisible: (visible: boolean) => {
         presence.visible = !!visible
         console.info(`[shell] app ${visible ? 'foreground' : 'background'}`)

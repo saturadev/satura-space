@@ -6,7 +6,7 @@ import { pairTextInUrl } from '../pair-marker'
 import { HOME_PATH, getMac, hostKey, macLabel, pathHostId } from '../macs'
 import { readAllowance, type RemoteAllowance } from '@shared/remote-protocol'
 import type { ActivityEntry } from '@shared/remote-push'
-import { afterPaint, leavePage, logTap, navigate, tapStartedAt } from '../motion'
+import { afterPaint, leavePage, logTap, navigate, showFailed, tapStartedAt, tappedElement } from '../motion'
 import { accountReady, configNow, onAccountChange, ticketNow } from '../account'
 import { mark, timingSummary } from '../timing'
 
@@ -112,13 +112,6 @@ export interface Confirm {
   onAnswer?: (choice: 'confirm' | 'secondary' | 'cancel') => void
 }
 
-export interface Toast {
-  id: number
-  text: string
-  icon: 'warn' | 'ok'
-  retry: (() => void) | null
-}
-
 export interface MenuRequest {
   key: number
   tree: WireAction[]
@@ -136,7 +129,6 @@ export interface Prompt {
 }
 
 export type Tab = 'projects' | 'activity' | 'settings'
-export type NotifyKind = ActivityItem['kind']
 
 export interface ShellState {
   webReady: number
@@ -168,8 +160,6 @@ export interface ShellState {
   working: { control: string; text: string }[]
   optimistic: Record<string, boolean>
   selecting: string | null
-  toast: Toast | null
-  banner: ActivityItem | null
   picker: Picker | null
   confirm: Confirm | null
   menu: MenuRequest | null
@@ -183,12 +173,9 @@ export interface ShellState {
   resuming: boolean
   account: string | false | null
   allowance: RemoteAllowance | null
-  notify: Record<NotifyKind, boolean>
 }
 
-const NOTIFY_KEY = hostKey('satura-remote-notify')
 const OPEN_KEY = hostKey('satura-remote-open')
-const NOTIFY_DEFAULTS: Record<NotifyKind, boolean> = { ask: true, finished: true, tuner: true, unity: true, alert: true, report: false }
 
 const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
 const realWrite = clipboard?.writeText ? clipboard.writeText.bind(clipboard) : null
@@ -283,8 +270,6 @@ export const useShell = create<ShellState>(() => ({
   working: [],
   optimistic: {},
   selecting: null,
-  toast: null,
-  banner: null,
   picker: null,
   confirm: null,
   menu: null,
@@ -297,8 +282,7 @@ export const useShell = create<ShellState>(() => ({
   inputBox: null,
   resuming: false,
   account: null,
-  allowance: null,
-  notify: { ...NOTIFY_DEFAULTS, ...(readJson<Record<NotifyKind, boolean>>(window.localStorage, 'satura-remote-notify') ?? {}), ...(readJson<Record<NotifyKind, boolean>>(window.localStorage, NOTIFY_KEY) ?? {}) }
+  allowance: null
 }))
 
 export function call(fn: string, ...args: unknown[]): unknown {
@@ -319,37 +303,6 @@ export function haptic(kind: 'tap' | 'success' | 'error' = 'tap'): void {
   }
 }
 
-let toastSeq = 0
-let toastTimer = 0
-
-export function showToast(text: string, retry: (() => void) | null = null, icon: Toast['icon'] = 'warn'): void {
-  window.clearTimeout(toastTimer)
-  const id = ++toastSeq
-  useShell.setState({ toast: { id, text, icon, retry } })
-  toastTimer = window.setTimeout(() => {
-    if (useShell.getState().toast?.id === id) useShell.setState({ toast: null })
-  }, 5000)
-}
-
-export function dismissToast(): void {
-  window.clearTimeout(toastTimer)
-  useShell.setState({ toast: null })
-}
-
-let bannerTimer = 0
-
-function showBanner(item: ActivityItem): void {
-  window.clearTimeout(bannerTimer)
-  useShell.setState({ banner: item })
-  bannerTimer = window.setTimeout(() => {
-    if (useShell.getState().banner?.id === item.id) useShell.setState({ banner: null })
-  }, 5000)
-}
-
-export function dismissBanner(): void {
-  window.clearTimeout(bannerTimer)
-  useShell.setState({ banner: null })
-}
 
 function setPending(control: string, on: boolean, pill?: string): void {
   const st = useShell.getState()
@@ -368,7 +321,6 @@ export interface RunOpts {
   until?: (s: ShellState) => boolean
   settle?: number
   pill?: string
-  retry?: boolean
 }
 
 interface Wait {
@@ -376,7 +328,7 @@ interface Wait {
   label: string
   timer: number
   opts: RunOpts
-  again: () => void
+  el: HTMLElement | null
   tap: number
   shown: number | null
   acked: number | null
@@ -397,9 +349,8 @@ export function run(control: string, label: string, deadline: number, invoke: (r
   if (useShell.getState().pending[control]) return console.info(`[web-shell] ${control} is still running, the tap waits for it`)
   const req = nextReq++
   const tap = tapStartedAt() ?? performance.now()
-  const again = (): void => run(control, label, deadline, invoke, opts)
   setPending(control, true, opts.pill)
-  const w: Wait = { control, label, opts, again, tap, shown: null, acked: null, timer: 0 }
+  const w: Wait = { control, label, opts, el: tappedElement(), tap, shown: null, acked: null, timer: 0 }
   afterPaint((at) => (w.shown = at))
   w.timer = window.setTimeout(() => {
     if (!waits.delete(req)) return
@@ -427,7 +378,7 @@ function fail(w: Wait, error: string): void {
   haptic('error')
   console.warn(`[web-shell] ${w.control} failed: ${error}`)
   logTap(`${w.control} failed`, { pending: w.shown && w.shown - w.tap, desktop: w.acked && w.acked - w.tap, failed: performance.now() - w.tap })
-  showToast(error, w.opts.retry === false || useShell.getState().outage ? null : w.again)
+  showFailed(error, w.el)
 }
 
 function finish(w: Wait): void {
@@ -506,7 +457,7 @@ export function perform(item: WireAction, value: string | null = null, from: 'ba
   if (item.id === 'd:tab.explorer') {
     const tabId = useShell.getState().workspace?.panel?.tabId ?? ''
     const file = (call('viewerFile', tabId) as string | null) ?? ''
-    if (!revealInFiles(file || `${useShell.getState().workspace?.root ?? ''}/`)) showToast("This panel isn't in a project folder")
+    if (!revealInFiles(file || `${useShell.getState().workspace?.root ?? ''}/`)) showFailed("This panel isn't in a project folder")
     return
   }
   if (item.input && value === null) {
@@ -616,12 +567,6 @@ export function answer(item: ActivityItem, option: Option): void {
   run(`answer:${item.id}:${option.key}`, option.label, 3, (req) => call('answer', pty, option.key, req))
 }
 
-export function setNotify(kind: NotifyKind, on: boolean): void {
-  const notify = { ...useShell.getState().notify, [kind]: on }
-  writeJson(window.localStorage, NOTIFY_KEY, notify)
-  useShell.setState({ notify })
-}
-
 let composerEl: HTMLTextAreaElement | null = null
 
 export function setComposer(el: HTMLTextAreaElement | null): void {
@@ -665,10 +610,7 @@ function copyNow(text: string): void {
   }
   const done = (ok: boolean): void => {
     console.info(`[web-shell] copy ${text.length} chars: ${ok ? 'done' : 'refused'}`)
-    if (ok) {
-      haptic('success')
-      showToast('Copied', null, 'ok')
-    } else showToast('The browser blocked the copy.')
+    haptic(ok ? 'success' : 'error')
   }
   if (realWrite)
     realWrite(text).then(
@@ -695,8 +637,6 @@ function settleResume(conn: Conn, outage: Outage | null, fit: boolean): void {
 }
 
 let latest: Workspace | null = null
-const seenActivity = new Set<string>()
-let activityPrimed = false
 
 function receive(m: Record<string, any>): void {
   const s = useShell.getState()
@@ -719,7 +659,6 @@ function receive(m: Record<string, any>): void {
       if (outage && !s.outage) {
         console.info(`[web-shell] covering the Mac's state: ${outage}`)
         if (s.typing) stopTyping()
-        dismissBanner()
         if (s.menu?.seq != null) call('contextDismiss', s.menu.seq)
         if (s.prompt?.seq != null) call('contextDismiss', s.prompt.seq)
         if (s.picker) call('pickerDismiss', s.picker.seq)
@@ -757,21 +696,9 @@ function receive(m: Record<string, any>): void {
     case 'projects':
       useShell.setState({ projects: Array.isArray(m.items) ? m.items : [], activeProjectId: m.activeId ?? null })
       return
-    case 'activity': {
-      const items: ActivityItem[] = Array.isArray(m.items) ? m.items : []
-      const fresh = items.filter((i) => !seenActivity.has(`${i.id}@${i.at}`))
-      for (const i of items) seenActivity.add(`${i.id}@${i.at}`)
-      useShell.setState({ activity: items })
-      if (!activityPrimed) {
-        activityPrimed = true
-        return
-      }
-      const first = fresh.find((i) => i.kind !== 'ask' || i.open)
-      if (!first || !s.notify[first.kind]) return
-      const onScreen = !!first.link.tabId && s.openId === first.link.workspaceId && s.workspace?.selected === first.link.tabId
-      if (!onScreen) showBanner(first)
+    case 'activity':
+      useShell.setState({ activity: Array.isArray(m.items) ? m.items : [] })
       return
-    }
     case 'home':
       console.info('[shell] the panel asks for the projects list')
       if (s.openId) closeWorkspace()
@@ -795,11 +722,9 @@ function receive(m: Record<string, any>): void {
     case 'ack':
       settle(Number(m.id), !!m.ok, m.error ? String(m.error) : undefined)
       return
-    case 'toast': {
-      const retryId = typeof m.retryId === 'number' ? m.retryId : null
-      showToast(String(m.text ?? ''), retryId === null ? null : () => call('retry', retryId))
+    case 'failed':
+      showFailed(String(m.text ?? ''))
       return
-    }
     case 'contextMenu': {
       const tree = Array.isArray(m.tree) ? (m.tree as WireAction[]) : []
       if (!tree.length) return
@@ -830,7 +755,7 @@ function receive(m: Record<string, any>): void {
     case 'pickerClosed':
       if (s.picker && s.picker.seq === Number(m.seq)) {
         useShell.setState({ picker: null })
-        showToast(String(m.reason || 'That list closed'))
+        console.info(`[web-shell] the picker closed: ${String(m.reason || 'that list closed')}`)
       }
       return
     case 'confirm':

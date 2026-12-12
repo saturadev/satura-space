@@ -7,7 +7,7 @@ import { bindPushEndpoint, connectionState, currentHostId, invokeRemote, relayPu
 import { getMac, macLabel, macPath, onMacsChange, validHostId } from './macs'
 import { runMirrored } from './mirror'
 import { storeDelete, storeGet, storePut, type PendingOpen, type StoredPushKey } from './push-store'
-import { call, dismissBanner, openWorkspace, run, showToast, useShell } from './web-shell/bridge'
+import { call, openWorkspace, run, useShell } from './web-shell/bridge'
 
 export type PushPermission = NotificationPermission | 'unsupported'
 
@@ -212,7 +212,6 @@ export async function testPush(): Promise<void> {
   try {
     const r = await invokeRemote<{ sent: number; records: { decision: string }[] }>('remote:push:test')
     if (!r.sent) throw new Error(r.records[0]?.decision ? `The desktop didn't send it: ${r.records[0].decision}` : 'The desktop has no notification address for this phone. Turn notifications off and on again.')
-    showToast('Sent. It shows up in a few seconds.', null, 'ok')
   } catch (e) {
     usePush.setState({ error: message(e) })
   } finally {
@@ -358,8 +357,7 @@ async function target(link: PushLink): Promise<{ workspaceId: string; tabId: str
 let opening = ''
 
 export function openActivity(item: { id: string; link: PushLink }): void {
-  dismissBanner()
-  run(`push:${item.id}`, 'Opening it', 15, () => openPushLink(item.link, item.id), { retry: false })
+  run(`push:${item.id}`, 'Opening it', 15, () => openPushLink(item.link, item.id))
 }
 
 export async function openPushLink(raw: unknown, tag: string): Promise<void> {
@@ -375,13 +373,12 @@ export async function openPushLink(raw: unknown, tag: string): Promise<void> {
     }
     const ready = await until(() => connectionState().state === 'online' && useShell.getState().fresh > 0 && useAppStore.getState().workspaces.length > 0, LINK_WAIT_MS)
     if (!ready) {
-      showToast("Your desktop didn't answer, so the notification couldn't open its place.")
+      console.info(`[push] ${tag}: the desktop didn't answer, so the notification couldn't open its place`)
       return
     }
     const t = await target(link)
     if (!t) {
       console.info(`[push] ${tag}: nothing to open, it closed on the Mac`)
-      showToast('That closed on your desktop.')
       return
     }
     console.info(`[push] ${tag}: showing ${t.why} (${t.workspaceId.slice(0, 8)}${t.tabId ? ` tab ${t.tabId.slice(0, 8)}` : ''})`)

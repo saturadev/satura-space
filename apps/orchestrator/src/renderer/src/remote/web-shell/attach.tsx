@@ -1,8 +1,9 @@
 import { create } from 'zustand'
 import { ArrowUp, Paperclip, X } from 'lucide-react'
 import { invokeRemote } from '../ws-transport'
-import { haptic, run, call, showToast, useShell } from './bridge'
+import { haptic, run, call, useShell } from './bridge'
 import { openMenu } from './menus'
+import { showFailed, tappedElement } from '../motion'
 
 interface Shot {
   id: string
@@ -54,7 +55,7 @@ async function shrink(file: Blob): Promise<Shot> {
 export async function addImages(files: Blob[], from: string): Promise<void> {
   for (const f of files) {
     if (useShots.getState().shots.length >= MAX_SHOTS) {
-      showToast(`Up to ${MAX_SHOTS} images per message`)
+      showFailed(`Up to ${MAX_SHOTS} images per message`)
       return
     }
     try {
@@ -63,7 +64,7 @@ export async function addImages(files: Blob[], from: string): Promise<void> {
       console.info(`[attach] ${from}: ${f.type || 'image'} ${kb(f.size)} -> ${s.ext} ${s.w}x${s.h} ${kb(s.blob.size)}`)
     } catch (e) {
       console.info(`[attach] ${from}: ${f.type || 'file'} refused: ${(e as Error).message}`)
-      showToast("The phone couldn't read that image")
+      showFailed("The phone couldn't read that image")
     }
   }
 }
@@ -106,10 +107,10 @@ async function pasteImages(): Promise<void> {
       const type = item.types.find((t) => t.startsWith('image/'))
       if (type) blobs.push(await item.getType(type))
     }
-    if (!blobs.length) return showToast('There is no image on the clipboard')
+    if (!blobs.length) return showFailed('There is no image on the clipboard')
     await addImages(blobs, 'clipboard')
   } catch {
-    showToast("The browser didn't share the clipboard. Long-press the text field and choose Paste.")
+    showFailed("The browser didn't share the clipboard. Long-press the text field and choose Paste.")
   }
 }
 
@@ -152,8 +153,9 @@ async function upload(root: string, s: Shot): Promise<string> {
 export async function sendShots(text: string, restore: (text: string) => void): Promise<void> {
   const { shots, total } = useShots.getState()
   const root = useShell.getState().workspace?.root
+  const tapped = tappedElement()
   if (total || !shots.length) return
-  if (!root) return showToast('No project is open')
+  if (!root) return showFailed('No project is open')
   useShots.setState({ sent: 0, total: shots.reduce((n, s) => n + s.blob.size, 0) })
   console.info(`[attach] sending ${shots.length} images, ${kb(useShots.getState().total)}, then ${text.length} chars`)
   try {
@@ -168,7 +170,7 @@ export async function sendShots(text: string, restore: (text: string) => void): 
     useShots.setState({ sent: 0, total: 0 })
     console.info(`[attach] upload failed: ${(e as Error).message}`)
     restore(text)
-    showToast(`The images didn't reach the desktop: ${(e as Error).message}`)
+    showFailed(`The images didn't reach the desktop: ${(e as Error).message}`, tapped)
   }
 }
 

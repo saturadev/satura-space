@@ -7,10 +7,11 @@ import { HIDDEN_DIRS, isAlwaysDim, isMetaFile, isTreeIgnored, opensAsUnityAsset,
 import { copyAbsolutePath, copyRelativePath, joinPath, parentDir, relativePath } from '../../lib/file-explorer/copy-paths'
 import { rankQuickOpenFiles } from '../../lib/quick-open/quick-open-search'
 import { renameRefusal } from '../../lib/file-explorer/rename-refusal'
-import { call, closeFiles, filesBack, filesInto, haptic, run, showToast, useShell } from './bridge'
+import { call, closeFiles, filesBack, filesInto, haptic, run, useShell } from './bridge'
 import { openMenu } from './menus'
 import { useView } from './viewport'
 import { getMac, pathHostId } from '../macs'
+import { showFailed } from '../motion'
 
 const LONG_PRESS_MS = 500
 const CONTENT_LIMIT = 2000
@@ -456,7 +457,7 @@ export function FilesScreen({ stack }: { stack: string[] }) {
           if (!name || name === initial) return
           if (/[\\/]/.test(name)) {
             haptic('error')
-            showToast("A name can't contain a slash")
+            showFailed("A name can't contain a slash")
             return
           }
           done(name)

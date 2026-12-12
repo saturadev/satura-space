@@ -11,7 +11,6 @@ import { capture } from './geometry'
 import { openStreamDetails } from '../video/StreamBadge'
 import { ProgressBar, useStageProgress } from '../motion'
 import { section, usePanelActions } from '../../lib/actions/action-tree'
-import { postToShell } from '../shell-bus'
 import './game-input.css'
 
 const BEHAVIORS: RcBehavior[] = ['press', 'hold', 'toggle', 'tap']
@@ -316,7 +315,6 @@ export function GameInput({ source, quality, onFrame, play, scope, status, strea
     startTimer.current = window.setTimeout(() => {
       setStarting(false)
       console.warn("[game-input] Unity didn't enter Play Mode in 30 s after Play from the game view")
-      postToShell({ type: 'toast', text: "Unity didn't enter Play Mode in 30 s", retryId: null })
     }, 30_000)
   }
 

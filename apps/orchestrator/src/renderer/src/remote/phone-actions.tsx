@@ -8,6 +8,7 @@ import { useUnityPlayerController } from '../components/workbench/PaneUnitySlot'
 import { invokeRemote, onDrive, trackCalls } from './ws-transport'
 import { pruneForPhone } from './phone-menu-policy'
 import { exposeToShell, postToShell } from './shell-bus'
+import { showFailed } from './motion'
 
 type DesktopResult<T> = { session: unknown; value: T }
 
@@ -165,7 +166,7 @@ function untilConfirm(start: () => Promise<void>): Promise<void> {
   })
   const p = start()
   p.catch((e: Error) => {
-    if (detached) postToShell({ type: 'toast', text: e?.message || 'That failed', retryId: null })
+    if (detached) showFailed(e?.message || 'That failed')
   })
   return Promise.race([p, asked]).finally(() => confirmWaiters.delete(release))
 }
@@ -320,7 +321,7 @@ function installSwipe(): void {
           void runTracked(() => n.run?.())
             .then(
               () => postToShell({ type: 'haptic', kind: 'success' }),
-              (err: Error) => postToShell({ type: 'toast', text: err.message || `${n.label} failed`, retryId: null })
+              (err: Error) => showFailed(err.message || `${n.label} failed`, row)
             )
             .finally(() => close())
         })
@@ -573,7 +574,7 @@ export function installPhoneActions(): void {
   installClipboard()
   setRemoteFileOpener((req) => {
     console.info(`[actions] open on Mac ${req.file}`)
-    void desktopCall('openFile', [req]).catch((e: Error) => postToShell({ type: 'toast', text: e.message, retryId: null }))
+    void desktopCall('openFile', [req]).catch((e: Error) => showFailed(e.message))
     return true
   })
   exposeToShell({

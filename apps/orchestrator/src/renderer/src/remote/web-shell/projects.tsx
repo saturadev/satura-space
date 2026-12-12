@@ -3,8 +3,9 @@ import { ChevronLeft, ChevronRight, Folder, FolderOpen, GitBranch, HardDrive, Ho
 import type { NewProjectKind, UnityEditorForCreate } from '@shared/api'
 import type { PhoneProjectCreation, PhoneProjectDir, PhoneProjectRow, PhoneProjectWorktree, PhoneProjectsHome } from '@shared/remote-projects'
 import { invokeRemote, wsTransport } from '../ws-transport'
-import { haptic, openWorkspace, showToast, useShell } from './bridge'
+import { haptic, openWorkspace, useShell } from './bridge'
 import { useView } from './viewport'
+import { showFailed, tappedElement } from '../motion'
 
 export type ProjectSheet = 'new' | 'open'
 
@@ -240,6 +241,7 @@ export function OpenProjectScreen({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState<string | null>(null)
   const open = (path: string): void => {
     if (busy) return
+    const tapped = tappedElement()
     setBusy(path)
     console.info(`[projects] open ${path} on the Mac`)
     invokeRemote<{ workspaceId: string; created: boolean }>('remote:projects:open', { path }).then(
@@ -250,7 +252,7 @@ export function OpenProjectScreen({ onClose }: { onClose: () => void }) {
       (e) => {
         haptic('error')
         console.info(`[projects] open ${path} failed: ${message(e)}`)
-        showToast(message(e))
+        showFailed(message(e), tapped)
         setBusy(null)
         reload()
       }
@@ -405,6 +407,7 @@ export function NewProjectScreen({ onClose }: { onClose: () => void }) {
 
   const create = (): void => {
     if (!canCreate) return
+    const tapped = tappedElement()
     setStarting(true)
     console.info(`[projects] create ${kind} ${name} in ${parent} with ${version}`)
     invokeRemote<PhoneProjectCreation>('remote:projects:create', { name: name.trim(), parent, version, kind }).then(
@@ -412,7 +415,7 @@ export function NewProjectScreen({ onClose }: { onClose: () => void }) {
       (e) => {
         setStarting(false)
         haptic('error')
-        showToast(message(e))
+        showFailed(message(e), tapped)
       }
     )
   }

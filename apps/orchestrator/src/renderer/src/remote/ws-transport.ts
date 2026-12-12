@@ -10,7 +10,7 @@ import { askPersist, e2eUnsupported, forgetPairing, loadIdentity, loadPairing, s
 import { deviceKind } from '@shared/user-agent'
 import { clearPairFromUrl, pairCodeInUrl, readMark, writeMark } from './pair-marker'
 import { getMac, pathHostId, setLastPlace, updateMac, validHostId } from './macs'
-import { afterPaint, logTap, tapStartedAt } from './motion'
+import { afterPaint, logTap, showFailed, tapStartedAt } from './motion'
 import { dropTicket, goSignIn, loadConfig, loadTicket, ticketNow, type PhoneConfig } from './account'
 import { mark, timedCall } from './timing'
 import { rememberRoute, takeEarlySocket } from './early-socket'
@@ -83,11 +83,9 @@ const hostLogQueue: RemoteRpc[] = []
 const stateListeners = new Set<(s: ConnectionState, detail?: string) => void>()
 const driveHandlers = new Set<(m: Record<string, unknown>) => void>()
 const pendingByElement = new Map<HTMLElement, number>()
-const retries = new Map<number, () => void>()
 censusTrack('phone.listenerChannels', listeners)
 censusGauge('phone.listeners', () => [...listeners.values()].reduce((n, s) => n + s.size, 0))
 censusTrack('phone.calls', calls)
-censusTrack('phone.retries', retries)
 censusTrack('phone.pendingByElement', pendingByElement)
 censusTrack('phone.stateListeners', stateListeners)
 censusGauge('phone.outbox', () => outbox.length)
@@ -96,7 +94,6 @@ let socket: WebSocket | null = null
 let state: ConnectionState = 'connecting'
 let stateDetail = ''
 let nextId = 1
-let nextRetry = 1
 let tapTarget: HTMLElement | null = null
 let quiet = 0
 let hostName = ''
@@ -606,21 +603,13 @@ function labelOf(el: HTMLElement | null): string {
   return text.trim().replace(/\s+/g, ' ').slice(0, 60)
 }
 
-function offerRetry(el: HTMLElement | null, text: string, again = true): void {
+function offerRetry(el: HTMLElement | null, text: string): void {
   console.warn(`[remote] tap on "${labelOf(el) || 'a control'}" failed: ${text}`)
-  const id = nextRetry++
-  if (el && again) retries.set(id, () => el.isConnected && el.click())
-  postToShell({ type: 'toast', text, retryId: el && again ? id : null })
+  showFailed(text, el)
 }
 
 function didntGo(el: HTMLElement, why: string): string {
   return `${labelOf(el) || 'That'} didn't go through. ${why}.`
-}
-
-export function retry(id: number): void {
-  const fn = retries.get(id)
-  retries.delete(id)
-  fn?.()
 }
 
 function call(kind: RpcKind, ch: string, args: unknown[]): Promise<unknown> {
@@ -632,7 +621,7 @@ function call(kind: RpcKind, ch: string, args: unknown[]): Promise<unknown> {
   const el = kind === 'invoke' && !NO_PENDING.has(ch) ? tapTarget : null
   const down = failFast()
   if (down) {
-    if (el) offerRetry(el, didntGo(el, down), false)
+    if (el) offerRetry(el, didntGo(el, down))
     return Promise.reject(new Outaged(down))
   }
   const id = nextId++
@@ -667,7 +656,7 @@ function call(kind: RpcKind, ch: string, args: unknown[]): Promise<unknown> {
         if (timer) clearTimeout(timer)
         settle?.()
         if (kind === 'invoke') timedCall(ch, startedAt, false)
-        if (el) offerRetry(el, e instanceof Outaged ? didntGo(el, e.message) : e.message, !(e instanceof Outaged))
+        if (el) offerRetry(el, e instanceof Outaged ? didntGo(el, e.message) : e.message)
         reject(e)
       }
     })

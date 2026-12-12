@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Bell, Check, ChevronDown, ChevronRight, CircleUser, FileText, Folder, House, LogOut, Pencil, Settings, SquarePlus, SquareTerminal, Trash2, TriangleAlert, Wifi, X } from 'lucide-react'
 import type { RemoteAllowance } from '@shared/remote-protocol'
-import { answer, call, openWorkspace, setNotify, setTab, useShell, type ActivityItem, type Dot, type NotifyKind, type Project, type ShellState, type Tab } from './bridge'
+import { answer, call, openWorkspace, setTab, useShell, type ActivityItem, type Dot, type Project, type ShellState, type Tab } from './bridge'
 import { standalone, useView } from './viewport'
 import { MacScreen, MacStrip } from './mac'
 import { UsageScreen, UsageStrip, useAgentUsage, type UsageState } from './usage'
@@ -446,15 +446,6 @@ function ActivityTab() {
 }
 
 
-const NOTIFY_ROWS: [NotifyKind, string][] = [
-  ['ask', 'An agent asks something'],
-  ['finished', 'An agent finishes'],
-  ['unity', 'Unity has compile errors'],
-  ['tuner', 'An agent hands you a Tuner'],
-  ['alert', 'A dashboard alert fires'],
-  ['report', 'A report is ready']
-]
-
 const PUSH_ROWS: [Exclude<keyof PushPrefs, 'on'>, string][] = [
   ['ask', 'An agent needs you'],
   ['finished', 'An agent finishes'],
@@ -634,14 +625,6 @@ function SettingsTab() {
         </Group>
       )}
       <PushGroup />
-      <Group title="Banners in the app" footer="You see these as banners while Satura Remote shows this desktop.">
-        {NOTIFY_ROWS.map(([kind, label]) => (
-          <button key={kind} type="button" role="switch" aria-checked={s.notify[kind]} onClick={() => setNotify(kind, !s.notify[kind])} className="flex min-h-[48px] w-full items-center gap-3 px-4 text-left" data-ws-notify={kind}>
-            <span className="flex-1 text-[16px]">{label}</span>
-            <span className="ws-switch" aria-checked={s.notify[kind]} />
-          </button>
-        ))}
-      </Group>
       <Presence when={ask === 'rename' && mac}>{(m) => <RenameSheet mac={m} onClose={() => setAsk(null)} />}</Presence>
       <Presence when={ask === 'remove'}>{() => <RemoveSheet mac={mac ?? { hostId: host, name, alias: '', phoneId: '', pairedAt: 0, seenAt: 0, hue: -1, removed: null, summary: null, kind: null }} onClose={() => setAsk(null)} onRemove={remove} />}</Presence>
     </Page>

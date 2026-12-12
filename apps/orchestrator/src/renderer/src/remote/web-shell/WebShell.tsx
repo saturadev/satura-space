@@ -1,21 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronLeft, CloudOff, Copy, Hourglass, Laptop, Link2Off, Lock, Smartphone, TriangleAlert, UserX, Wifi, WifiOff, CircleCheck } from 'lucide-react'
+import { ChevronLeft, CloudOff, Copy, Hourglass, Laptop, Link2Off, Lock, Smartphone, UserX, Wifi, WifiOff } from 'lucide-react'
 import { pairTextInUrl } from '../pair-marker'
 import { HOME_PATH, fetchPresence, listMacs, pathHostId } from '../macs'
 import { DesktopTile } from '../desktop-art'
-import { openActivity } from '../push'
-import { call, closeWorkspace, dismissToast, pairedName, storedPairing, useShell, type Fit, type Outage, type ShellState } from './bridge'
+import { call, closeWorkspace, pairedName, storedPairing, useShell, type Fit, type Outage, type ShellState } from './bridge'
 import { accountUrl, goSignIn, signOutHere } from '../account'
 import { endResume, installViewport, useView } from './viewport'
-import { Lists, StatusDot, connectionLine, tabBarHeight } from './lists'
+import { Lists, connectionLine, tabBarHeight } from './lists'
 import { WorkspaceChrome } from './workspace'
 import { ConfirmHost, MenuHost, PickerHost, PromptHost } from './menus'
 import { NetDebugPanel } from './netdebug'
 import { SaveSheetHost } from '../save-sheet'
 import { Crossfade, Presence, ProgressBar, leavePage, useStageProgress } from '../motion'
 import './shell.css'
-
-const BANNER_DOT: Record<string, string> = { ask: 'wait', unity: 'err', alert: 'err', tuner: 'work', finished: 'ok', report: 'work' }
 
 function otherMacs(): number {
   return listMacs().filter((m) => m.hostId !== pathHostId()).length
@@ -418,18 +415,12 @@ function StatusScreen(): ReactNode {
   return null
 }
 
-function ToastView() {
-  const toast = useShell((s) => s.toast)
-  const working = useShell((s) => (s.toast ? null : s.working[s.working.length - 1] ?? null))
-  return (
-    <>
-      <Presence when={toast}>{(t) => <ToastBody t={t} />}</Presence>
-      <Presence when={working}>{(w) => <WorkingPill text={w.text} />}</Presence>
-    </>
-  )
+function WorkingView() {
+  const working = useShell((s) => s.working[s.working.length - 1] ?? null)
+  return <Presence when={working}>{(w) => <WorkingPill text={w.text} />}</Presence>
 }
 
-function useToastBottom(): number | string {
+function useWorkingBottom(): number | string {
   const openId = useShell((s) => s.openId)
   const terminal = useShell((s) => s.workspace?.panel?.composer === 'terminal')
   const view = useView()
@@ -437,59 +428,13 @@ function useToastBottom(): number | string {
 }
 
 function WorkingPill({ text }: { text: string }) {
-  const bottom = useToastBottom()
+  const bottom = useWorkingBottom()
   return (
     <div className="pointer-events-none fixed inset-x-0 z-[1390] flex justify-center px-4" style={{ bottom }} data-ws-working={text}>
       <div className="ws-glass-dark ws-rise flex max-w-[520px] items-center gap-2.5 rounded-full py-2.5 pl-3.5 pr-4" role="status" aria-live="polite">
         <span className="ws-spin !h-4 !w-4 shrink-0 !border-2" />
         <span className="truncate text-[13px] leading-snug">{text}</span>
       </div>
-    </div>
-  )
-}
-
-function ToastBody({ t }: { t: NonNullable<ShellState['toast']> }) {
-  const bottom = useToastBottom()
-  return (
-    <div className="pointer-events-none fixed inset-x-0 z-[1400] flex justify-center px-4" style={{ bottom }} data-ws-toast>
-      <div key={t.id} className="ws-glass-dark ws-rise pointer-events-auto flex max-w-[520px] items-center gap-2.5 rounded-full py-2.5 pl-4 pr-3">
-        {t.icon === 'ok' ? <CircleCheck size={16} strokeWidth={2.4} className="shrink-0 text-[var(--ws-ok)]" /> : <TriangleAlert size={16} strokeWidth={2.4} className="shrink-0 text-[rgb(255_69_60)]" />}
-        <span className="line-clamp-2 text-[13px] leading-snug">{t.text}</span>
-        {t.retry && (
-          <button
-            type="button"
-            className="shrink-0 rounded-full px-2 py-1 text-[13px] font-semibold text-[var(--ws-accent)]"
-            onClick={() => {
-              const again = t.retry
-              dismissToast()
-              again?.()
-            }}
-            data-ws-toast-retry
-          >
-            Retry
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function BannerView() {
-  const banner = useShell((s) => s.banner)
-  return <Presence when={banner}>{(b) => <BannerBody b={b} />}</Presence>
-}
-
-function BannerBody({ b }: { b: NonNullable<ShellState['banner']> }) {
-  const view = useView()
-  return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-[1350] flex justify-center px-3" style={{ paddingTop: view.safe.t + 8 }} data-ws-banner={b.id}>
-      <button type="button" onClick={() => openActivity(b)} className="ws-glass-dark ws-drop pointer-events-auto flex w-full max-w-[520px] items-center gap-3 rounded-[22px] px-4 py-2.5 text-left">
-        <StatusDot dot={BANNER_DOT[b.kind] ?? 'work'} />
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[14px] font-semibold">{b.title}</span>
-          {b.body && <span className="truncate text-[12.5px] text-[var(--ws-label2)]">{b.body}</span>}
-        </span>
-      </button>
     </div>
   )
 }
@@ -518,8 +463,7 @@ export function WebShell() {
   return (
     <div data-web-shell style={{ display: 'contents' }}>
       {openId ? <WorkspaceChrome /> : <Lists />}
-      <BannerView />
-      <ToastView />
+      <WorkingView />
       <MenuHost />
       <PickerHost />
       <ConfirmHost />

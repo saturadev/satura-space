@@ -198,9 +198,24 @@ export function afterPaint(fn: (at: number) => void): void {
 }
 
 let lastTap: { at: number; el: HTMLElement } | null = null
+const FAILED_MS = 3000
 
 export function tapStartedAt(): number | null {
   return lastTap && performance.now() - lastTap.at < 1500 ? lastTap.at : null
+}
+
+export function tappedElement(): HTMLElement | null {
+  return lastTap && performance.now() - lastTap.at < 1500 && lastTap.el !== document.body ? lastTap.el : null
+}
+
+export function showFailed(text: string, el: HTMLElement | null = tappedElement()): void {
+  const at = el?.isConnected ? el : null
+  console.warn(`[tap] ${at ? tapName(at) : 'no control on screen'} failed: ${text}`)
+  if (!at) return
+  at.removeAttribute('data-failed')
+  void at.offsetWidth
+  at.setAttribute('data-failed', text)
+  window.setTimeout(() => at.getAttribute('data-failed') === text && at.removeAttribute('data-failed'), FAILED_MS)
 }
 
 export function logTap(what: string, stages: Record<string, number | null>): void {

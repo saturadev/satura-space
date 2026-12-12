@@ -3,13 +3,13 @@ import { ChevronLeft, CircleChevronDown, CornerDownLeft, Ellipsis, Folder, Histo
 import { listMacs, pathHostId } from '../macs'
 import { DesktopTile } from '../desktop-art'
 import type { WireAction } from '../../lib/actions/action-tree'
-import { call, checkedOf, goBack, haptic, openFiles, perform, readClipboard, run, selectTab, sendKey, setComposer, showToast, startTyping, stopTyping, useShell, type Chip, type Panel, type Workspace } from './bridge'
+import { call, checkedOf, goBack, haptic, openFiles, perform, readClipboard, run, selectTab, sendKey, setComposer, startTyping, stopTyping, useShell, type Chip, type Panel, type Workspace } from './bridge'
 import { CHIP_ICON, Sym } from './icons'
 import { openMenu } from './menus'
 import { StatusDot } from './lists'
 import { useView, type View } from './viewport'
 import { FilesScreen } from './files'
-import { Presence, ProgressBar, useStageProgress } from '../motion'
+import { Presence, ProgressBar, useStageProgress, showFailed } from '../motion'
 import type { InputBox } from '../claude-input'
 import { StreamBadge } from '../video/StreamBadge'
 import { useVideoViewing } from '../video/link'
@@ -145,7 +145,7 @@ function openRestore(ws: Workspace): void {
   const r = ws.restore
   if (!r) return
   console.info(`[web-shell] restore prompt strip tapped in ${ws.title}: ${r.tabId ? `showing tab ${r.tabId}` : 'no held tab to show'}`)
-  if (!r.tabId) return showToast("The phone doesn't have the Claude tab this question holds yet. Try again in a moment, or answer it on the desktop.")
+  if (!r.tabId) return showFailed("The phone doesn't have the Claude tab this question holds yet. Try again in a moment, or answer it on the desktop.")
   selectTab(r.tabId)
 }
 
@@ -469,11 +469,11 @@ const GRID_KEY = 'h-11 w-full min-w-0 rounded-[14px]'
 function pasteIntoTerminal(): void {
   readClipboard().then(
     (text) => {
-      if (!text) return showToast('The clipboard is empty')
+      if (!text) return showFailed('The clipboard is empty')
       if (!addDraft(text)) return call('paste', text)
       if (!useShell.getState().typing) startTyping()
     },
-    () => showToast("The browser didn't share the clipboard. Long-press the text field and choose Paste.")
+    () => showFailed("The browser didn't share the clipboard. Long-press the text field and choose Paste.")
   )
 }
 
