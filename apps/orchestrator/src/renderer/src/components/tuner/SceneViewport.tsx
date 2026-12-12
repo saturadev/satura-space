@@ -169,6 +169,7 @@ type Gesture =
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; mode: PickMode; start: TunerSelection; seq: number }
   | { kind: 'handle'; id: string; drag: DragStart; last: PoseChange | null; multi: MultiDrag | null; start: { position: Vec3; rotation: Quat }; off?: [number, number] }
   | { kind: 'unity' }
+  | { kind: 'unityProbe'; x: number; y: number; down: React.PointerEvent<HTMLDivElement>; last: React.PointerEvent<HTMLDivElement> | null; up: React.PointerEvent<HTMLDivElement> | null }
   | {
       kind: 'rect'
       id: string
@@ -647,7 +648,7 @@ export function SceneViewport({
     )
   const lastPtrRef = useRef<{ clientX: number; clientY: number } | null>(null)
   const unityEvent = (
-    e: { clientX: number; clientY: number; button?: number; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean },
+    e: { clientX: number; clientY: number; button?: number; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean; pointerType?: string },
     type: TunerHandleEventType
   ): void => {
     const wrap = wrapRef.current
@@ -663,7 +664,8 @@ export function SceneViewport({
       shift: e.shiftKey,
       ctrl: e.ctrlKey,
       alt: e.altKey,
-      cmd: e.metaKey
+      cmd: e.metaKey,
+      ...(e.pointerType === 'touch' ? { touch: true } : {})
     })
   }
 
@@ -2806,6 +2808,38 @@ export function SceneViewport({
       unityEvent(e, 'down')
       return
     }
+    if (e.pointerType === 'touch' && wrapRef.current && liveRef.current) {
+      const r = wrapRef.current.getBoundingClientRect()
+      const probe: Gesture = { kind: 'unityProbe', x: e.clientX, y: e.clientY, down: e, last: null, up: null }
+      gestureRef.current = probe
+      const t0 = performance.now()
+      void unityRef.current!.probe({ type: 'move', x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height, touch: true }).then((st) => {
+        if (gestureRef.current !== probe) return
+        const ms = Math.round(performance.now() - t0)
+        if (st.near) {
+          debugLog(`[tuner] touch on a Unity handle${st.name ? ` (${st.name})` : ''} after a ${ms} ms probe: the editor takes the drag`)
+          gestureRef.current = { kind: 'unity' }
+          unityEvent(probe.down, 'down')
+          if (probe.last) unityEvent(probe.last, 'drag')
+          if (probe.up) {
+            gestureRef.current = null
+            unityEvent(probe.up, 'up')
+            requestDraw()
+          }
+          return
+        }
+        debugLog(`[tuner] touch probe: no Unity handle under the finger (${ms} ms)`)
+        gestureRef.current = null
+        touchDown(probe.down)
+        if (probe.last) onPointerMove(probe.last)
+        if (probe.up) onPointerUp(probe.up)
+      })
+      return
+    }
+    touchDown(e)
+  }
+
+  const touchDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     const rh = rectHit(e)
     if (rh?.hit && beginRect(e, rh.info, rh.hit)) return
     const sel = selectedObject()
@@ -2847,6 +2881,10 @@ export function SceneViewport({
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     const g = gestureRef.current
     if (e.pointerType === 'touch' && touchesRef.current.has(e.pointerId)) touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (g?.kind === 'unityProbe') {
+      g.last = e
+      return
+    }
     if (g?.kind === 'touch2') {
       const o = orbitRef.current
       if (touchesRef.current.size < 2 || !o) return
@@ -3002,6 +3040,10 @@ export function SceneViewport({
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (e.pointerType === 'touch') touchesRef.current.delete(e.pointerId)
     const tg = gestureRef.current
+    if (tg?.kind === 'unityProbe') {
+      tg.up = e
+      return
+    }
     if (tg?.kind === 'touch2') {
       if (touchesRef.current.size === 0) {
         gestureRef.current = null

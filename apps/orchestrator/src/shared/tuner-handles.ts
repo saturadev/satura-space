@@ -12,6 +12,7 @@ export interface TunerHandleEvent {
   ctrl?: boolean
   alt?: boolean
   cmd?: boolean
+  touch?: boolean
 }
 
 export type TunerHandlesRequest = ({ op: 'event' } & TunerHandleEvent) | { op: 'state' } | { op: 'tool'; tool: null }
@@ -49,7 +50,7 @@ export function cleanTunerHandlesRequest(req: unknown): Record<string, unknown> 
   if (button !== null) out.button = Math.round(button)
   const clicks = num(r.clicks, 0, 3)
   if (clicks !== null) out.clicks = Math.round(clicks)
-  for (const k of ['shift', 'ctrl', 'alt', 'cmd'] as const) if (r[k] === true) out[k] = true
+  for (const k of ['shift', 'ctrl', 'alt', 'cmd', 'touch'] as const) if (r[k] === true) out[k] = true
   return out
 }
 

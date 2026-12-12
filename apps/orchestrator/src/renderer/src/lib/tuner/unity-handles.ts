@@ -6,6 +6,7 @@ export type HandlesSend = (req: TunerHandlesRequest) => Promise<TunerResult<Tune
 export interface UnityHandles {
   readonly state: TunerHandlesState
   push: (ev: TunerHandleEvent) => void
+  probe: (ev: TunerHandleEvent) => Promise<TunerHandlesState>
   release: () => void
   refresh: () => void
   dispose: () => void
@@ -19,6 +20,7 @@ export function createUnityHandles(send: HandlesSend, onChange: (s: TunerHandles
   let dead = false
   let lastIdle = 0
   const queue: TunerHandlesRequest[] = []
+  const waiters = new Map<TunerHandlesRequest, (s: TunerHandlesState) => void>()
 
   const apply = (next: TunerHandlesState): void => {
     if (next.tool === state.tool && next.editors === state.editors && next.near === state.near && next.hot === state.hot && next.name === state.name) {
@@ -41,6 +43,11 @@ export function createUnityHandles(send: HandlesSend, onChange: (s: TunerHandles
       .catch(() => {})
       .finally(() => {
         busy = false
+        const done = waiters.get(req)
+        if (done) {
+          waiters.delete(req)
+          done(state)
+        }
         pump()
       })
   }
@@ -61,9 +68,19 @@ export function createUnityHandles(send: HandlesSend, onChange: (s: TunerHandles
       }
       if (ev.type === 'leave' && !state.tool && !state.editors && !state.near) return
       const req: TunerHandlesRequest = { op: 'event', ...ev }
-      if (lossy(queue[queue.length - 1], ev.type)) queue[queue.length - 1] = req
+      const last = queue[queue.length - 1]
+      if (lossy(last, ev.type) && !waiters.has(last)) queue[queue.length - 1] = req
       else queue.push(req)
       pump()
+    },
+    probe(ev) {
+      if (dead) return Promise.resolve(state)
+      const req: TunerHandlesRequest = { op: 'event', ...ev, type: 'move' }
+      return new Promise<TunerHandlesState>((resolve) => {
+        waiters.set(req, resolve)
+        queue.push(req)
+        pump()
+      })
     },
     release() {
       if (dead || !state.tool) return
@@ -78,6 +95,8 @@ export function createUnityHandles(send: HandlesSend, onChange: (s: TunerHandles
     dispose() {
       dead = true
       queue.length = 0
+      for (const done of waiters.values()) done(state)
+      waiters.clear()
     }
   }
 }

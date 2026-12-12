@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronRight, Crosshair, Eye, Pause, Play, Redo2, RotateCcw, Save, SkipForward, Square, Tags, Undo2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Crosshair, Eye, Pause, Play, Redo2, RotateCcw, Save, SkipForward, Square, Tags, Undo2 } from 'lucide-react'
 import type { TunerPoseBoard, TunerPoseBoardRequest, TunerPoseKey, TunerPoseNumber } from '@shared/tuner-poseboard'
+import { PhoneOpsBar, type PhoneOps, type StagingAck } from './phone-ops'
 
-type Send = (req: TunerPoseBoardRequest) => void
+type Send = (req: TunerPoseBoardRequest) => StagingAck
 
 const SPEEDS: { v: number; label: string; tip: string }[] = [
   { v: 1, label: '1×', tip: 'Full speed' },
@@ -15,6 +16,8 @@ const FALLBACK = '#8a97a6'
 const chip = 'flex h-[22px] shrink-0 items-center gap-1 rounded px-2 transition-colors'
 const idle = 'bg-white/[0.07] text-ink hover:bg-white/[0.14]'
 const iconBtn = 'flex h-[22px] shrink-0 items-center gap-1 rounded px-1.5 text-ink-2 transition-colors hover:bg-white/10 hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-ink-2'
+const phoneChip = 'flex h-9 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors'
+const phoneIconBtn = 'flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-ink-2 transition-colors active:bg-white/15 disabled:opacity-35'
 
 function hex(color: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(color) ? color : FALLBACK
@@ -49,11 +52,12 @@ function clampTo(item: TunerPoseNumber, v: number): number {
   return Math.min(item.max, Math.max(item.min, Math.round(v / step) * step))
 }
 
-function NumberBox({ item, send, inline = false, label = true }: { item: TunerPoseNumber; send: Send; inline?: boolean; label?: boolean }) {
+function NumberBox({ item, send, inline = false, label = true, phone = false }: { item: TunerPoseNumber; send: Send; inline?: boolean; label?: boolean; phone?: boolean }) {
   const [local, setLocal] = useState<number | null>(null)
   const [typing, setTyping] = useState<string | null>(null)
   const drag = useRef<{ x: number; start: number; gesture: string; moved: boolean; last: number; sentAt: number } | null>(null)
   const settle = useRef(0)
+  const tapped = useRef(false)
   const value = local ?? item.value
   useEffect(() => {
     if (local === null || drag.current) return
@@ -71,17 +75,19 @@ function NumberBox({ item, send, inline = false, label = true }: { item: TunerPo
     if (!Number.isFinite(typed)) return
     const next = Math.min(item.max, Math.max(item.min, typed / (item.kind === 'time' ? 1 : item.scale)))
     setLocal(next)
-    send({ op: 'set', id: item.id, value: next, flag: true })
+    void send({ op: 'set', id: item.id, value: next, flag: true })
   }
   const what = item.kind === 'time' ? 'Move time' : inline ? 'Move setting' : 'Setting of the move'
-  const tip = `${what} · ${item.label}${item.kind === 'time' ? ': how long the move into the next key pose takes' : ''}${item.hint ? `. ${item.hint[0].toUpperCase()}${item.hint.slice(1)}` : ''}. Drag left or right to change it, Shift for finer steps. Double-click to type.`
+  const tip = `${what} · ${item.label}${item.kind === 'time' ? ': how long the move into the next key pose takes' : ''}${item.hint ? `. ${item.hint[0].toUpperCase()}${item.hint.slice(1)}` : ''}${phone ? '. Drag left or right to change it, tap to type.' : '. Drag left or right to change it, Shift for finer steps. Double-click to type.'}`
   return (
     <div
       data-pose-box={item.id}
       data-value={value}
       data-ti-tip={tip}
       data-pose-box-kind={inline ? 'move' : 'setting'}
-      className={`group relative flex shrink-0 cursor-ew-resize touch-none select-none items-center gap-1 rounded ${inline ? 'h-5 px-1 hover:bg-white/10' : 'h-[22px] bg-white/[0.05] px-2 hover:bg-white/[0.12]'}`}
+      className={`group relative flex shrink-0 cursor-ew-resize select-none items-center gap-1 ${
+        phone ? `touch-pan-y rounded-lg ${inline ? 'h-9 min-w-11 justify-center px-2 active:bg-white/15' : 'h-9 min-w-11 bg-white/[0.06] px-3 text-[13px] active:bg-white/15'}` : `touch-none rounded ${inline ? 'h-5 px-1 hover:bg-white/10' : 'h-[22px] bg-white/[0.05] px-2 hover:bg-white/[0.12]'}`
+      }`}
       onPointerDown={(e) => {
         if (e.button !== 0 || typing !== null) return
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -91,7 +97,7 @@ function NumberBox({ item, send, inline = false, label = true }: { item: TunerPo
         const d = drag.current
         if (!d) return
         const dx = e.clientX - d.x
-        if (!d.moved && Math.abs(dx) < 3) return
+        if (!d.moved && Math.abs(dx) < (e.pointerType === 'touch' ? 8 : 3)) return
         d.moved = true
         const span = Math.max(item.max - item.min, 0.05)
         const next = clampTo(item, d.start + (dx / 170) * span * (e.shiftKey ? 0.2 : 1))
@@ -101,21 +107,29 @@ function NumberBox({ item, send, inline = false, label = true }: { item: TunerPo
         const now = performance.now()
         if (now - d.sentAt < 40) return
         d.sentAt = now
-        send({ op: 'set', id: item.id, value: next, gesture: d.gesture, flag: false })
+        void send({ op: 'set', id: item.id, value: next, gesture: d.gesture, flag: false })
       }}
       onPointerUp={(e) => {
         const d = drag.current
         drag.current = null
         if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+        tapped.current = !!d && !d.moved
         if (!d || !d.moved) return
-        send({ op: 'set', id: item.id, value: d.last, gesture: d.gesture, flag: true })
+        void send({ op: 'set', id: item.id, value: d.last, gesture: d.gesture, flag: true })
       }}
       onPointerCancel={() => {
+        const d = drag.current
         drag.current = null
+        if (d?.moved) void send({ op: 'set', id: item.id, value: d.last, gesture: d.gesture, flag: true })
+      }}
+      onClick={() => {
+        if (!phone || !tapped.current || typing !== null) return
+        tapped.current = false
+        setTyping(show(item, value))
       }}
       onDoubleClick={() => setTyping(show(item, value))}
     >
-      {label && <span className={`text-ink-3 ${inline ? 'text-[10px]' : ''}`}>{item.label}</span>}
+      {label && <span className={`text-ink-3 ${inline ? (phone ? 'text-[12px]' : 'text-[10px]') : ''}`}>{item.label}</span>}
       {typing !== null ? (
         <input
           autoFocus
@@ -130,7 +144,9 @@ function NumberBox({ item, send, inline = false, label = true }: { item: TunerPo
             e.stopPropagation()
           }}
           onPointerDown={(e) => e.stopPropagation()}
-          className="h-4 w-12 cursor-text rounded-sm bg-black/40 px-1 text-[11px] tabular-nums text-ink outline-none ring-1 ring-accent"
+          inputMode="decimal"
+          enterKeyHint="done"
+          className={phone ? 'h-8 w-20 cursor-text rounded-md bg-black/40 px-2 text-[16px] tabular-nums text-ink outline-none ring-1 ring-accent' : 'h-4 w-12 cursor-text rounded-sm bg-black/40 px-1 text-[11px] tabular-nums text-ink outline-none ring-1 ring-accent'}
         />
       ) : (
         <span className={`tabular-nums text-ink ${inline ? '' : 'font-medium'}`}>
@@ -142,7 +158,7 @@ function NumberBox({ item, send, inline = false, label = true }: { item: TunerPo
   )
 }
 
-function KeyPill({ board, k, end, send }: { board: TunerPoseBoard; k: TunerPoseKey; end: boolean; send: Send }) {
+function KeyPill({ board, k, end, send, phone = false }: { board: TunerPoseBoard; k: TunerPoseKey; end: boolean; send: Send; phone?: boolean }) {
   const chosen = board.key === k.id && !end
   const held = board.hold === k.id
   const there = held && board.heldOn === k.id
@@ -157,8 +173,8 @@ function KeyPill({ board, k, end, send }: { board: TunerPoseBoard; k: TunerPoseK
       data-pose-key-state={there ? 'held' : held ? 'going' : live ? 'live' : ''}
       aria-pressed={chosen}
       data-ti-tip={tip}
-      onClick={() => send({ op: 'key', key: k.id })}
-      className={`flex shrink-0 items-center gap-1.5 rounded-full border transition-colors ${mid ? 'h-[20px] px-2 text-[10px]' : 'h-6 px-2.5'} ${
+      onClick={() => void send({ op: 'key', key: k.id })}
+      className={`flex shrink-0 items-center gap-1.5 rounded-full border transition-colors ${phone ? (mid ? 'h-9 px-3 text-[12px]' : 'h-10 px-4 text-[14px]') : mid ? 'h-[20px] px-2 text-[10px]' : 'h-6 px-2.5'} ${
         chosen ? 'border-transparent font-medium' : `${mid ? 'border-dashed border-white/20 text-ink-2' : 'border-white/10 bg-white/[0.07] text-ink'} hover:border-white/30 hover:bg-white/[0.14] hover:text-ink`
       } ${live && !chosen ? 'ring-1 ring-white/60' : ''} ${end ? 'opacity-50' : ''}`}
       style={chosen ? filled(k.color) : undefined}
@@ -175,12 +191,12 @@ function KeyPill({ board, k, end, send }: { board: TunerPoseBoard; k: TunerPoseK
   )
 }
 
-function Move({ times, to, send }: { times: TunerPoseNumber[]; to: string; send: Send }) {
+function Move({ times, to, send, phone = false }: { times: TunerPoseNumber[]; to: string; send: Send; phone?: boolean }) {
   return (
     <div data-pose-move className="flex shrink-0 items-center text-ink-3">
       <span className="h-px w-2.5 bg-white/20" />
       {times.map((t) => (
-        <NumberBox key={t.id} item={t} send={send} inline label={t.label.trim().toLowerCase() !== to.trim().toLowerCase()} />
+        <NumberBox key={t.id} item={t} send={send} inline label={t.label.trim().toLowerCase() !== to.trim().toLowerCase()} phone={phone} />
       ))}
       {times.length > 0 && <span className="h-px w-1.5 bg-white/20" />}
       <ChevronRight className="-ml-1 h-3 w-3 text-white/30" />
@@ -188,7 +204,7 @@ function Move({ times, to, send }: { times: TunerPoseNumber[]; to: string; send:
   )
 }
 
-function Strip({ board, send }: { board: TunerPoseBoard; send: Send }) {
+function Strip({ board, send, phone = false }: { board: TunerPoseBoard; send: Send; phone?: boolean }) {
   const keys = board.keys
   const wrap = keys.find((k) => k.wrap) ?? null
   const tops = keys.filter((k) => !k.inside && k !== wrap)
@@ -196,8 +212,8 @@ function Strip({ board, send }: { board: TunerPoseBoard; send: Send }) {
   const step = (id: string, times: TunerPoseNumber[] | null, k: TunerPoseKey, end = false, to = k.title): void => {
     out.push(
       <div key={id} className="flex shrink-0 items-center">
-        {times && <Move times={times} to={to} send={send} />}
-        <KeyPill board={board} k={k} end={end} send={send} />
+        {times && <Move times={times} to={to} send={send} phone={phone} />}
+        <KeyPill board={board} k={k} end={end} send={send} phone={phone} />
       </div>
     )
   }
@@ -213,13 +229,17 @@ function Strip({ board, send }: { board: TunerPoseBoard; send: Send }) {
   }
   if (wrap && tops.length > 0) step('wrap-end', wrap.times.filter((x) => !x.extra), wrap, true)
   return (
-    <div data-pose-strip className="flex flex-wrap items-center gap-y-1.5">
+    <div data-pose-strip className={`flex flex-wrap items-center ${phone ? 'gap-y-2' : 'gap-y-1.5'}`}>
       {out}
     </div>
   )
 }
 
-export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; send: Send; onFrame?: () => void }) {
+export function PoseBoard({ board, send, onFrame, phone = null }: { board: TunerPoseBoard; send: Send; onFrame?: () => void; phone?: { onBack: () => void; ops: PhoneOps; group: string } | null }) {
+  const p = !!phone
+  const ch = p ? phoneChip : chip
+  const ib = p ? phoneIconBtn : iconBtn
+  const ic = p ? 'h-4 w-4' : 'h-3 w-3'
   const key = board.keys.find((k) => k.id === board.key) ?? null
   const group = key?.groups.find((g) => g.id === board.group) ?? null
   const playable = !!board.scenario
@@ -254,8 +274,56 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
       data-pose-speed={board.speed}
       data-pose-variant={board.variant}
       data-pose-error={board.error}
-      className="flex min-h-0 min-w-0 flex-col"
+      className={`flex min-h-0 min-w-0 flex-col ${p ? 'flex-1 text-[13px]' : ''}`}
     >
+      {phone ? (
+        <>
+          <div className="flex h-12 shrink-0 items-center gap-1 pr-2">
+            <button type="button" data-staging-back aria-label="Back to the staging list" className={phoneIconBtn} onClick={phone.onBack}>
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[14px] font-medium leading-tight text-ink">Poses</span>
+              <span className="truncate text-[11px] leading-tight text-ink-3">{board.title || phone.group}</span>
+            </div>
+            <button
+              type="button"
+              data-pose-btn="save"
+              disabled={!board.dirty}
+              onClick={() => void send({ op: 'save' })}
+              className={`${phoneChip} ${board.dirty ? 'bg-amber-400/90 font-medium text-black' : 'text-ink-3'}`}
+            >
+              <Save className="h-4 w-4" />
+              <span>{board.dirty ? 'Save' : 'Saved'}</span>
+            </button>
+          </div>
+          <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-hairline px-1">
+            {onFrame && (
+              <button type="button" data-pose-btn="frame" aria-label="Frame this staging in the scene view" className={phoneIconBtn} onClick={onFrame}>
+                <Crosshair className="h-4 w-4" />
+              </button>
+            )}
+            {board.eyeCan && (
+              <button type="button" data-pose-btn="eye" aria-pressed={board.eye} aria-label={board.eye ? 'Fly freely again' : 'Look through the game camera'} onClick={() => void send({ op: 'eye', flag: !board.eye })} className={`${phoneIconBtn} ${board.eye ? 'bg-accent/25 text-ink' : ''}`}>
+                <Eye className="h-4 w-4" />
+              </button>
+            )}
+            <button type="button" data-pose-btn="labels" aria-pressed={board.labels} aria-label={board.labels ? 'Hide the handle labels' : 'Show the handle labels'} onClick={() => void send({ op: 'labels', flag: !board.labels })} className={`${phoneIconBtn} ${board.labels ? 'bg-white/10 text-ink' : ''}`}>
+              <Tags className="h-4 w-4" />
+            </button>
+            <span className="min-w-0 flex-1" />
+            <button type="button" data-pose-btn="undo" aria-label="Undo" className={phoneIconBtn} disabled={board.undo === 0} onClick={() => void send({ op: 'undo' })}>
+              <Undo2 className="h-4 w-4" />
+              {board.undo > 0 && <span className="tabular-nums text-[12px]">{board.undo}</span>}
+            </button>
+            <button type="button" data-pose-btn="redo" aria-label="Redo" className={phoneIconBtn} disabled={board.redo === 0} onClick={() => void send({ op: 'redo' })}>
+              <Redo2 className="h-4 w-4" />
+              {board.redo > 0 && <span className="tabular-nums text-[12px]">{board.redo}</span>}
+            </button>
+          </div>
+          <PhoneOpsBar ops={phone.ops} tag="poses" />
+        </>
+      ) : (
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-hairline px-3">
         <span className="mr-1 min-w-0 truncate text-[12px] font-medium text-ink">{board.title || board.name}</span>
         <span className="min-w-0 flex-1" />
@@ -309,9 +377,10 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
           <Tags className="h-3 w-3" />
         </button>
       </div>
-      <div data-pose-scroll className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-2">
+      )}
+      <div data-pose-scroll className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${p ? 'gap-3 overscroll-contain px-3 py-3' : 'gap-2 px-3 py-2'}`}>
         {board.variants.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1" data-pose-variants>
+          <div className={`flex flex-wrap items-center ${p ? 'gap-2' : 'gap-1'}`} data-pose-variants>
             {board.variants.map((v, i) => (
               <button
                 key={i}
@@ -320,7 +389,7 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
                 aria-pressed={i === board.variant}
                 data-ti-tip={`Situation · ${v.name}${v.about ? `. ${v.about}` : ''}`}
                 onClick={() => i !== board.variant && send({ op: 'variant', index: i })}
-                className={`${chip} ${i === board.variant ? 'bg-sky-400/25 text-sky-100' : idle}`}
+                className={`${ch} ${i === board.variant ? 'bg-sky-400/25 text-sky-100' : idle}`}
               >
                 {v.name}
               </button>
@@ -328,23 +397,23 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
           </div>
         )}
         {playable && (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className={`flex flex-wrap items-center ${p ? 'gap-2' : 'gap-1'}`}>
             {!board.playMode || !running ? (
               <button
                 type="button"
                 data-pose-btn="play"
                 onClick={() => send({ op: 'play' })}
                 data-ti-tip={board.playMode ? 'Loop this animation' : 'Enter Play Mode and loop this animation'}
-                className={`${chip} bg-emerald-400/90 font-medium text-black hover:bg-emerald-300`}
+                className={`${ch} bg-emerald-400/90 font-medium text-black hover:bg-emerald-300`}
               >
-                <Play className="h-3 w-3 fill-current" />
+                <Play className={`${ic} fill-current`} />
                 <span>Play</span>
               </button>
             ) : (
               <>
                 {board.hold ? (
-                  <button type="button" data-pose-btn="resume" onClick={() => send({ op: 'hold', key: '' })} data-ti-tip="Let go: the animation plays on" className={`${chip} bg-emerald-400/90 font-medium text-black hover:bg-emerald-300`}>
-                    <Play className="h-3 w-3 fill-current" />
+                  <button type="button" data-pose-btn="resume" onClick={() => send({ op: 'hold', key: '' })} data-ti-tip="Let go: the animation plays on" className={`${ch} bg-emerald-400/90 font-medium text-black hover:bg-emerald-300`}>
+                    <Play className={`${ic} fill-current`} />
                     <span>Resume</span>
                   </button>
                 ) : (
@@ -354,27 +423,30 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
                     disabled={!key || !key.holdable}
                     onClick={() => key && send({ op: 'hold', key: key.id })}
                     data-ti-tip={key ? `Go to “${key.title}” and hold on it` : 'Pick a key pose first'}
-                    className={`${chip} ${idle} disabled:opacity-40`}
+                    className={`${ch} ${idle} disabled:opacity-40`}
                   >
-                    <Pause className="h-3 w-3 fill-current" />
+                    <Pause className={`${ic} fill-current`} />
                     <span>Hold</span>
                   </button>
                 )}
-                <button type="button" data-pose-btn="next" onClick={() => send({ op: 'next' })} data-ti-tip="Play on to the next key pose and hold there" className={`${chip} ${idle}`}>
-                  <SkipForward className="h-3 w-3 fill-current" />
+                <button type="button" data-pose-btn="next" onClick={() => send({ op: 'next' })} data-ti-tip="Play on to the next key pose and hold there" className={`${ch} ${idle}`}>
+                  <SkipForward className={`${ic} fill-current`} />
+                  {p && <span>Next</span>}
                 </button>
                 {board.canReplay && (
-                  <button type="button" data-pose-btn="replay" disabled={!board.hold} onClick={() => send({ op: 'replay' })} data-ti-tip="Play the move into this pose once more and hold again" className={`${chip} ${idle} disabled:opacity-40`}>
-                    <RotateCcw className="h-3 w-3" />
+                  <button type="button" data-pose-btn="replay" disabled={!board.hold} onClick={() => send({ op: 'replay' })} data-ti-tip="Play the move into this pose once more and hold again" className={`${ch} ${idle} disabled:opacity-40`}>
+                    <RotateCcw className={ic} />
+                    {p && <span>Replay</span>}
                   </button>
                 )}
-                <button type="button" data-pose-btn="stop" onClick={() => send({ op: 'stop' })} data-ti-tip="Stop the animation" className={`${chip} ${idle}`}>
-                  <Square className="h-2.5 w-2.5 fill-current" />
+                <button type="button" data-pose-btn="stop" onClick={() => send({ op: 'stop' })} data-ti-tip="Stop the animation" className={`${ch} ${idle}`}>
+                  <Square className={`${p ? 'h-3.5 w-3.5' : 'h-2.5 w-2.5'} fill-current`} />
+                  {p && <span>Stop</span>}
                 </button>
               </>
             )}
             {board.playMode && (
-              <div className="ml-2 flex items-center gap-px overflow-hidden rounded bg-white/[0.05]" data-pose-speeds>
+              <div className={`flex items-center gap-px overflow-hidden bg-white/[0.05] ${p ? 'rounded-lg' : 'ml-2 rounded'}`} data-pose-speeds>
                 {SPEEDS.map((sp) => {
                   const on = Math.abs(board.speed - sp.v) < 0.01
                   return (
@@ -385,7 +457,7 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
                       aria-pressed={on}
                       onClick={() => send({ op: 'speed', value: sp.v })}
                       data-ti-tip={sp.tip}
-                      className={`flex h-[22px] items-center px-2 transition-colors ${on ? 'bg-sky-400/25 text-sky-100' : 'text-ink-2 hover:bg-white/10 hover:text-ink'}`}
+                      className={`flex items-center transition-colors ${p ? 'h-9 min-w-11 justify-center px-2 text-[13px]' : 'h-[22px] px-2'} ${on ? 'bg-sky-400/25 text-sky-100' : 'text-ink-2 hover:bg-white/10 hover:text-ink'}`}
                     >
                       {sp.label}
                     </button>
@@ -393,14 +465,14 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
                 })}
               </div>
             )}
-            <span data-pose-status className={`ml-2 ${board.heldOn ? 'text-emerald-300' : 'text-ink-3'}`}>
+            <span data-pose-status className={`${p ? 'w-full text-[12px]' : 'ml-2'} ${board.heldOn ? 'text-emerald-300' : 'text-ink-3'}`}>
               {status}
             </span>
           </div>
         )}
-        {board.keys.length > 0 && <Strip board={board} send={send} />}
+        {board.keys.length > 0 && <Strip board={board} send={send} phone={p} />}
         {key && (
-          <div className="flex flex-wrap items-center gap-1" data-pose-key-row={key.id}>
+          <div className={`flex flex-wrap items-center ${p ? 'gap-2' : 'gap-1'}`} data-pose-key-row={key.id}>
             <span className="mr-1 font-medium" style={{ color: hex(key.color) }}>
               {key.title}
             </span>
@@ -415,7 +487,7 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
                   aria-pressed={on}
                   data-ti-tip={`Handle group · ${g.title}${g.about ? `. ${g.about}` : ''} Its handles show on the subject in the scene view.`}
                   onClick={() => send({ op: 'group', group: g.id })}
-                  className={`${chip} ${on ? 'font-medium' : idle}`}
+                  className={`${ch} ${on ? 'font-medium' : idle}`}
                   style={on ? filled(g.color) : undefined}
                 >
                   {g.title}
@@ -423,18 +495,18 @@ export function PoseBoard({ board, send, onFrame }: { board: TunerPoseBoard; sen
               )
             })}
             {group?.action && (
-              <button type="button" data-pose-btn="act" onClick={() => send({ op: 'act', group: group.id })} data-ti-tip={`Action · ${group.action}${group.about ? `. ${group.about}` : ''}`} className={`${chip} border border-hairline text-ink hover:bg-white/10`}>
+              <button type="button" data-pose-btn="act" onClick={() => send({ op: 'act', group: group.id })} data-ti-tip={`Action · ${group.action}${group.about ? `. ${group.about}` : ''}`} className={`${ch} border border-hairline text-ink hover:bg-white/10`}>
                 {group.action}
               </button>
             )}
             {extras.length > 0 && <span className="ml-2 text-ink-3">Move into it</span>}
             {extras.map((t) => (
-              <NumberBox key={t.id} item={t} send={send} />
+              <NumberBox key={t.id} item={t} send={send} phone={p} />
             ))}
           </div>
         )}
         {hint && (
-          <div data-pose-hint className={`min-h-[28px] leading-[14px] ${board.error ? 'text-rose-300' : board.hint ? 'text-ink' : 'text-ink-3'}`}>
+          <div data-pose-hint className={`${p ? 'text-[12px] leading-snug' : 'min-h-[28px] leading-[14px]'} ${board.error ? 'text-rose-300' : board.hint ? 'text-ink' : 'text-ink-3'}`}>
             {hint}
           </div>
         )}

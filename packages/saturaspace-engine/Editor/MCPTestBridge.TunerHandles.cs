@@ -24,6 +24,7 @@ public static partial class MCPTestBridge
         public bool ctrl;
         public bool alt;
         public bool cmd;
+        public bool touch;
     }
 
     [Serializable]
@@ -39,6 +40,8 @@ public static partial class MCPTestBridge
     static bool _tunerHandleGuiKnown;
     static int _tunerHandleHot;
     static int _tunerHandleNearest;
+    static bool _tunerHandleTouch;
+    const float TunerTouchPickDistance = 18f;
     static float _tunerHandleNearestDist = 5f;
     static int _tunerHandleGen;
     static float _tunerHandlePpp;
@@ -368,6 +371,7 @@ public static partial class MCPTestBridge
                 Event.current = layout;
                 RestartTunerHandleContainer();
                 _tunerBeginHandles();
+                if (_tunerHandleTouch && _tunerNearestDistField != null) _tunerNearestDistField.SetValue(null, TunerTouchPickDistance);
                 Handles.SetCamera(_tunerGizmoCam);
                 RunTunerToolGui();
                 if (_tunerLayoutFromContainer != null)
@@ -479,6 +483,7 @@ public static partial class MCPTestBridge
         }
         _tunerHandleMouse = pos;
         _tunerHandleMouseIn = true;
+        _tunerHandleTouch = a.touch;
         if (!TunerHandlesWanted(s, v, now) || !EnsureTunerGizmoRig() || !EnsureTunerHandleGui() || s.Width < 2 || s.Height < 2)
         {
             if (_tunerHandleHot == 0 && _tunerHandleNearest != 0)

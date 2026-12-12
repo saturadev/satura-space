@@ -23,13 +23,15 @@ export function FloatingMenu({
   y,
   onDismiss,
   children,
-  className
+  className,
+  layer = false
 }: {
   x: number
   y: number
   onDismiss: () => void
   children: ReactNode
   className?: string
+  layer?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useDismiss(ref, onDismiss)
@@ -39,6 +41,7 @@ export function FloatingMenu({
     <div
       ref={ref}
       role="menu"
+      data-menu-layer={layer ? '' : undefined}
       className={`animate-menu-pop-in surface-overlay fixed z-50 min-w-44 overflow-hidden rounded-lg p-1 [-webkit-app-region:no-drag] ${className ?? ''}`}
     >
       {children}
