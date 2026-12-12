@@ -149,6 +149,21 @@ public static partial class MCPTestBridge
         if (target is Material mat)
         {
             if (mat.shader != null) TiStr(sb.Append(",\"shader\":"), mat.shader.name);
+            if (TiTouchMaterialReadOnly(mat)) sb.Append(",\"ro\":true");
+            bool mopen = TiTouchOpen(s, sec.Key, TiExpanded(sec));
+            sb.Append(",\"open\":").Append(mopen ? "true" : "false");
+            if (mopen && mat.shader != null)
+            {
+                sb.Append(",\"rows\":[");
+                bool mfull = true;
+                try { mfull = TiTouchMaterialRows(sb, mat, ref budget); }
+                catch (Exception e)
+                {
+                    if (s.LoggedErrors.Add("touch:" + sec.Key + ":" + e.Message)) Debug.LogWarning("[tunerInspector] touch rows of " + sec.Key + " failed: " + e);
+                }
+                sb.Append(']');
+                if (!mfull) sb.Append(",\"more\":true");
+            }
             sb.Append('}');
             return;
         }
@@ -497,7 +512,406 @@ public static partial class MCPTestBridge
     static TiSection TiTouchSectionOf(TiSession s, string key)
     {
         foreach (var x in s.Sections)
-            if (x.Kind == "component" && x.Key == key && x.Target != null) return x;
+            if ((x.Kind == "component" || x.Kind == "material") && x.Key == key && x.Target != null) return x;
+        return null;
+    }
+
+    static bool TiTouchMaterialReadOnly(Material mat)
+    {
+        if ((mat.hideFlags & HideFlags.NotEditable) != 0) return true;
+        var path = AssetDatabase.GetAssetPath(mat);
+        if (string.IsNullOrEmpty(path)) return false;
+        if (!path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)) return true;
+        return !AssetDatabase.IsOpenForEdit(mat);
+    }
+
+    static string TiTouchAttrName(string attr, out string args)
+    {
+        args = null;
+        var a = (attr ?? "").Trim();
+        int open = a.IndexOf('(');
+        if (open < 0) return a;
+        int close = a.LastIndexOf(')');
+        args = close > open ? a.Substring(open + 1, close - open - 1) : a.Substring(open + 1);
+        return a.Substring(0, open).Trim();
+    }
+
+    static bool TiTouchMaterialEnum(Material mat, Shader shader, int i, out string[] names, out float[] vals)
+    {
+        names = null;
+        vals = null;
+        foreach (var attr in shader.GetPropertyAttributes(i))
+        {
+            string args;
+            var n = TiTouchAttrName(attr, out args);
+            if (n == "KeywordEnum" && args != null)
+            {
+                names = args.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+                vals = Enumerable.Range(0, names.Length).Select(x => (float)x).ToArray();
+                return names.Length > 0;
+            }
+            if (n != "Enum" || args == null) continue;
+            var parts = args.Split(',').Select(x => x.Trim()).ToArray();
+            if (parts.Length == 1)
+            {
+                Type et = null;
+                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    try { et = asm.GetTypes().FirstOrDefault(t => t.IsEnum && (t.FullName == parts[0] || t.Name == parts[0])); }
+                    catch { }
+                    if (et != null) break;
+                }
+                if (et == null) continue;
+                names = Enum.GetNames(et).Select(ObjectNames.NicifyVariableName).ToArray();
+                vals = Enum.GetValues(et).Cast<object>().Select(x => (float)Convert.ToDouble(x, TiInv)).ToArray();
+                return names.Length > 0;
+            }
+            var ns = new List<string>();
+            var vs = new List<float>();
+            for (int k = 0; k + 1 < parts.Length; k += 2)
+            {
+                float f;
+                if (!float.TryParse(parts[k + 1], NumberStyles.Float, TiInv, out f)) continue;
+                ns.Add(parts[k]);
+                vs.Add(f);
+            }
+            names = ns.ToArray();
+            vals = vs.ToArray();
+            return names.Length > 0;
+        }
+        var shaderName = shader.name ?? "";
+        if (!shaderName.StartsWith("Universal Render Pipeline/", StringComparison.Ordinal)) return false;
+        switch (shader.GetPropertyName(i))
+        {
+            case "_Surface":
+                names = new[] { "Opaque", "Transparent" };
+                break;
+            case "_Blend":
+                names = new[] { "Alpha", "Premultiply", "Additive", "Multiply" };
+                break;
+            case "_WorkflowMode":
+                names = new[] { "Specular", "Metallic" };
+                break;
+            case "_Cull":
+                names = new[] { "Both", "Back", "Front" };
+                break;
+            case "_SmoothnessTextureChannel":
+                names = new[] { mat.HasProperty("_WorkflowMode") && mat.GetFloat("_WorkflowMode") == 0f ? "Specular Alpha" : "Metallic Alpha", "Albedo Alpha" };
+                break;
+            default:
+                return false;
+        }
+        vals = Enumerable.Range(0, names.Length).Select(x => (float)x).ToArray();
+        return true;
+    }
+
+    static string TiTouchMaterialLabel(Shader shader, int i)
+    {
+        var name = shader.GetPropertyName(i);
+        if ((shader.name ?? "").StartsWith("Universal Render Pipeline/", StringComparison.Ordinal))
+        {
+            switch (name)
+            {
+                case "_Surface": return "Surface Type";
+                case "_Blend": return "Blending Mode";
+                case "_WorkflowMode": return "Workflow Mode";
+                case "_Cull": return "Render Face";
+                case "_AlphaClip": return "Alpha Clipping";
+                case "_QueueOffset": return "Sorting Priority";
+                case "_SmoothnessTextureChannel": return "Smoothness Source";
+            }
+        }
+        var d = shader.GetPropertyDescription(i);
+        if (string.IsNullOrEmpty(d) || d.StartsWith("_", StringComparison.Ordinal)) d = ObjectNames.NicifyVariableName(name.TrimStart('_'));
+        return d;
+    }
+
+    static readonly string[] TiTouchUrpSurface = { "_WorkflowMode", "_Surface", "_Blend", "_Cull", "_AlphaClip", "_Cutoff", "_ReceiveShadows" };
+
+    static int TiTouchUrpGroup(string name)
+    {
+        switch (name)
+        {
+            case "_WorkflowMode":
+            case "_Surface":
+            case "_Blend":
+            case "_Cull":
+            case "_AlphaClip":
+            case "_Cutoff":
+            case "_ReceiveShadows":
+                return 0;
+            case "_DetailMask":
+            case "_DetailAlbedoMapScale":
+            case "_DetailAlbedoMap":
+            case "_DetailNormalMapScale":
+            case "_DetailNormalMap":
+                return 2;
+            case "_SpecularHighlights":
+            case "_EnvironmentReflections":
+            case "_ScreenSpaceReflections":
+            case "_ScreenSpaceReflectionsContributeTransparent":
+            case "_QueueOffset":
+                return 3;
+            default:
+                return 1;
+        }
+    }
+
+    static bool TiTouchMaterialToggle(Shader shader, int i)
+    {
+        foreach (var attr in shader.GetPropertyAttributes(i))
+        {
+            string args;
+            var n = TiTouchAttrName(attr, out args);
+            if (n == "Toggle" || n == "ToggleOff" || n == "ToggleUI" || n == "MaterialToggle") return true;
+        }
+        return false;
+    }
+
+    static Type TiTouchTextureType(UnityEngine.Rendering.TextureDimension d)
+    {
+        switch (d)
+        {
+            case UnityEngine.Rendering.TextureDimension.Tex2D: return typeof(Texture2D);
+            case UnityEngine.Rendering.TextureDimension.Cube: return typeof(Cubemap);
+            case UnityEngine.Rendering.TextureDimension.Tex3D: return typeof(Texture3D);
+            case UnityEngine.Rendering.TextureDimension.Tex2DArray: return typeof(Texture2DArray);
+            default: return typeof(Texture);
+        }
+    }
+
+    static bool TiTouchMaterialRows(StringBuilder sb, Material mat, ref int budget)
+    {
+        var shader = mat.shader;
+        bool urp = (shader.name ?? "").StartsWith("Universal Render Pipeline/", StringComparison.Ordinal);
+        bool first = true;
+        int count = shader.GetPropertyCount();
+        var order = Enumerable.Range(0, count).ToList();
+        if (urp) order = order.OrderBy(x => TiTouchUrpGroup(shader.GetPropertyName(x)) * 100 + Math.Max(0, Array.IndexOf(TiTouchUrpSurface, shader.GetPropertyName(x)))).ToList();
+        int lastGroup = -1;
+        bool metallic = !mat.HasProperty("_WorkflowMode") || mat.GetFloat("_WorkflowMode") != 0f;
+        foreach (var i in order)
+        {
+            var flags = shader.GetPropertyFlags(i);
+            if ((flags & (UnityEngine.Rendering.ShaderPropertyFlags.HideInInspector | UnityEngine.Rendering.ShaderPropertyFlags.PerRendererData)) != 0) continue;
+            var name = shader.GetPropertyName(i);
+            if (urp && name == "_Blend" && mat.HasProperty("_Surface") && mat.GetFloat("_Surface") == 0f) continue;
+            if (urp && name == "_Cutoff" && mat.HasProperty("_AlphaClip") && mat.GetFloat("_AlphaClip") == 0f) continue;
+            if (urp && metallic && (name == "_SpecColor" || name == "_SpecGlossMap")) continue;
+            if (urp && !metallic && (name == "_Metallic" || name == "_MetallicGlossMap")) continue;
+            if (budget-- <= 0) return false;
+            int group = urp ? TiTouchUrpGroup(name) : -1;
+            string groupHead = null;
+            if (urp && group != lastGroup)
+            {
+                lastGroup = group;
+                groupHead = group == 0 ? "Surface Options" : group == 1 ? "Surface Inputs" : group == 2 ? "Detail Inputs" : "Advanced Options";
+            }
+            var row = new StringBuilder(160);
+            TiStr(row.Append("{\"p\":"), name);
+            TiStr(row.Append(",\"l\":"), TiTouchMaterialLabel(shader, i));
+            if (groupHead != null) TiStr(row.Append(",\"h\":"), groupHead);
+            else
+                foreach (var attr in shader.GetPropertyAttributes(i))
+                {
+                    string args;
+                    if (TiTouchAttrName(attr, out args) == "Header" && !string.IsNullOrEmpty(args)) TiStr(row.Append(",\"h\":"), args.Trim());
+                }
+            var type = shader.GetPropertyType(i);
+            bool texture = false;
+            switch (type)
+            {
+                case UnityEngine.Rendering.ShaderPropertyType.Color:
+                {
+                    var c = mat.GetColor(name);
+                    row.Append(",\"k\":\"Color\",\"v\":{\"r\":").Append(TiTouchNum(c.r)).Append(",\"g\":").Append(TiTouchNum(c.g)).Append(",\"b\":").Append(TiTouchNum(c.b)).Append(",\"a\":").Append(TiTouchNum(c.a)).Append('}');
+                    if ((flags & UnityEngine.Rendering.ShaderPropertyFlags.HDR) != 0) row.Append(",\"hdr\":true");
+                    break;
+                }
+                case UnityEngine.Rendering.ShaderPropertyType.Vector:
+                {
+                    var v = mat.GetVector(name);
+                    TiTouchVec(row.Append(",\"k\":\"Vector4\",\"v\":"), v.x, v.y, v.z, v.w);
+                    break;
+                }
+                case UnityEngine.Rendering.ShaderPropertyType.Float:
+                case UnityEngine.Rendering.ShaderPropertyType.Range:
+                {
+                    float f = mat.GetFloat(name);
+                    string[] names;
+                    float[] vals;
+                    if (TiTouchMaterialToggle(shader, i) || (name == "_AlphaClip" && (shader.name ?? "").StartsWith("Universal Render Pipeline/", StringComparison.Ordinal)))
+                        row.Append(",\"k\":\"Boolean\",\"v\":").Append(f != 0f ? "true" : "false");
+                    else if (TiTouchMaterialEnum(mat, shader, i, out names, out vals))
+                    {
+                        int at = 0;
+                        for (int k = 1; k < vals.Length; k++)
+                            if (Math.Abs(vals[k] - f) < Math.Abs(vals[at] - f)) at = k;
+                        row.Append(",\"k\":\"Enum\",\"e\":[");
+                        for (int k = 0; k < names.Length; k++)
+                        {
+                            if (k > 0) row.Append(',');
+                            TiStr(row, names[k]);
+                        }
+                        row.Append("],\"v\":").Append(at.ToString(TiInv));
+                    }
+                    else
+                    {
+                        bool intRange = shader.GetPropertyAttributes(i).Any(a => TiTouchAttrName(a, out _) == "IntRange");
+                        row.Append(",\"k\":\"").Append(intRange ? "Integer" : "Float").Append("\",\"v\":").Append(TiTouchNum(intRange ? Math.Round(f) : f));
+                        if (type == UnityEngine.Rendering.ShaderPropertyType.Range)
+                        {
+                            var lim = shader.GetPropertyRangeLimits(i);
+                            row.Append(",\"r\":[").Append(TiTouchNum(lim.x)).Append(',').Append(TiTouchNum(lim.y)).Append(']');
+                        }
+                    }
+                    break;
+                }
+                case UnityEngine.Rendering.ShaderPropertyType.Int:
+                    row.Append(",\"k\":\"Integer\",\"v\":").Append(mat.GetInteger(name).ToString(TiInv));
+                    break;
+                case UnityEngine.Rendering.ShaderPropertyType.Texture:
+                {
+                    texture = true;
+                    var tex = mat.GetTexture(name);
+                    var tt = TiTouchTextureType(shader.GetPropertyTextureDimension(i));
+                    row.Append(",\"k\":\"ObjectReference\",\"v\":").Append(TunerPopupObjectRefJson(tex));
+                    if (tex != null) TiStr(row.Append(",\"on\":"), string.IsNullOrEmpty(tex.name) ? tex.GetType().Name : tex.name);
+                    if (tex != null) TiStr(row.Append(",\"oc\":"), tex.GetType().Name);
+                    TiStr(row.Append(",\"ot\":"), tt.FullName);
+                    TiStr(row.Append(",\"otn\":"), tt.Name);
+                    break;
+                }
+                default:
+                    continue;
+            }
+            row.Append('}');
+            if (!first) sb.Append(',');
+            first = false;
+            sb.Append(row);
+            if (texture && (flags & UnityEngine.Rendering.ShaderPropertyFlags.NoScaleOffset) == 0 && (urp ? name == "_BaseMap" || name == "_DetailAlbedoMap" : mat.GetTexture(name) != null))
+            {
+                var sc = mat.GetTextureScale(name);
+                var of = mat.GetTextureOffset(name);
+                TiStr(sb.Append(",{\"p\":"), name + "#tiling");
+                TiTouchVec(sb.Append(",\"l\":\"Tiling\",\"k\":\"Vector2\",\"d\":1,\"v\":"), sc.x, sc.y).Append('}');
+                TiStr(sb.Append(",{\"p\":"), name + "#offset");
+                TiTouchVec(sb.Append(",\"l\":\"Offset\",\"k\":\"Vector2\",\"d\":1,\"v\":"), of.x, of.y).Append('}');
+            }
+        }
+        return true;
+    }
+
+    static float[] TiTouchFloats(string v)
+    {
+        var parts = (v ?? "").Split(',');
+        var o = new float[parts.Length];
+        for (int i = 0; i < parts.Length; i++)
+            if (!float.TryParse(parts[i].Trim(), NumberStyles.Float, TiInv, out o[i])) return null;
+        return o;
+    }
+
+    static string TiTouchMaterialSet(TiSession s, TiSection sec, TiTouchOp op)
+    {
+        var mat = (Material)sec.Target;
+        if (TiTouchMaterialReadOnly(mat)) return mat.name + " is read-only. Unity can't change a built-in or imported material.";
+        var shader = mat.shader;
+        if (shader == null) return mat.name + " has no shader";
+        var name = op.p ?? "";
+        string part = null;
+        int hash = name.IndexOf('#');
+        if (hash > 0)
+        {
+            part = name.Substring(hash + 1);
+            name = name.Substring(0, hash);
+        }
+        int i = shader.FindPropertyIndex(name);
+        if (i < 0) return shader.name + " has no property " + name;
+        var v = op.v ?? "";
+        Undo.IncrementCurrentGroup();
+        int start = Undo.GetCurrentGroup();
+        Undo.RecordObject(mat, "Tuner set " + TiTouchMaterialLabel(shader, i));
+        switch (shader.GetPropertyType(i))
+        {
+            case UnityEngine.Rendering.ShaderPropertyType.Color:
+            {
+                var f = TiTouchFloats(v);
+                if (f == null || f.Length < 3) return "a colour is r,g,b,a";
+                mat.SetColor(name, new Color(f[0], f[1], f[2], f.Length > 3 ? f[3] : 1f));
+                break;
+            }
+            case UnityEngine.Rendering.ShaderPropertyType.Vector:
+            {
+                var f = TiTouchFloats(v);
+                if (f == null || f.Length == 0) return "a vector is x,y,z,w";
+                mat.SetVector(name, new Vector4(f[0], f.Length > 1 ? f[1] : 0f, f.Length > 2 ? f[2] : 0f, f.Length > 3 ? f[3] : 0f));
+                break;
+            }
+            case UnityEngine.Rendering.ShaderPropertyType.Float:
+            case UnityEngine.Rendering.ShaderPropertyType.Range:
+            {
+                string[] names;
+                float[] vals;
+                float x;
+                if (v == "true" || v == "false") x = v == "true" ? 1f : 0f;
+                else if (!float.TryParse(v, NumberStyles.Float, TiInv, out x)) return "not a number: " + v;
+                else if (TiTouchMaterialEnum(mat, shader, i, out names, out vals))
+                {
+                    int at = (int)Math.Round(x);
+                    if (at < 0 || at >= vals.Length) return "no option " + v;
+                    x = vals[at];
+                }
+                if (shader.GetPropertyType(i) == UnityEngine.Rendering.ShaderPropertyType.Range)
+                {
+                    var lim = shader.GetPropertyRangeLimits(i);
+                    x = Mathf.Clamp(x, lim.x, lim.y);
+                }
+                mat.SetFloat(name, x);
+                break;
+            }
+            case UnityEngine.Rendering.ShaderPropertyType.Int:
+            {
+                int n;
+                if (!int.TryParse(v, NumberStyles.Integer, TiInv, out n))
+                {
+                    float f;
+                    if (!float.TryParse(v, NumberStyles.Float, TiInv, out f)) return "not a number: " + v;
+                    n = (int)Math.Round(f);
+                }
+                mat.SetInteger(name, n);
+                break;
+            }
+            case UnityEngine.Rendering.ShaderPropertyType.Texture:
+            {
+                if (part == "tiling" || part == "offset")
+                {
+                    var f = TiTouchFloats(v);
+                    if (f == null || f.Length < 2) return "a vector is x,y";
+                    if (part == "tiling") mat.SetTextureScale(name, new Vector2(f[0], f[1]));
+                    else mat.SetTextureOffset(name, new Vector2(f[0], f[1]));
+                    break;
+                }
+                var r = TunerPopupParseObjectRef(v);
+                var tex = r == null ? null : TunerUitkResolveObject(r, TiTouchTextureType(shader.GetPropertyTextureDimension(i))) as Texture;
+                if (r != null && tex == null) return "That texture isn't there anymore";
+                mat.SetTexture(name, tex);
+                break;
+            }
+        }
+        try
+        {
+            MaterialEditor.ApplyMaterialPropertyDrawers(mat);
+            var gui = (sec.Editor as MaterialEditor)?.customShaderGUI;
+            if (gui != null) gui.ValidateMaterial(mat);
+        }
+        catch (Exception e)
+        {
+            if (s.LoggedErrors.Add("touch-validate:" + sec.Key + ":" + e.Message)) Debug.LogWarning("[tunerInspector] touch could not validate " + mat.name + ": " + e.Message);
+        }
+        EditorUtility.SetDirty(mat);
+        TiTouchGesture(s, op.g, start);
+        Debug.Log("[tunerInspector] touch material " + mat.name + "." + op.p + " = " + (v.Length > 120 ? v.Substring(0, 120) : v));
+        s.Dirty = true;
         return null;
     }
 
@@ -518,6 +932,7 @@ public static partial class MCPTestBridge
     {
         var sec = TiTouchSectionOf(s, op.s);
         if (sec == null) return "the inspector has no " + op.s + " section";
+        if (sec.Target is Material) return TiTouchMaterialSet(s, sec, op);
         if (TunerReadOnlyObject(sec.Target)) return sec.Title + " is read-only";
         Undo.IncrementCurrentGroup();
         int start = Undo.GetCurrentGroup();

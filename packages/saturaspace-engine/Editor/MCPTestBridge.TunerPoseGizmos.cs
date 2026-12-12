@@ -426,7 +426,7 @@ public static partial class MCPTestBridge
                     }
                 }
                 if (hover == null)
-                    foreach (var it in items)
+                    foreach (var it in items.OrderBy(i => i.Widget ? 0 : 1))
                         if (it.ok && !it.behind && it.shown && it.tag.Contains(mouse))
                         {
                             hover = it;
@@ -653,10 +653,11 @@ public static partial class MCPTestBridge
                 try { middle = HandleUtility.WorldToGUIPoint(board.Focus()).x; }
                 catch { }
             }
-            foreach (var it in items.Where(i => i.ok && !i.behind).OrderBy(i => i.gui.y))
+            foreach (var it in items.Where(i => i.ok && !i.behind).OrderBy(i => i.Widget ? 0 : 1).ThenBy(i => i.gui.y))
             {
                 var h = it.h;
                 it.shown = _poseLabels || it.Widget || Opens(h.Id);
+                if (!it.shown) continue;
                 it.name = h.Label != null && h.Label.Length > 30 ? h.Label.Substring(0, 29).TrimEnd() + "\u2026" : h.Label ?? "";
                 it.value = Format(h, it.val);
                 it.valueW = it.value.Length > 0 ? ValueWidth(it) : 0f;
@@ -672,6 +673,34 @@ public static partial class MCPTestBridge
                     for (int s = 0; s < 2 && chosen < 0; s++)
                         if (Free(Slot(it, level * 2 + (s == 0 ? side : 1 - side), w, hgt), it, false)) chosen = level * 2 + (s == 0 ? side : 1 - side);
                 var r = Slot(it, chosen < 0 ? side : chosen, w, hgt);
+                if (chosen < 0)
+                {
+                    bool found = false;
+                    for (int level = 0; level <= 12 && !found; level++)
+                        for (int s = 0; s < 2 && !found; s++)
+                        {
+                            float dy = (hgt / 2f + 16f + level * (hgt + 4f)) * (s == 0 ? 1f : -1f);
+                            var c = new Rect(Mathf.Clamp(it.gui.x - w / 2f, 4f, Mathf.Max(4f, viewW - w - 4f)), it.gui.y + dy - hgt / 2f, w, hgt);
+                            if (Free(c, it, false))
+                            {
+                                r = c;
+                                found = true;
+                            }
+                        }
+                    if (found)
+                    {
+                        it.laid = false;
+                        it.tag = r;
+                        placed.Add(r);
+                        continue;
+                    }
+                }
+                if (chosen < 0 && !it.Widget)
+                {
+                    it.shown = false;
+                    it.laid = false;
+                    continue;
+                }
                 if (chosen < 0)
                 {
                     r.x = Mathf.Clamp(r.x, 4f, Mathf.Max(4f, viewW - w - 4f));
