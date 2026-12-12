@@ -1,7 +1,7 @@
 # Complex Task
 
-A live progress tab for a task that several Claude Code subagents carry out one step after another, with critics
-between the steps. It is the user's overview of what the subagents are busy with, not a log: keep calls high-level. The process itself is the `/ai-gamedev-complextask` skill (in `.claude/skills/` of this
+A live progress tab for a task carried out step by step, by the agent alone or by Claude Code subagents, with optional
+critics between the steps. It is the user's overview of what the subagents are busy with, not a log: keep calls high-level. The process itself is the `/ai-gamedev-complextask` skill (in `.claude/skills/` of this
 project): interview, a plan report, approval in chat, the steps, the critics, routing of their findings. This page is
 the API the orchestrator and its subagents call to keep the tab current.
 
