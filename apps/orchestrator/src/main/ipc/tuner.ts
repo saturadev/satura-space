@@ -110,7 +110,7 @@ export function registerTunerHandlers(): void {
 
   ipcMain.handle(
     'tuner:poseboard',
-    (_e, { projectPath, session, req }: { projectPath: string; session: string; req: TunerPoseBoardRequest }): Promise<TunerResult<null>> =>
+    (_e, { projectPath, session, req }: { projectPath: string; session: string; req: TunerPoseBoardRequest }): Promise<TunerResult<unknown>> =>
       tunerService.poseBoard(projectPath, session, req)
   )
 

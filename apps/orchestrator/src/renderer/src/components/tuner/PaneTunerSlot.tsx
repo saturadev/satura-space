@@ -70,7 +70,7 @@ import { ParticleEffectPanel } from './ParticleEffectPanel'
 import { AnimatorTimeline, animatorKey, sendAnimator } from './animator/AnimatorTimeline'
 import { mergeTunerAnimator, type TunerAnimator } from '@shared/tuner-animator'
 import { parseTunerStagingReport, type TunerStaging } from '@shared/tuner-staging'
-import type { TunerPoseBoard, TunerPoseBoardRequest } from '@shared/tuner-poseboard'
+import { parseTunerPoseFocus, type TunerPoseBoard, type TunerPoseBoardRequest } from '@shared/tuner-poseboard'
 import { tunerShot } from '../../lib/tuner/shot'
 import type { StagingTrail } from '../../lib/tuner/staging-report'
 import { StagingPanel } from './StagingPanel'
@@ -2416,6 +2416,12 @@ export function PaneTunerSlot({
     (req: TunerPoseBoardRequest) => {
       return window.api.tuner.poseBoard(projectPath, session, req).then((r) => {
         if (!r.ok) animError(r.error)
+        const focus = r.ok && (req.op === 'group' || req.op === 'key') ? parseTunerPoseFocus(r.data) : null
+        if (focus) {
+          const least = 0.25
+          console.info(`[tuner] pose group ${focus.group} frames ${focus.size.map((v) => v.toFixed(2)).join('x')}${focus.yaw !== undefined ? ` from yaw ${focus.yaw.toFixed(0)} (hidden from here)` : ''}`)
+          tunerShot({ session, bounds: { center: focus.center, size: focus.size.map((v) => Math.max(v, least)) as Vec3 }, yaw: focus.yaw, pitch: focus.pitch, pad: 1.4, ms: 450 })
+        }
         return r
       })
     },
@@ -2437,7 +2443,7 @@ export function PaneTunerSlot({
   )
   frameStagingRef.current = frameStaging
   const posePath = stagingOpen && poseBoard && poseBoard.shown ? (poseBoard.boards.find((b) => b.name === poseBoard.name)?.path ?? '') : ''
-  const poseFrameKey = posePath ? `${posePath}/${poseBoard?.variant ?? 0}/${poseBoard?.running ? 1 : 0}` : ''
+  const poseFrameKey = posePath ? `${posePath}/${poseBoard?.variant ?? 0}` : ''
   useEffect(() => {
     if (!poseFrameKey || !posePath) return
     const t = setTimeout(() => frameStaging(posePath), 700)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Crosshair, Eye, Pause, Play, Redo2, RotateCcw, Save, SkipForward, Square, Tags, Undo2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Crosshair, Eye, Pause, Play, Redo2, RotateCcw, Save, ScanEye, SkipForward, Square, Tags, Undo2 } from 'lucide-react'
 import type { TunerPoseBoard, TunerPoseBoardRequest, TunerPoseKey, TunerPoseNumber } from '@shared/tuner-poseboard'
 import { PhoneOpsBar, type PhoneOps, type StagingAck } from './phone-ops'
 
@@ -158,7 +158,7 @@ function NumberBox({ item, send, inline = false, label = true, phone = false }: 
   )
 }
 
-function SliderRow({ item, color, send, phone = false }: { item: TunerPoseNumber; color: string; send: Send; phone?: boolean }) {
+function SliderRow({ item, color, send, phone = false, still = '', selected = false }: { item: TunerPoseNumber; color: string; send: Send; phone?: boolean; still?: string; selected?: boolean }) {
   const [local, setLocal] = useState<number | null>(null)
   const [typing, setTyping] = useState<string | null>(null)
   const drag = useRef<{ x: number; touch: boolean; moved: boolean; gesture: string; last: number; sentAt: number } | null>(null)
@@ -176,12 +176,18 @@ function SliderRow({ item, color, send, phone = false }: { item: TunerPoseNumber
   }, [item.value, local])
   const span = item.max - item.min
   const share = span > 0 ? Math.min(1, Math.max(0, (value - item.min) / span)) : 0
-  const tip = `${item.label}${item.hint ? `. ${item.hint[0].toUpperCase()}${item.hint.slice(1)}` : ''}`
+  const tip = `${item.label}${item.hint ? `. ${item.hint[0].toUpperCase()}${item.hint.slice(1)}` : ''}${still ? `. ${still}: the pose did not move when it changed.` : ''}`
+  const labelTone = still ? 'text-amber-300' : selected ? 'text-ink' : 'text-ink-2'
+  const pick = (): void => {
+    if (!selected) void send({ op: 'select', id: item.id })
+  }
+  const toggle = (): void => void send({ op: 'select', id: selected ? '' : item.id })
+  const ring = selected ? 'rounded bg-white/[0.06] ring-1 ring-white/25' : ''
   if (item.kind === 'toggle') {
     const on = value > 0.5
     return (
-      <div data-pose-slider={item.id} data-value={value} className={`flex items-center gap-2 ${phone ? 'h-[var(--ph-row)] text-[length:var(--ph-text)]' : 'h-6'}`}>
-        <span className="min-w-0 flex-1 truncate text-ink-2" data-ti-tip={tip}>
+      <div data-pose-slider={item.id} data-value={value} data-pose-still={still ? 'yes' : undefined} data-pose-selected={selected ? 'yes' : undefined} className={`flex items-center gap-2 ${ring} ${phone ? 'h-[var(--ph-row)] text-[length:var(--ph-text)]' : 'h-6'}`}>
+        <span className={`min-w-0 flex-1 cursor-pointer truncate ${labelTone}`} data-ti-tip={`${tip}. Click to show only its dot in the scene view.`} onClick={toggle}>
           {item.label}
         </span>
         <button
@@ -191,6 +197,7 @@ function SliderRow({ item, color, send, phone = false }: { item: TunerPoseNumber
           aria-label={item.label}
           data-pose-slider-switch={item.id}
           onClick={() => {
+            pick()
             setLocal(on ? 0 : 1)
             void send({ op: 'set', id: item.id, value: on ? 0 : 1, flag: true })
           }}
@@ -230,8 +237,8 @@ function SliderRow({ item, color, send, phone = false }: { item: TunerPoseNumber
     void send({ op: 'set', id: item.id, value: next, gesture: d.gesture, flag: final })
   }
   return (
-    <div data-pose-slider={item.id} data-value={value} className={`grid items-center gap-2 ${phone ? 'h-[var(--ph-row)] grid-cols-[minmax(0,30%)_minmax(0,1fr)_7.75rem] text-[length:var(--ph-text)]' : 'h-6 grid-cols-[minmax(0,9rem)_minmax(0,1fr)_7.5rem]'}`}>
-      <span className="min-w-0 truncate text-ink-2" data-ti-tip={tip}>
+    <div data-pose-slider={item.id} data-value={value} data-min={item.min} data-max={item.max} data-pose-still={still ? 'yes' : undefined} data-pose-selected={selected ? 'yes' : undefined} className={`grid items-center gap-2 ${ring} ${phone ? 'h-[var(--ph-row)] grid-cols-[minmax(0,30%)_minmax(0,1fr)_7.75rem] text-[length:var(--ph-text)]' : 'h-6 grid-cols-[minmax(0,9rem)_minmax(0,1fr)_7.5rem]'}`}>
+      <span className={`min-w-0 cursor-pointer truncate ${labelTone}`} data-ti-tip={`${tip}. Click to show only its dot in the scene view.`} onClick={toggle}>
         {item.label}
       </span>
       <div
@@ -241,6 +248,7 @@ function SliderRow({ item, color, send, phone = false }: { item: TunerPoseNumber
         onPointerDown={(e) => {
           if (e.button !== 0 || typing !== null) return
           e.currentTarget.setPointerCapture(e.pointerId)
+          pick()
           const touch = e.pointerType === 'touch'
           drag.current = { x: e.clientX, touch, moved: !touch, gesture: `s${Date.now().toString(36)}`, last: value, sentAt: 0 }
           if (!touch) move(e.currentTarget, e.clientX, false)
@@ -293,7 +301,10 @@ function SliderRow({ item, color, send, phone = false }: { item: TunerPoseNumber
           type="button"
           data-pose-slider-value={item.id}
           data-ti-tip={phone ? 'Tap to type a value' : 'Click to type a value'}
-          onClick={() => setTyping(show(item, value))}
+          onClick={() => {
+            pick()
+            setTyping(show(item, value))
+          }}
           className={`flex w-full min-w-0 items-center justify-end rounded tabular-nums text-ink ${phone ? 'h-7 px-1.5 active:bg-white/15' : 'h-5 px-1 hover:bg-white/10'}`}
         >
           <span className="shrink-0 font-medium">{show(item, value)}</span>
@@ -304,7 +315,7 @@ function SliderRow({ item, color, send, phone = false }: { item: TunerPoseNumber
   )
 }
 
-function Sliders({ k, send, phone = false }: { k: TunerPoseKey; send: Send; phone?: boolean }) {
+function Sliders({ k, send, phone = false, still, selected }: { k: TunerPoseKey; send: Send; phone?: boolean; still: Map<string, string>; selected: string }) {
   const groups = k.groups.filter((g) => g.sliders.length > 0)
   if (groups.length === 0) return null
   return (
@@ -316,7 +327,7 @@ function Sliders({ k, send, phone = false }: { k: TunerPoseKey; send: Send; phon
             <span className="truncate">{g.title}</span>
           </div>
           {g.sliders.map((item) => (
-            <SliderRow key={item.id} item={item} color={g.color} send={send} phone={phone} />
+            <SliderRow key={item.id} item={item} color={g.color} send={send} phone={phone} still={still.get(item.id) ?? ''} selected={selected === item.id} />
           ))}
         </div>
       ))}
@@ -423,6 +434,9 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
             ? `Going to “${title(board.hold)}”…`
             : `Looping${board.status ? ` · ${board.status}` : ''}`
   const extras = key?.times.filter((t) => t.extra) ?? []
+  const still = new Map(board.still.map((s) => [s.id, s.text]))
+  const check = board.check
+  const checkTip = check.running ? 'Checking every value…' : 'Check every value: each one is changed for a moment on its key pose, and the ones that move nothing you can see are listed'
   const hint = board.error || board.hint || (board.keys.length === 0 ? '' : playable ? 'Pick a key pose: the subject goes there and holds. Then drag the handles in the scene view and the sliders below; the pose follows at once.' : 'Pick a key pose, then drag the handles in the scene view and the sliders below.')
   return (
     <div
@@ -441,6 +455,11 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
       data-pose-variant={board.variant}
       data-pose-error={board.error}
       data-pose-crowd-list={board.crowd.join('\n')}
+      data-pose-still-list={board.still.map((s) => s.id).join('\n')}
+      data-pose-selected-id={board.selected}
+      data-pose-drawn={board.drawn.join('\n')}
+      data-pose-dots={board.dots}
+      data-pose-check={check.running ? 'running' : check.text ? 'done' : ''}
       className={`flex min-h-0 min-w-0 flex-col ${p ? 'flex-1 text-[13px]' : ''}`}
     >
       {phone ? (
@@ -473,6 +492,11 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
             {board.eyeCan && (
               <button type="button" data-pose-btn="eye" aria-pressed={board.eye} aria-label={board.eye ? 'Fly freely again' : 'Look through the game camera'} onClick={() => void send({ op: 'eye', flag: !board.eye })} className={`${phoneIconBtn} ${board.eye ? 'bg-accent/25 text-ink' : ''}`}>
                 <Eye className="h-4 w-4" />
+              </button>
+            )}
+            {board.keys.length > 0 && (
+              <button type="button" data-pose-btn="check" aria-label={checkTip} disabled={check.running} onClick={() => void send({ op: 'check' })} className={phoneIconBtn}>
+                <ScanEye className="h-4 w-4" />
               </button>
             )}
             <button type="button" data-pose-btn="labels" aria-pressed={board.labels} aria-label={board.labels ? 'Hide the handle labels' : 'Show the handle labels'} onClick={() => void send({ op: 'labels', flag: !board.labels })} className={`${phoneIconBtn} ${board.labels ? 'bg-white/10 text-ink' : ''}`}>
@@ -533,6 +557,11 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
           <Save className="h-3 w-3" />
           <span>{board.dirty ? 'Save' : 'Saved'}</span>
         </button>
+        {board.keys.length > 0 && (
+          <button type="button" data-pose-btn="check" className={iconBtn} disabled={check.running} onClick={() => send({ op: 'check' })} data-ti-tip={checkTip}>
+            <ScanEye className="h-3 w-3" />
+          </button>
+        )}
         <button
           type="button"
           data-pose-btn="labels"
@@ -673,10 +702,27 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
             ))}
           </div>
         )}
-        {key && <Sliders k={key} send={send} phone={p} />}
+        {key && <Sliders k={key} send={send} phone={p} still={still} selected={board.selected} />}
         {board.crowd.length > 0 && (
           <div data-pose-crowd={board.crowd.join('\n')} className={`text-amber-300/90 ${p ? 'text-[12px] leading-snug' : 'leading-[14px]'}`}>
             On top of each other in the scene view: {board.crowd.join(', ')}. Handles this close belong in separate groups.
+          </div>
+        )}
+        {(check.running || check.text) && (
+          <div data-pose-check-text={check.text} className={`flex flex-col gap-1 ${p ? 'text-[12px] leading-snug' : 'leading-[14px]'} text-ink-2`}>
+            {check.running && (
+              <div className="h-[3px] w-full overflow-hidden rounded-full bg-white/10">
+                <div className="h-full rounded-full bg-sky-400/80 transition-[width]" style={{ width: `${check.total > 0 ? Math.round((check.done / check.total) * 100) : 0}%` }} />
+              </div>
+            )}
+            <span>{check.text}</span>
+          </div>
+        )}
+        {board.still.length > 0 && (
+          <div data-pose-still-text={board.still.map((s) => s.text).join('\n')} className={`flex flex-col text-amber-300/90 ${p ? 'text-[12px] leading-snug' : 'leading-[14px]'}`}>
+            {board.still.map((s) => (
+              <span key={s.id}>{s.text}.</span>
+            ))}
           </div>
         )}
         {hint && (

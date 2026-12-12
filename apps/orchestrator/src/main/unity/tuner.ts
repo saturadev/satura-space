@@ -1048,7 +1048,7 @@ class TunerService {
     return { ok: true, data: data ?? null }
   }
 
-  async poseBoard(projectPath: string, session: string, req: TunerPoseBoardRequest): Promise<TunerResult<null>> {
+  async poseBoard(projectPath: string, session: string, req: TunerPoseBoardRequest): Promise<TunerResult<unknown>> {
     const s = this.find(projectPath, session)
     if (!s) return { ok: false, error: 'The Tuner session is not running' }
     if (!s.active) return { ok: false, error: 'The Tuner is not running yet' }
@@ -1056,7 +1056,8 @@ class TunerService {
     if (!args) return { ok: false, error: 'Invalid pose board request' }
     const r = await s.client.command('tuner/poseboard', { session: s.session, ...args }, EDIT_TIMEOUT_MS)
     if (!r || r.status !== 'completed') return { ok: false, error: resultError(r, 'the pose board command failed') }
-    return { ok: true, data: null }
+    const data = (r as { data?: unknown }).data
+    return { ok: true, data: data ?? null }
   }
 
   async sceneStats(projectPath: string, reset: boolean): Promise<{ session: string; view: string; stats?: TunerSceneStats; error?: string }[]> {

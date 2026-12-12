@@ -22,7 +22,7 @@ const solidBtn = 'flex h-5 w-5 shrink-0 items-center justify-center rounded bg-w
 const stopBtn = 'flex h-5 w-5 shrink-0 items-center justify-center rounded bg-amber-400/15 text-amber-300 transition-colors hover:bg-amber-400/25'
 const SOURCE = /((?:Assets|Packages)\/[^\s:()]+\.\w+|(?:\/|[A-Za-z]:[\\/])[^\s:()]+\.\w+):(\d+)/
 const REPORT_EVERY_MS = 400
-const memory: { showPath: boolean; picked: string | null; sheet: 'report' | 'poses' | null } = { showPath: true, picked: null, sheet: null }
+const memory: { showPath: boolean; picked: string | null; sheet: 'report' | 'poses' | null } = { showPath: false, picked: null, sheet: null }
 const PANEL_MIN = 180
 const POSES = 'poses:'
 
@@ -39,6 +39,8 @@ function poseOpLabel(req: TunerPoseBoardRequest, board: TunerPoseBoard | null): 
       return 'Switch the situation'
     case 'group':
       return 'Show the handle group'
+    case 'check':
+      return 'Check every value'
     default:
       return req.op[0].toUpperCase() + req.op.slice(1)
   }
@@ -597,7 +599,7 @@ export function StagingPanel({
     }
     const boardSend = (req: TunerPoseBoardRequest): StagingAck => {
       if (!onBoard) return
-      if (req.op === 'set' && !req.flag) return onBoard(req)
+      if ((req.op === 'set' && !req.flag) || req.op === 'select') return onBoard(req)
       ops.track({ label: poseOpLabel(req, board), run: () => onBoard(req) })
     }
     return (

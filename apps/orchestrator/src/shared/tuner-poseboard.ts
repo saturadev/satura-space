@@ -44,6 +44,29 @@ export interface TunerPoseBoardRef {
   path: string
 }
 
+export interface TunerPoseStill {
+  id: string
+  label: string
+  key: string
+  text: string
+}
+
+export interface TunerPoseCheck {
+  running: boolean
+  done: number
+  total: number
+  text: string
+  rows: string[]
+}
+
+export interface TunerPoseFocus {
+  center: [number, number, number]
+  size: [number, number, number]
+  yaw?: number
+  pitch?: number
+  group: string
+}
+
 export interface TunerPoseBoard {
   boards: TunerPoseBoardRef[]
   name: string
@@ -60,6 +83,11 @@ export interface TunerPoseBoard {
   error: string
   speed: number
   crowd: string[]
+  still: TunerPoseStill[]
+  check: TunerPoseCheck
+  selected: string
+  drawn: string[]
+  dots: number
   scenario: string
   running: boolean
   canReplay: boolean
@@ -74,7 +102,7 @@ export interface TunerPoseBoard {
   keys: TunerPoseKey[]
 }
 
-export const TUNER_POSE_OPS = ['show', 'board', 'variant', 'key', 'group', 'play', 'stop', 'hold', 'next', 'replay', 'speed', 'set', 'act', 'undo', 'redo', 'save', 'labels', 'eye', 'clear'] as const
+export const TUNER_POSE_OPS = ['show', 'board', 'variant', 'key', 'group', 'play', 'stop', 'hold', 'next', 'replay', 'speed', 'set', 'act', 'undo', 'redo', 'save', 'labels', 'eye', 'clear', 'check', 'select'] as const
 
 export type TunerPoseBoardOp = (typeof TUNER_POSE_OPS)[number]
 
@@ -133,6 +161,17 @@ export function parseTunerPoseBoard(v: unknown): TunerPoseBoard | null {
     error: s(r.error),
     speed: typeof r.speed === 'number' ? n(r.speed) : 1,
     crowd: arr(r.crowd).map(s).filter((x) => x.length > 0),
+    still: arr(r.still).map((v) => {
+      const x = rec(v)
+      return { id: s(x.id), label: s(x.label), key: s(x.key), text: s(x.text) }
+    }),
+    check: (() => {
+      const c = rec(r.check)
+      return { running: c.running === true, done: n(c.done), total: n(c.total), text: s(c.text), rows: arr(c.rows).map(s) }
+    })(),
+    selected: s(r.selected),
+    drawn: arr(r.drawn).map(s),
+    dots: n(r.dots),
     scenario: s(r.scenario),
     running: r.running === true,
     canReplay: r.canReplay === true,
@@ -165,6 +204,20 @@ export function parseTunerPoseBoard(v: unknown): TunerPoseBoard | null {
       }
     })
   }
+}
+
+const vec3 = (v: unknown): [number, number, number] | null =>
+  Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? (v as [number, number, number]) : null
+
+export function parseTunerPoseFocus(v: unknown): TunerPoseFocus | null {
+  const r = rec(v)
+  const center = vec3(r.center)
+  const size = vec3(r.size)
+  if (!center || !size) return null
+  const out: TunerPoseFocus = { center, size, group: s(r.group) }
+  if (typeof r.yaw === 'number' && Number.isFinite(r.yaw)) out.yaw = r.yaw
+  if (typeof r.pitch === 'number' && Number.isFinite(r.pitch)) out.pitch = r.pitch
+  return out
 }
 
 const text = (v: unknown): string | null => {

@@ -653,7 +653,7 @@ export interface TunerApi {
   particles: (projectPath: string, session: string, op: TunerParticlesOp, speed?: number) => Promise<TunerResult<null>>
   animator: (projectPath: string, session: string, req: TunerAnimatorRequest) => Promise<TunerResult<TunerAnimatorResult | null>>
   staging: (projectPath: string, session: string, req: TunerStagingRequest) => Promise<TunerResult<unknown>>
-  poseBoard: (projectPath: string, session: string, req: TunerPoseBoardRequest) => Promise<TunerResult<null>>
+  poseBoard: (projectPath: string, session: string, req: TunerPoseBoardRequest) => Promise<TunerResult<unknown>>
   hierarchy: (projectPath: string, session: string, req: TunerHierarchyRequest) => Promise<TunerResult<TunerHierarchyResult>>
   canvasView: (projectPath: string, session: string, canvas: string, scene: string) => Promise<TunerResult<TunerState | null>>
 
