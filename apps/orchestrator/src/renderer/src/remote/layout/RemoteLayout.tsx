@@ -19,6 +19,7 @@ import { usePanelDrag, type Drop } from './panel-drag'
 import { runMirrored } from '../mirror'
 import { flipPlay, flipSnapshot } from '../motion'
 import { isHeldTab, useRestorePrompts } from '../restore-prompts'
+import { agentRoots, groupUnits, useAgentReports } from '../merged-units'
 import './layout.css'
 
 interface Shot {
@@ -225,6 +226,7 @@ export function RemoteLayout({ workspaceId, onOpenTab }: { workspaceId: string; 
   )
   const groupsRef = useRef(groups)
   groupsRef.current = groups
+  useAgentReports(useAppStore(useShallow((s) => agentRoots(s, workspaceId))))
 
   const order = useMemo(() => {
     const ids = collectGroupIds(tree)
@@ -232,9 +234,14 @@ export function RemoteLayout({ workspaceId, onOpenTab }: { workspaceId: string; 
     return all.filter((id) => groups.some((g) => g.id === id && g.tabOrder.length > 0))
   }, [tree, groups])
 
+  const attachedIds = new Set<string>()
   const tabsOf = (gid: string): Tab[] => {
     const g = groups.find((x) => x.id === gid)
-    return g ? g.tabOrder.map((id) => tabs.find((t) => t.id === id)).filter((t): t is Tab => !!t) : []
+    const own = g ? g.tabOrder.map((id) => tabs.find((t) => t.id === id)).filter((t): t is Tab => !!t) : []
+    return groupUnits(useAppStore.getState(), workspaceId, own).flatMap((u) => {
+      u.members.slice(1).forEach((m) => attachedIds.add(m.id))
+      return u.members
+    })
   }
   const label = (t: Tab): string => {
     const l = tabDisplayLabel(t, viewerFileByTab)
@@ -377,9 +384,9 @@ export function RemoteLayout({ workspaceId, onOpenTab }: { workspaceId: string; 
                   style={drag.rowStyle(t.id)}
                   data-dragging={drag.dragging === t.id ? '' : undefined}
                   data-flip={t.id}
-                  className="remote-panels-row flex w-full min-w-0 items-center gap-3 px-4 py-1.5 text-left"
+                  className={`remote-panels-row flex w-full min-w-0 items-center gap-3 py-1.5 pr-4 text-left ${attachedIds.has(t.id) ? 'pl-10' : 'pl-4'}`}
                   data-remote-panels-row={t.id}
-                  data-thumb={shot ? 'preview' : loading ? 'loading' : 'icon'}
+                  data-remote-panels-attached={attachedIds.has(t.id) ? '' : undefined}                  data-thumb={shot ? 'preview' : loading ? 'loading' : 'icon'}
                   data-on-mac={onMac ? '' : undefined}
                 >
                   <Thumb tab={t} file={file} shot={shot} loading={loading} />

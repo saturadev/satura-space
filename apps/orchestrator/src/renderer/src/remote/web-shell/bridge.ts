@@ -30,6 +30,8 @@ export interface Chip {
   group: string
   groupActive: boolean
   attn?: boolean
+  unit?: string
+  seg?: 'first' | 'mid' | 'last'
 }
 
 export interface ChipGroup {

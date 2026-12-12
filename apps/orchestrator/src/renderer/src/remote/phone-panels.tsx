@@ -34,6 +34,7 @@ import type { PhonePanelReport, PhoneScreen, PhoneShowTarget } from '@shared/pho
 import { TAB_KIND } from '@shared/tab-ref'
 import { setPhoneDevice } from '../lib/remote/phone-panel'
 import { runMirrored } from './mirror'
+import { agentRoots, clearPicks, groupUnits, phoneShownTab, pickInUnit, useAgentReports, usePickVersion } from './merged-units'
 import { exposeToShell, postToShell } from './shell-bus'
 import { keySequence } from './keys'
 import { RemoteVideo } from './video/RemoteVideo'
@@ -951,6 +952,7 @@ function LayoutPanel({ id }: { id: string }) {
           onOpenTab={(tabId) => {
             const s = useAppStore.getState()
             if (!s.tabsByWorkspace[id]?.some((t) => t.id === tabId)) return
+            if (pickInUnit(s, id, selectedTab(s, id), tabId)) return setLayoutShown(false)
             if (selectedTab(s, id)?.id === tabId) return setLayoutShown(false)
             runMirrored('activateTab', [tabId]).then(
               () => setLayoutShown(false),
@@ -1021,12 +1023,22 @@ function PhoneWorkspace({ id, epoch }: { id: string; epoch: number }) {
   useMacOrderVersion()
   const ws = useAppStore((s) => s.workspaces.find((w) => w.id === id))
   const prompt = useRestorePrompts((s) => s.prompts[id])
+  const reports = useAgentReports(useAppStore(useShallow((s) => agentRoots(s, id))))
+  const picked = usePickVersion()
   const view = useAppStore(
     useShallow((s) => {
-      const tabs = orderedTabs(s, id)
-      const sel = selectedTab(s, id)
+      const flat = orderedTabs(s, id)
+      const unitOfTab = new Map<string, { head: string; seg: 'first' | 'mid' | 'last' }>()
+      const tabs = [...new Set(flat.map((t) => t.groupId))].flatMap((gid) =>
+        groupUnits(s, id, flat.filter((t) => t.groupId === gid)).flatMap((u) => {
+          if (u.members.length > 1) u.members.forEach((m, i) => unitOfTab.set(m.id, { head: u.head.id, seg: i === 0 ? 'first' : i === u.members.length - 1 ? 'last' : 'mid' }))
+          return u.members
+        })
+      )
+      const sel = phoneShownTab(s, id, selectedTab(s, id))
       return {
         selId: sel?.id ?? null,
+        units: `${reports ? 1 : 0}:${picked}`,
         chips: JSON.stringify(
           tabs.map((t) => {
             const status = tabStatus(s, t)
@@ -1038,12 +1050,17 @@ function PhoneWorkspace({ id, epoch }: { id: string; epoch: number }) {
               dot: status ? STATUS_DOT[status] : null,
               badge: null,
               group: t.groupId,
+              ...(unitOfTab.has(t.id) ? { unit: unitOfTab.get(t.id)!.head, seg: unitOfTab.get(t.id)!.seg } : {}),
               groupActive: !!group && (macShownTab(group.id, group.activeTabId) ?? shownTab(group, s.tabsByWorkspace[id] ?? [])?.id) === t.id
             }
           })
         ),
         groups: JSON.stringify(groupsPayload(s, id)),
-        status: sel ? tabStatus(s, sel) : null,
+        headLabel: (() => {
+          const head = sel && unitOfTab.has(sel.id) ? tabs.find((t) => t.id === unitOfTab.get(sel.id)!.head) : undefined
+          return head ? tabLabel(s, head) : ''
+        })(),
+        status: sel ? tabStatus(s, (sel && unitOfTab.has(sel.id) ? tabs.find((t) => t.id === unitOfTab.get(sel.id)!.head) : undefined) ?? sel) : null,
         selLabel: sel ? tabLabel(s, sel) : ''
       }
     })
@@ -1092,7 +1109,7 @@ function PhoneWorkspace({ id, epoch }: { id: string; epoch: number }) {
   useEffect(() => {
     if (attn) console.info(`[shell] tabs with news: ${attn}`)
   }, [attn])
-  const title = sel && !onLayout ? view.selLabel : ws ? workspaceTitle(ws) : ''
+  const title = sel && !onLayout ? view.headLabel || view.selLabel : ws ? workspaceTitle(ws) : ''
   const subtitle = !sel || onLayout
     ? ''
     : view.status
@@ -1184,6 +1201,7 @@ export function PhonePanels({ epoch }: { epoch: number }) {
         const wsId = typeof t.workspaceId === 'string' ? t.workspaceId : ''
         const tabId = typeof t.tabId === 'string' && t.tabId ? t.tabId : null
         if (!wsId) return
+        clearPicks()
         console.info(`[shell] the Mac asks the phone to show ${tabId ?? 'the focused tab'} of workspace ${wsId}`)
         const reveal = (): void => {
           if (openRef.current !== wsId) {
@@ -1365,6 +1383,12 @@ export function PhonePanels({ epoch }: { epoch: number }) {
       selectTab: (tabId: string, req: unknown) => {
         console.info(`[shell] select tab ${tabId}`)
         setLayoutShown(false)
+        const wsNow = openRef.current
+        const st = useAppStore.getState()
+        if (wsNow && pickInUnit(st, wsNow, selectedTab(st, wsNow), String(tabId))) {
+          ack(req, true)
+          return true
+        }
         void acked(req, () => runMirrored('activateTab', [String(tabId)]))
         return true
       },

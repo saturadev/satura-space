@@ -222,6 +222,47 @@ function ChipView({ c, selected, outlined }: { c: Chip; selected: boolean; outli
   )
 }
 
+function railItems(chips: Chip[]): (Chip | Chip[])[] {
+  const out: (Chip | Chip[])[] = []
+  for (const c of chips) {
+    const prev = out[out.length - 1]
+    if (c.unit && Array.isArray(prev) && prev[0].unit === c.unit) prev.push(c)
+    else out.push(c.unit ? [c] : c)
+  }
+  return out.map((it) => (Array.isArray(it) && it.length === 1 ? it[0] : it))
+}
+
+function SegmentView({ c, head, selected }: { c: Chip; head: boolean; selected: boolean }) {
+  const pending = useShell((s) => !!s.pending[`tab:${c.id}`])
+  const lit = !!c.attn && !selected
+  return (
+    <button
+      type="button"
+      onClick={() => selectTab(c.id)}
+      aria-pressed={selected}
+      aria-label={c.label}
+      className={`ws-press relative flex h-[26px] shrink-0 items-center gap-[6px] rounded-full px-2.5 text-[12px] font-semibold ${selected ? 'bg-[var(--ws-ink)] text-[#0f0f12]' : 'text-[var(--ws-ink)]'} ${pending ? 'remote-pending' : ''}`}
+      data-ws-chip={c.id}
+      data-ws-unit={c.unit}
+      data-ws-attn={lit ? '' : undefined}
+    >
+      {c.dot ? <StatusDot dot={c.dot} /> : <Sym name={CHIP_ICON[c.kind] ?? 'circle'} size={13} stroke={2.4} />}
+      <span className={`truncate whitespace-nowrap ${head ? 'max-w-[8.5em]' : 'max-w-[7.5em]'}`}>{c.label}</span>
+      {lit && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_0_0_1.5px_var(--ws-accent),0_0_10px_-2px_var(--ws-accent)]" />}
+    </button>
+  )
+}
+
+function UnitView({ members, selected }: { members: Chip[]; selected: string | null }) {
+  return (
+    <div className="ws-glass flex h-[26px] shrink-0 items-center rounded-full" data-ws-unit-rail={members[0].unit}>
+      {members.map((c, i) => (
+        <SegmentView key={c.id} c={c} head={i === 0} selected={c.id === selected} />
+      ))}
+    </div>
+  )
+}
+
 function Chips({ ws }: { ws: Workspace }) {
   const ref = useRef<HTMLDivElement | null>(null)
   const selecting = useShell((s) => s.selecting)
@@ -268,11 +309,13 @@ function Chips({ ws }: { ws: Workspace }) {
                 </span>
               </span>
             )}
-            {ws.tabs
-              .filter((c) => !many || c.group === g.id)
-              .map((c) => (
-                <ChipView key={c.id} c={c} selected={c.id === selected} outlined={many && c.groupActive && c.id !== selected} />
-              ))}
+            {railItems(ws.tabs.filter((c) => !many || c.group === g.id)).map((it) =>
+              Array.isArray(it) ? (
+                <UnitView key={it[0].id} members={it} selected={selected} />
+              ) : (
+                <ChipView key={it.id} c={it} selected={it.id === selected} outlined={many && it.groupActive && it.id !== selected} />
+              )
+            )}
           </div>
         ))}
       </div>
@@ -916,7 +959,7 @@ function PanelSwitcher({ ws, size }: { ws: Workspace; size: number }) {
       label: many ? `${gi + 1} · ${g.name}` : '',
       enabled: true,
       inline: true,
-      children: tabs.map((t) => ({ id: `ws.tab.${t.id}`, label: t.label, icon: CHIP_ICON[t.kind], enabled: true, checked: t.id === ws.selected }))
+      children: tabs.map((t) => ({ id: `ws.tab.${t.id}`, label: t.unit && t.seg !== 'first' ? `${tabs.find((h) => h.id === t.unit)?.label ?? ''} › ${t.label}` : t.label, icon: CHIP_ICON[t.kind], enabled: true, checked: t.id === ws.selected }))
     })
   })
   const actions = [...(ws.panel?.kind === 'layout' ? [] : ws.panel?.tabActions ?? []), ...(ws.panel?.workspaceActions ?? [])]
