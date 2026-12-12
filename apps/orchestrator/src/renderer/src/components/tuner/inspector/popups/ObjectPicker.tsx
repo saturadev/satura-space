@@ -172,7 +172,7 @@ export function ObjectPicker({ data, query, onChange, onCommit, onCancel, onSele
               onChange={(v) => {
                 setScene(v === 'scene')
                 setSel(null)
-                inputRef.current?.focus()
+                if (!isPhoneView()) inputRef.current?.focus()
               }}
               options={tabs}
             />
@@ -184,8 +184,9 @@ export function ObjectPicker({ data, query, onChange, onCommit, onCancel, onSele
           <Search className="h-3 w-3 shrink-0 text-ink-4" />
           <input
             ref={inputRef}
-            autoFocus
+            autoFocus={!isPhoneView()}
             aria-label="Search"
+            enterKeyHint="search"
             data-object-search
             spellCheck={false}
             value={search}
@@ -228,7 +229,7 @@ export function ObjectPicker({ data, query, onChange, onCommit, onCancel, onSele
               }}
               onDoubleClick={() => onCommit(refAt(i))}
               className={`flex ${isPhoneView() ? 'h-11' : 'h-[22px]'} cursor-default select-none items-center gap-1.5 rounded px-1.5 ${
-                active ? 'bg-accent text-accent-fg' : 'text-ink-2 hover:bg-white/5'
+                active ? 'bg-accent text-accent-fg' : 'text-ink-2 hover:bg-white/5 active:bg-white/10'
               }`}
             >
               {c ? <Icon id={c.icon} /> : <CircleSlash className={`h-3.5 w-3.5 shrink-0 ${active ? '' : 'text-ink-4'}`} />}

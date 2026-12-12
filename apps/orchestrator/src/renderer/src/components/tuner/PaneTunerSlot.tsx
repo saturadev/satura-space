@@ -169,9 +169,9 @@ interface PoseOverride {
 }
 
 const WIDE_MIN = 760
-const PHONE_COLS = { left: 210, right: 280 }
-const PHONE_ROWS = { top: 210, bottom: 250 }
-const PHONE_ANIM_MIN = 380
+const PHONE_COLS = { left: 200, right: 260 }
+const PHONE_ROWS: { top: number | null; bottom: number | null } = { top: null, bottom: null }
+const PHONE_SCENE_MIN = 150
 const PHONE_SNAP = { hierShut: 56, hierOpen: 104, hierMin: 80, inspShut: 64, inspOpen: 120, inspMin: 100 }
 const AWAIT_FRAME_MS = 4000
 
@@ -567,6 +567,7 @@ export function PaneTunerSlot({
   const [phoneScene, setPhoneScene] = useState(true)
   const [phoneTime, setPhoneTime] = useState(true)
   const [unityLayout, setUnityLayoutState] = useState(false)
+  const [unityPart, setUnityPart] = useState<{ key: string; path: string } | null>(null)
   const [stagingSheet, setStagingSheet] = useState<'report' | 'poses' | null>(null)
   const poseFolds = useRef<{ hierarchy: boolean; inspector: boolean } | null>(null)
   const setUnityLayout = useCallback(
@@ -647,7 +648,18 @@ export function PaneTunerSlot({
     snapFrom.current.inspector = undefined
   }, [phoneInsp])
   const [phoneCols, setPhoneCols] = useState(PHONE_COLS)
-  const [phoneRows, setPhoneRows] = useState(PHONE_ROWS)
+  const [phoneRows, setPhoneRows] = useState<{ top: number | null; bottom: number | null }>(PHONE_ROWS)
+  const [phoneStackH, setPhoneStackH] = useState(0)
+  const phoneStackRo = useRef<ResizeObserver | null>(null)
+  const phoneStackEl = useCallback((el: HTMLDivElement | null) => {
+    phoneStackRo.current?.disconnect()
+    phoneStackRo.current = null
+    if (!el) return
+    const ro = new ResizeObserver(() => setPhoneStackH(el.clientHeight))
+    ro.observe(el)
+    phoneStackRo.current = ro
+    setPhoneStackH(el.clientHeight)
+  }, [])
 
   const setSelection = useCallback(
     (sel: TunerSelection) => {
@@ -2836,32 +2848,50 @@ export function PaneTunerSlot({
       )}
     </button>
   ) : null
+  const partShown = phone && !!unityPart && !!inspectorTarget && inspectorTarget.kind === 'object' && inspectorTarget.path === unityPart.path
+  const partTarget: TunerInspectTarget | null =
+    partShown && inspectorTarget && inspectorTarget.kind === 'object'
+      ? (() => {
+          const m = /^(.*)#(\d+)$/.exec(unityPart!.key)
+          return { kind: 'object', path: inspectorTarget.path, ...(inspectorTarget.scene ? { scene: inspectorTarget.scene } : {}), components: [{ type: m ? m[1] : unityPart!.key, index: m ? Number(m[2]) : 0 }] }
+        })()
+      : null
   const inspectorColumn = (
       <div className="flex min-h-0 flex-1 flex-col bg-panel" data-tuner-inspector-column data-phone-folded={phone && !phoneInsp ? '' : undefined}>
-        {phone && unityLayout && inspectorTarget && bodyShown && inspectorTarget.kind === 'object' && (
+        {phone && (unityLayout || partShown) && inspectorTarget && bodyShown && inspectorTarget.kind === 'object' && (
           <button
             type="button"
             data-tuner-touch-layout
-            onClick={() => setUnityLayout(false, 'back button')}
+            data-tuner-unity-part={partShown ? unityPart!.key : undefined}
+            onClick={() => {
+              if (partShown) {
+                console.info('[tuner] phone inspector goes back to the touch layout from ' + unityPart!.key)
+                setUnityPart(null)
+              } else setUnityLayout(false, 'back button')
+            }}
             className="flex h-11 w-full shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-3 text-left text-[13px] text-ink-3 active:bg-white/5"
           >
-            <span className="truncate">Unity's layout</span>
+            <span className="truncate">{partShown ? unityPart!.key.replace(/#(\d+)$/, ' ($1)') + " in Unity's layout" : "Unity's layout"}</span>
             <span className="shrink-0 text-accent">Touch layout</span>
           </button>
         )}
         <div className="min-h-0 flex-1">
-        {phone && !unityLayout && inspectorTarget && bodyShown && inspectorTarget.kind === 'object' ? (
+        {phone && !unityLayout && !partShown && inspectorTarget && bodyShown && inspectorTarget.kind === 'object' ? (
           <TouchInspector
             projectPath={projectPath}
             target={inspectorTarget}
             scope={inspectorScope}
             changed={inspectorChanged}
-            onUnityLayout={() => setUnityLayout(true, 'button')}
+            onUnityLayout={(component) => {
+              if (!component) return setUnityLayout(true, 'button')
+              console.info('[tuner] phone inspector shows ' + component + " in Unity's layout")
+              setUnityPart({ key: component, path: inspectorTarget.path })
+            }}
           />
         ) : inspectorTarget && bodyShown ? (
           <TunerInspector
             projectPath={projectPath}
-            target={inspectorTarget}
+            target={partTarget ?? inspectorTarget}
             scope={inspectorScope}
             changed={inspectorChanged}
             onResetProperty={onResetProperty}
@@ -2923,6 +2953,18 @@ export function PaneTunerSlot({
       foldPhone('inspector', was.inspector, 'the pose board closed')
     }
   }, [poseFit, foldPhone])
+  const stagingFit = (phoneStack || (phone && wide && !assetInspector)) && stagingOpen && !!stagingEl
+  const foldBeforeStaging = useRef<boolean | null>(null)
+  useEffect(() => {
+    if (stagingFit && foldBeforeStaging.current === null) {
+      foldBeforeStaging.current = phoneOpen.current.hierarchy
+      foldPhone('hierarchy', false, 'the staging panel takes the room')
+    } else if (!stagingFit && foldBeforeStaging.current !== null) {
+      const was = foldBeforeStaging.current
+      foldBeforeStaging.current = null
+      if (was && !phoneOpen.current.hierarchy) foldPhone('hierarchy', true, 'the staging panel closed')
+    }
+  }, [stagingFit, foldPhone])
   const timelineOpen = phone && !!timeline
   const foldBeforeTimeline = useRef<boolean | null>(null)
   useEffect(() => {
@@ -2949,6 +2991,20 @@ export function PaneTunerSlot({
   ) : null
   const bottomOpen = (!!timeline && phoneTime) || phoneInsp
   const stackGrow = phoneScene ? 'scene' : bottomOpen ? 'bottom' : phoneHier ? 'hierarchy' : 'none'
+  const timelineShown = !!timeline && (phoneTime || phoneInsp)
+  const bottomFixed = timelineShown || (!timeline && !!inspectorTarget && bodyShown && phoneInsp)
+  let rowTop = phoneRows.top ?? Math.round(phoneStackH * (timelineShown ? 0.2 : 0.27))
+  let rowBottom = phoneRows.bottom ?? Math.round(phoneStackH * (timelineShown ? (phoneInsp && phoneTime ? 0.62 : 0.5) : 0.4))
+  if (phoneStackH > 0) {
+    const room = phoneStackH - PHONE_SCENE_MIN - (phoneHier ? 0 : 40) - 12
+    let over = (phoneHier ? rowTop : 0) + (bottomFixed ? rowBottom : 0) - room
+    if (over > 0 && phoneHier) {
+      const cut = Math.min(over, Math.max(0, rowTop - PHONE_SNAP.hierMin))
+      rowTop -= cut
+      over -= cut
+    }
+    if (over > 0 && bottomFixed) rowBottom -= Math.min(over, Math.max(0, rowBottom - (timelineShown ? (stagingEl ? 220 : 300) : 140)))
+  }
   const toolbarEl = bodyShown ? (
       <div className="relative flex shrink-0 items-center border-b border-white/[0.06]" data-tuner-toolbar>
       <BarXScroll className="bar-x-scroll flex h-8 items-center gap-1 px-2" wrapperClassName="relative min-w-0 flex-1">
@@ -3273,11 +3329,11 @@ export function PaneTunerSlot({
           {assetLayout === 'inspector' ? (
             assetInspector
           ) : phoneStack ? (
-            <div className="flex min-h-0 flex-1 flex-col" data-tuner-phone-stack data-phone-grow={stackGrow}>
+            <div ref={phoneStackEl} className="flex min-h-0 flex-1 flex-col" data-tuner-phone-stack data-phone-grow={stackGrow}>
               {phoneHier ? (
                 <div
                   className={`relative overflow-hidden bg-sunken/60 ${stackGrow === 'hierarchy' ? 'min-h-0 flex-1' : 'shrink-0'}`}
-                  style={stackGrow === 'hierarchy' ? undefined : { height: phoneRows.top }}
+                  style={stackGrow === 'hierarchy' ? undefined : { height: rowTop }}
                   data-tuner-hierarchy-pane
                 >
                   {hierarchyBody}
@@ -3295,7 +3351,7 @@ export function PaneTunerSlot({
                   if (open && raw < PHONE_SNAP.hierShut) return foldPhone('hierarchy', false, `dragged to ${Math.round(raw)}px`, true)
                   if (!open && raw < PHONE_SNAP.hierOpen) return
                   if (!open) foldPhone('hierarchy', true, `dragged to ${Math.round(raw)}px`, true)
-                  setPhoneRows((r) => ({ ...r, top: Math.round(Math.max(PHONE_SNAP.hierMin, Math.min(rect.height - (phoneOpen.current.inspector ? r.bottom : 40) - 160, raw))) }))
+                  setPhoneRows((r) => ({ ...r, top: Math.round(Math.max(PHONE_SNAP.hierMin, Math.min(rect.height - (bottomFixed ? rowBottom : 40) - PHONE_SCENE_MIN, raw))) }))
                 }}
                 onReset={() => {
                   foldPhone('hierarchy', true, 'reset', true)
@@ -3303,7 +3359,7 @@ export function PaneTunerSlot({
                 }}
               />}
               {!phoneScene && sceneCrumb}
-              <div className={`relative min-w-0 flex-1 flex-col ${phoneScene ? 'flex min-h-[160px]' : 'hidden'}`} data-tuner-phone-scene>
+              <div className={`relative min-w-0 flex-1 flex-col ${phoneScene ? 'flex min-h-[120px]' : 'hidden'}`} data-tuner-phone-scene>
                 {toolbarEl}
                 <div className="min-h-0 flex-1">{viewportArea}</div>
               </div>
@@ -3317,7 +3373,7 @@ export function PaneTunerSlot({
                   if (open && raw < PHONE_SNAP.inspShut) return foldPhone('inspector', false, `dragged to ${Math.round(raw)}px`, true)
                   if (!open && raw < PHONE_SNAP.inspOpen) return
                   if (!open) foldPhone('inspector', true, `dragged to ${Math.round(raw)}px`, true)
-                  setPhoneRows((r) => ({ ...r, bottom: Math.round(Math.max(PHONE_SNAP.inspMin, Math.min(rect.height - (phoneOpen.current.hierarchy ? r.top : 36) - 160, raw))) }))
+                  setPhoneRows((r) => ({ ...r, bottom: Math.round(Math.max(PHONE_SNAP.inspMin, Math.min(rect.height - (phoneOpen.current.hierarchy ? rowTop : 40) - PHONE_SCENE_MIN, raw))) }))
                 }}
                 onReset={() => {
                   foldPhone('inspector', true, 'reset', true)
@@ -3328,7 +3384,7 @@ export function PaneTunerSlot({
                 className={`flex min-h-0 flex-col ${stackGrow === 'bottom' ? 'flex-1' : ''}`}
                 data-tuner-phone-bottom
                 data-tuner-inspector-folded={!phoneInsp ? '' : undefined}
-                style={{ height: stackGrow === 'bottom' ? undefined : timeline && (phoneTime || phoneInsp) ? Math.max(phoneRows.bottom, PHONE_ANIM_MIN) : !timeline && inspectorTarget && bodyShown && phoneInsp ? phoneRows.bottom : 'auto' }}
+                style={{ height: stackGrow === 'bottom' ? undefined : bottomFixed ? rowBottom : 'auto' }}
               >
                 {phoneTimeline}
                 {inspectorColumn}
@@ -3338,14 +3394,16 @@ export function PaneTunerSlot({
             <div className="flex min-h-0 flex-1" data-tuner-phone-columns>
               {phoneHier ? (
                 <>
-                  <div className="flex shrink-0 flex-col overflow-hidden bg-sunken/60" style={{ width: Math.min(phoneCols.left, Math.round(width * 0.3)) }} data-tuner-hierarchy-pane>
-                    {hierarchyBody}
+                  <div className="flex shrink-0 flex-col overflow-hidden" style={{ width: Math.min(phoneCols.left, Math.round(width * 0.45)) }}>
+                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-sunken/60" data-tuner-hierarchy-pane>
+                      {hierarchyBody}
+                    </div>
                   </div>
                   <SceneSplitter
                     direction="horizontal"
                     title="Drag to resize, double-click to reset"
                     label="Resize hierarchy"
-                    onDrag={(x, rect) => setPhoneCols((c) => ({ ...c, left: Math.round(Math.max(140, Math.min(rect.width * 0.4, x - rect.left))) }))}
+                    onDrag={(x, rect) => setPhoneCols((c) => ({ ...c, left: Math.round(Math.max(150, Math.min(rect.width * 0.45, x - rect.left))) }))}
                     onReset={() => setPhoneCols(PHONE_COLS)}
                   />
                 </>

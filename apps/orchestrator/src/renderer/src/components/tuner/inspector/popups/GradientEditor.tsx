@@ -16,7 +16,7 @@ import {
 } from './gradient-math'
 import { CHECKER, DragTrack, MenuButton, NumField, useFocusOnMount } from './controls'
 import { ColorPicker } from './ColorPicker'
-import { PopupSurface, rectBox } from './PopupSurface'
+import { PopupSurface, rectBox, useSheetBox } from './PopupSurface'
 import { isPhoneView } from '../../../../lib/tuner/view-mirror'
 
 const W = 340
@@ -61,6 +61,7 @@ export function GradientEditor({ value, hdr, onChange, onCommit, onCancel }: Gra
   useFocusOnMount(rootRef)
   const [phone] = useState(isPhoneView)
   const lane = phone ? PHONE_LANE : LANE
+  const sheet = useSheetBox()
 
   const update = (next: TunerGradient, nextSel?: Sel | null): void => {
     gRef.current = next
@@ -182,13 +183,13 @@ export function GradientEditor({ value, hdr, onChange, onCommit, onCancel }: Gra
   )
 
   return (
-    <div ref={rootRef} tabIndex={-1} data-popup-focus className="flex w-[340px] flex-col gap-2 p-2.5 outline-none" data-gradient-editor onKeyDown={onKeyDown}>
+    <div ref={rootRef} tabIndex={-1} data-popup-focus className={`flex ${sheet ? 'w-full p-3' : 'w-[340px] p-2.5'} flex-col gap-2 outline-none`} data-gradient-editor onKeyDown={onKeyDown}>
       <div className="flex items-center gap-2">
         <span className="text-[10px] text-ink-3">Mode</span>
         <MenuButton label="Mode" options={MODES} value={g.mode} onChange={(m) => update({ ...gRef.current, mode: m })} className="w-[100px]" />
         <span className="ml-auto text-[10px] text-ink-4">{maxColorComponent(g) > 1 ? 'HDR' : ''}</span>
       </div>
-      <div className="select-none" style={{ width: W - 20 }}>
+      <div className="select-none" style={{ width: sheet ? undefined : W - 20 }}>
         <div
           className="relative cursor-copy touch-none"
           style={{ height: lane }}
@@ -320,7 +321,23 @@ export function GradientEditor({ value, hdr, onChange, onCommit, onCancel }: Gra
         ))}
       </div>
       {picking && selColor && sel && (
-        <PopupSurface getAnchor={() => rectBox(swatchRef.current)} onOutside={() => setPicking(null)} kind="gradient-color">
+        <PopupSurface
+          getAnchor={() => rectBox(swatchRef.current)}
+          onOutside={() => setPicking(null)}
+          kind="gradient-color"
+          sheet={
+            sheet
+              ? {
+                  title: 'Key color',
+                  onCancel: () => {
+                    setSelColor(picking)
+                    setPicking(null)
+                  },
+                  onDone: () => setPicking(null)
+                }
+              : undefined
+          }
+        >
           <ColorPicker
             key={`${sel.index}`}
             value={picking}

@@ -142,6 +142,7 @@ export function DragTrack({
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
+      aria-orientation={vertical ? 'vertical' : 'horizontal'}
       data-drag-track={label}
       className={`relative cursor-pointer touch-none rounded-[3px] ring-1 ring-inset ring-white/10 ${className ?? ''}`}
       style={{ backgroundImage: background, ...style }}

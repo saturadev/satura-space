@@ -24,12 +24,13 @@ import {
 } from './curve-math'
 import { TANGENT } from '@shared/tuner-inspector-popups'
 import { MenuButton, NumField, fmtNum, useFocusOnMount } from './controls'
+import { useSheetBox } from './PopupSurface'
 import { PopupMenu } from './PopupMenu'
 import { isPhoneView } from '../../../../lib/tuner/view-mirror'
 import { viewRect } from '../../../../lib/floating'
 
 const W = 470
-const H = 250
+const H0 = 250
 const ML = 38
 const MR = 10
 const MT = 10
@@ -82,7 +83,10 @@ export interface CurveEditorProps {
 
 export function CurveEditor({ value, ranges, color, onChange, onCommit, onCancel }: CurveEditorProps) {
   const [phone] = useState(isPhoneView)
-  const [width] = useState(() => (phone ? Math.round(Math.max(PHONE_MIN_W, Math.min(W, viewRect().width - PHONE_GUTTER))) : W))
+  const sheet = useSheetBox()
+  const [fitWidth] = useState(() => (phone ? Math.round(Math.max(PHONE_MIN_W, Math.min(W, viewRect().width - PHONE_GUTTER))) : W))
+  const width = sheet ? Math.max(PHONE_MIN_W, sheet.w) : fitWidth
+  const H = sheet ? Math.max(160, sheet.h - 150) : H0
   const PW = width - ML - MR
   const PH = H - MT - MB
   const touches = useRef<Touches>(new Map())

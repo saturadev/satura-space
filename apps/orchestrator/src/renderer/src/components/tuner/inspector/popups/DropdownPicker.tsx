@@ -27,12 +27,13 @@ export function DropdownPicker({ data, minWidth, onPick, onCancel }: DropdownPic
   useMemo(() => ingestPopupIcons(data.tex), [data.tex])
   const [stack, setStack] = useState<TunerDropdownItem[]>([])
   const [search, setSearch] = useState('')
-  const [focus, setFocus] = useState(0)
+  const [touch] = useState(isPhoneView)
+  const [focus, setFocus] = useState(touch ? -1 : 0)
   const rowRefs = useRef(new Map<number, HTMLElement>())
   const inputRef = useRef<HTMLInputElement>(null)
   const searchable = data.search !== false
   const rootRef = useRef<HTMLDivElement>(null)
-  useFocusOnMount(searchable ? inputRef : rootRef)
+  useFocusOnMount(searchable && !touch ? inputRef : rootRef)
   const hasIcons = useMemo(() => {
     const any = (items: TunerDropdownItem[]): boolean => items.some((i) => !!i.icon || (i.ch ? any(i.ch) : false))
     return any(data.items)
@@ -45,7 +46,7 @@ export function DropdownPicker({ data, minWidth, onPick, onCancel }: DropdownPic
   const title = searching ? 'Search' : stack.length > 0 ? stack[stack.length - 1].name : data.title
 
   useEffect(() => {
-    setFocus(stepSelectable(rows.map((r) => r.item), -1, 1))
+    setFocus(touch && !searching ? -1 : stepSelectable(rows.map((r) => r.item), -1, 1))
   }, [searching, search, stack.length])
 
   useEffect(() => {
@@ -112,8 +113,9 @@ export function DropdownPicker({ data, minWidth, onPick, onCancel }: DropdownPic
             <Search className="h-3 w-3 shrink-0 text-ink-4" />
             <input
               ref={inputRef}
-              autoFocus
+              autoFocus={!isPhoneView()}
               aria-label="Search"
+              enterKeyHint="search"
               data-dropdown-search
               spellCheck={false}
               value={search}
@@ -175,11 +177,13 @@ export function DropdownPicker({ data, minWidth, onPick, onCancel }: DropdownPic
               data-ti-tip={it.tip || undefined}
               data-dropdown-item={it.name}
               data-dropdown-group={group ? '' : undefined}
-              onPointerEnter={() => setFocus(i)}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== 'touch') setFocus(i)
+              }}
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => activate(row)}
               className={`flex ${isPhoneView() ? 'h-11' : 'h-[22px]'} cursor-default select-none items-center gap-1.5 rounded px-1.5 ${
-                it.off ? 'text-ink-4' : active ? 'bg-accent text-accent-fg' : 'text-ink-2'
+                it.off ? 'text-ink-4' : active ? 'bg-accent text-accent-fg' : 'text-ink-2 active:bg-white/10'
               }`}
             >
               {hasIcons && <Icon id={it.icon} />}

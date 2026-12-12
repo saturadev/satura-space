@@ -21,6 +21,7 @@ import {
   type ColorState
 } from './color-math'
 import { CHECKER, DragTrack, NumField, Segmented, fieldCls, fmtNum, returnFocus, useFocusOnMount } from './controls'
+import { useSheetBox } from './PopupSurface'
 
 type SliderMode = 'rgb' | 'float' | 'hsv'
 
@@ -67,6 +68,9 @@ export function ColorPicker({ value, hdr, showAlpha, onChange, onCommit, onCance
   const linear = hdr
   const rootRef = useRef<HTMLDivElement>(null)
   useFocusOnMount(rootRef)
+  const sheet = useSheetBox()
+  const wide = !!sheet && sheet.w > sheet.h * 1.25
+  const boxH = !sheet ? 150 : wide ? Math.max(120, sheet.h - 56) : Math.round(Math.max(130, Math.min(sheet.w * 0.75, sheet.h - 320)))
 
   const update = (next: ColorState | null): void => {
     if (!next || next === stRef.current) return
@@ -188,7 +192,8 @@ export function ColorPicker({ value, hdr, showAlpha, onChange, onCommit, onCance
   }
 
   return (
-    <div ref={rootRef} tabIndex={-1} data-popup-focus className="flex w-[244px] flex-col gap-2 p-2.5 outline-none" data-color-picker onKeyDown={onKeyDown}>
+    <div ref={rootRef} tabIndex={-1} data-popup-focus className={`flex ${sheet ? (wide ? 'w-full flex-row gap-3 p-3' : 'w-full flex-col gap-2 p-3') : 'w-[244px] flex-col gap-2 p-2.5'} outline-none`} data-color-picker onKeyDown={onKeyDown}>
+      <div className={wide ? 'flex w-[46%] shrink-0 flex-col gap-2' : 'contents'}>
       <div className="flex items-stretch gap-1.5">
         <div className="flex h-6 flex-1 overflow-hidden rounded ring-1 ring-inset ring-white/10" style={CHECKER}>
           <button
@@ -231,9 +236,9 @@ export function ColorPicker({ value, hdr, showAlpha, onChange, onCommit, onCance
 
       <div className="flex gap-2">
         <div
-          className="relative h-[150px] flex-1 cursor-crosshair touch-none overflow-hidden rounded ring-1 ring-inset ring-white/10"
+          className="relative flex-1 cursor-crosshair touch-none overflow-hidden rounded ring-1 ring-inset ring-white/10"
           data-color-box
-          style={{ background: hueCss }}
+          style={{ background: hueCss, height: boxH }}
           onPointerDown={(e) => {
             if (e.button !== 0) return
             e.preventDefault()
@@ -263,11 +268,14 @@ export function ColorPicker({ value, hdr, showAlpha, onChange, onCommit, onCance
           min={0}
           max={360}
           background={hueTrackV}
-          className="h-[150px] w-3.5"
+          className={sheet ? 'w-7' : 'w-3.5'}
+          style={{ height: boxH }}
           onChange={(x) => update(setHsv(stRef.current, 0, x / 360))}
         />
       </div>
+      </div>
 
+      <div className={wide ? 'flex min-w-0 flex-1 flex-col gap-2' : 'contents'}>
       <Segmented
         name="color-mode"
         value={mode}
@@ -405,6 +413,7 @@ export function ColorPicker({ value, hdr, showAlpha, onChange, onCommit, onCance
           {fmtNum(current.r, 3)}, {fmtNum(current.g, 3)}, {fmtNum(current.b, 3)}
           {showAlpha ? `, ${fmtNum(current.a, 3)}` : ''}
         </span>
+      </div>
       </div>
     </div>
   )

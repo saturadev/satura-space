@@ -45,6 +45,19 @@ const rowH = (): number => (isPhoneView() ? PHONE_ROW_HEIGHT : ROW_HEIGHT)
 const searchH = (): number => (isPhoneView() ? PHONE_SEARCH_HEIGHT : SEARCH_HEIGHT)
 const indentOf = (): number => (isPhoneView() ? 16 : 12)
 
+const NAME_TAIL = /^(.+?)(\s*\(\d+\)|\s+\d+)$/
+
+function RowName({ name }: { name: string }) {
+  const m = NAME_TAIL.exec(name)
+  if (!m) return <>{name}</>
+  return (
+    <>
+      <span className="min-w-0 truncate">{m[1]}</span>
+      <span className="shrink-0 whitespace-pre">{m[2]}</span>
+    </>
+  )
+}
+
 function searchRows(rows: readonly HierarchyRow[], query: string): HierarchyRow[] {
   const q = query.trim().toLowerCase()
   const out: HierarchyRow[] = []
@@ -1632,10 +1645,10 @@ export const SceneHierarchy = memo(function SceneHierarchy({
           ) : (
             <span
               data-row-label
-              className={`truncate${searching ? ' max-w-[80%] shrink-0' : ''} ${r.error ? 'text-amber-200/80 line-through decoration-amber-400/40' : untargeted || ghost ? `italic ${prefabTint || 'text-zinc-400'}` : r.runtime ? `italic ${prefabTint}` : prefabTint}`}
+              className={`${!ghost && NAME_TAIL.test(r.name) ? 'flex min-w-0' : 'truncate'}${searching ? ' max-w-[80%] shrink-0' : ''} ${r.error ? 'text-amber-200/80 line-through decoration-amber-400/40' : untargeted || ghost ? `italic ${prefabTint || 'text-zinc-400'}` : r.runtime ? `italic ${prefabTint}` : prefabTint}`}
               style={ghost ? { direction: 'rtl', textAlign: 'left' } : undefined}
             >
-              {ghost ? <bdi>{r.name}</bdi> : r.name}
+              {ghost ? <bdi>{r.name}</bdi> : <RowName name={r.name} />}
             </span>
           )}
           {r.label &&

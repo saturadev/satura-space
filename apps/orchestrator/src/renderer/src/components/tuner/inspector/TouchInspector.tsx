@@ -483,7 +483,7 @@ export function TouchInspector({
   target: TunerInspectTarget
   scope?: InspectorScope
   changed?: (componentKey: string, propertyPath: string) => boolean
-  onUnityLayout: () => void
+  onUnityLayout: (component?: string) => void
 }) {
   const session = useMemo(() => 'tt-' + Math.random().toString(36).slice(2, 10), [])
   const [model, setModel] = useState<Model | null>(null)
@@ -497,6 +497,7 @@ export function TouchInspector({
   const popupAnchor = useRef<HTMLElement | null>(null)
   const alive = useRef(true)
   const live = useRef(new Map<string, { inflight: boolean; next: TiTouchOp | null }>())
+  const renamed = useRef<string | null>(null)
   let foldMap = folds.get(projectPath)
   if (!foldMap) folds.set(projectPath, (foldMap = new Map()))
   const fold = useRef(foldMap)
@@ -562,10 +563,14 @@ export function TouchInspector({
         timer = setTimeout(() => void open(), RETRY_MS)
       }
     }
-    setModel(null)
-    setFails({})
-    setLocal({})
-    console.info('[tuner] touch inspector opens ' + target.path)
+    if (renamed.current !== null && renamed.current === target.path) console.info('[tuner] touch inspector follows the rename to ' + target.path)
+    else {
+      setModel(null)
+      setFails({})
+      setLocal({})
+      console.info('[tuner] touch inspector opens ' + target.path)
+    }
+    renamed.current = null
     void open()
     return () => {
       cancelled = true
@@ -806,7 +811,15 @@ export function TouchInspector({
     })
   }
 
-  const goEdit = (field: string, v: string, label: string, optimistic?: unknown): void => void run('go|' + field, { a: 'go', p: field, v }, label, optimistic)
+  const goEdit = (field: string, v: string, label: string, optimistic?: unknown): void => {
+    if (field === 'name') {
+      const cut = target.path.lastIndexOf('/')
+      renamed.current = target.path.slice(0, cut + 1) + v.trim()
+    }
+    void run('go|' + field, { a: 'go', p: field, v }, label, optimistic).then((ok) => {
+      if (!ok && field === 'name') renamed.current = null
+    })
+  }
 
   const header = (go: TiTouchGo): ReactNode => {
     const ro = !!go.ro
@@ -1137,7 +1150,7 @@ export function TouchInspector({
     const open = sec.open !== false
     const enKey = keyOf(sec.key, 'm_Enabled')
     const menuKey = keyOf(sec.key, '#menu')
-    if (sec.kind === 'material')
+    if (sec.kind === 'material' && open && !sec.rows)
       return (
         <div key={sec.key} data-touch-section={sec.key} className="border-b border-white/[0.06]">
           <div className="flex min-h-[48px] items-center gap-2 bg-white/[0.03] px-3">
@@ -1145,7 +1158,7 @@ export function TouchInspector({
             <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">{sec.title}</span>
             {sec.shader && <span className="max-w-[45%] shrink-0 truncate text-[12px] text-ink-3">{sec.shader}</span>}
           </div>
-          <button type="button" onClick={onUnityLayout} className="flex h-11 w-full items-center gap-2 px-3 text-left text-[14px] text-accent active:bg-white/5">
+          <button type="button" onClick={() => onUnityLayout()} className="flex h-11 w-full items-center gap-2 px-3 text-left text-[14px] text-accent active:bg-white/5">
             <LayoutTemplate className="h-4 w-4 shrink-0" />
             Edit the material in Unity's layout
           </button>
@@ -1157,7 +1170,10 @@ export function TouchInspector({
           <button type="button" aria-expanded={open} onClick={() => toggleFold(sec.key, !open)} className="flex h-12 min-w-0 flex-1 items-center gap-2 pl-2 pr-1 text-left active:bg-white/5">
             <ChevronRight className={'h-4 w-4 shrink-0 text-ink-3 transition-transform ' + (open ? 'rotate-90' : '')} />
             <Icon className="h-[18px] w-[18px] shrink-0 text-ink-2" />
-            <span className="min-w-0 truncate text-[15px] font-semibold text-ink">{sec.title}</span>
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="truncate text-[15px] font-semibold text-ink">{sec.title}</span>
+              {sec.shader && <span className="truncate text-[12px] font-normal text-ink-3" data-touch-shader>{sec.shader}</span>}
+            </span>
             {sec.filter && sec.filter.shown < sec.filter.total && (
               <span className="shrink-0 text-[12px] text-ink-3">
                 {sec.filter.shown}/{sec.filter.total}
@@ -1190,7 +1206,7 @@ export function TouchInspector({
         {fails[enKey] && <FailLine text={fails[enKey]} />}
         {fails[menuKey] && <FailLine text={fails[menuKey]} />}
         {open && sec.editor && sec.type !== 'Transform' && (
-          <button type="button" data-touch-custom-editor={sec.key} onClick={onUnityLayout} className="flex min-h-11 w-full items-center gap-2 border-b border-white/[0.04] px-3 py-2 text-left text-[13px] leading-snug text-ink-3 active:bg-white/5">
+          <button type="button" data-touch-custom-editor={sec.key} onClick={() => onUnityLayout(sec.key)} className="flex min-h-11 w-full items-center gap-2 border-b border-white/[0.04] px-3 py-2 text-left text-[13px] leading-snug text-ink-3 active:bg-white/5">
             <span className="min-w-0 flex-1">{(sec.rows?.length ?? 0) === 0 ? 'Unity draws this component with its own editor.' : 'Unity draws this component with its own editor. This list shows every saved field.'}</span>
             <span className="shrink-0 text-accent">Unity's layout</span>
           </button>
@@ -1221,7 +1237,7 @@ export function TouchInspector({
       {old && (
         <div className="m-2 rounded-lg border border-white/10 px-3 py-2 text-[14px] text-ink-2">
           The desktop app is older than this phone app, so it only sends Unity's layout.
-          <button type="button" onClick={onUnityLayout} className="mt-2 flex h-11 w-full items-center justify-center rounded-lg bg-white/10 text-ink active:bg-white/15">
+          <button type="button" onClick={() => onUnityLayout()} className="mt-2 flex h-11 w-full items-center justify-center rounded-lg bg-white/10 text-ink active:bg-white/15">
             Show Unity's layout
           </button>
         </div>
@@ -1253,7 +1269,7 @@ export function TouchInspector({
             </button>
           )}
           {fails['#add'] && <FailLine text={fails['#add']} />}
-          <button type="button" data-touch-unity-layout onClick={onUnityLayout} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg text-[14px] text-ink-3 active:bg-white/10">
+          <button type="button" data-touch-unity-layout onClick={() => onUnityLayout()} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg text-[14px] text-ink-3 active:bg-white/10">
             <LayoutTemplate className="h-4 w-4" />
             Show Unity's layout
           </button>

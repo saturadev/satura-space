@@ -9,7 +9,8 @@ import type {
   TunerPopupAction,
   TunerPopupAnswer
 } from '@shared/tuner-inspector-popups'
-import { PopupSurface, rectBox, type AnchorGetter } from './PopupSurface'
+import { PopupSurface, rectBox, type AnchorGetter, type PopupSheet } from './PopupSurface'
+import { isPhoneView } from '../../../../lib/tuner/view-mirror'
 import { PopupMenu } from './PopupMenu'
 import { ColorPicker } from './ColorPicker'
 import { ObjectPicker, type ObjectQueryFn } from './ObjectPicker'
@@ -148,6 +149,10 @@ function PopupView({
     else finish('cancel')
   }
 
+  const phone = isPhoneView()
+  const sheetOf = (title: string, done: boolean): PopupSheet | undefined =>
+    phone ? { title, onCancel: () => finish('cancel'), ...(done ? { onDone: commitLatest } : {}) } : undefined
+
   let body: React.ReactNode = null
   switch (popup.kind) {
     case 'menu':
@@ -165,7 +170,7 @@ function PopupView({
       break
     case 'color':
       body = (
-        <PopupSurface getAnchor={getAnchor} onOutside={commitLatest} kind="color" role="dialog">
+        <PopupSurface getAnchor={getAnchor} onOutside={commitLatest} kind="color" role="dialog" sheet={sheetOf('Color', true)}>
           <ColorPicker
             value={popup.data.value}
             hdr={popup.data.hdr}
@@ -179,7 +184,7 @@ function PopupView({
       break
     case 'object':
       body = (
-        <PopupSurface getAnchor={getAnchor} onOutside={commitLatest} kind="object" role="dialog" minWidth={fieldWidth}>
+        <PopupSurface getAnchor={getAnchor} onOutside={commitLatest} kind="object" role="dialog" minWidth={fieldWidth} sheet={sheetOf('Select ' + popup.data.typeName, false)}>
           <ObjectPicker
             data={popup.data}
             query={query}
@@ -192,7 +197,7 @@ function PopupView({
       break
     case 'curve':
       body = (
-        <PopupSurface getAnchor={getAnchor} onOutside={commitLatest} kind="curve" role="dialog">
+        <PopupSurface getAnchor={getAnchor} onOutside={commitLatest} kind="curve" role="dialog" sheet={sheetOf('Curve', true)}>
           <CurveEditor
             value={popup.data.value}
             ranges={popup.data.ranges}
@@ -206,7 +211,7 @@ function PopupView({
       break
     case 'gradient':
       body = (
-        <PopupSurface getAnchor={getAnchor} onOutside={commitLatest} kind="gradient" role="dialog">
+        <PopupSurface getAnchor={getAnchor} onOutside={commitLatest} kind="gradient" role="dialog" sheet={sheetOf('Gradient', true)}>
           <GradientEditor
             value={popup.data.value}
             hdr={popup.data.hdr}
@@ -239,7 +244,7 @@ function PopupView({
       break
     case 'dropdown':
       body = (
-        <PopupSurface getAnchor={getAnchor} onOutside={() => finish('cancel')} kind="dropdown" role="dialog">
+        <PopupSurface getAnchor={getAnchor} onOutside={() => finish('cancel')} kind="dropdown" role="dialog" sheet={sheetOf(popup.data.addComponent ? 'Add Component' : popup.data.title || 'Choose', false)}>
           <DropdownPicker data={popup.data} minWidth={fieldWidth} onPick={(id) => finish('commit', id)} onCancel={() => finish('cancel')} />
         </PopupSurface>
       )
