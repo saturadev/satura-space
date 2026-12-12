@@ -114,44 +114,91 @@ over plain HTTP.
 
 ## Run your own relay
 
-You can run the relay on your own server, or on any machine your phone and your computers can
-reach, and keep using the hosted phone app at remote.saturaspace.com. It needs Docker, or Node 24.
-Phones need it at a `wss://` address with a valid certificate, because the phone app is an https
-page and browsers refuse plain `ws://` from it. The relay listens on port 8790 (`PORT`).
+You can host Satura Remote yourself: your relay, serving its own copy of the phone app, so neither
+the phone nor your computers talk to saturaspace.com. It needs Node 24 (or Docker) and, for phones,
+an https origin in front of it.
 
-With Docker and a domain name that points at the server, from `relay/`:
+### What the relay needs
+
+- **The relay process** listens on `PORT` (8790) over plain HTTP and WebSocket: the phone app's
+  pages, `/phone-config.json` (which points the phone back at the relay it came from), the socket
+  at `/ws`, `/presence` and `/health`.
+- **An https origin in front of it** with a certificate the phone trusts, forwarding every path to
+  `http://localhost:8790` with WebSocket upgrades allowed. Phones run Satura Remote only in a
+  secure context, so a plain `http://192.168.x.x` address on your Wi-Fi does not work. Known ways:
+  - [Tailscale Serve](https://tailscale.com/kb/1312/serve): `tailscale serve --bg --https=443 http://127.0.0.1:8790`
+    gives `https://<computer>.<tailnet>.ts.net` with a valid certificate. The phone needs the
+    Tailscale app on the same tailnet; turn on Serve and HTTPS certificates for the tailnet first.
+  - A domain of your own with [Caddy](https://caddyserver.com) (`reverse_proxy localhost:8790`
+    gets a Let's Encrypt certificate and passes WebSockets) or any TLS proxy that forwards
+    `Upgrade`. The Docker setup below does this.
+  - A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
+    to `http://localhost:8790` on a hostname of your own.
+- **`SATURA_RELAY_PUBLIC_WEB=https://<that origin>`** on the relay. It lets pages from that origin
+  open the socket and read `/presence`, makes `/phone-config.json` answer with `wss://`, and is
+  the site the relay names to desktops, so their pairing codes open it.
+
+### Start it
+
+From `relay/`, on macOS or Linux:
 
 ```bash
-RELAY_DOMAIN=relay.example.com docker compose up -d
+SATURA_RELAY_PUBLIC_WEB=https://relay.example.com scripts/local.sh
 ```
 
-That builds the relay image and puts Caddy in front of it, which gets a Let's Encrypt certificate
-for the name and needs ports 80 and 443 open. Without Docker, run the relay behind any TLS proxy
-that forwards WebSockets to it:
+On Windows, in PowerShell:
+
+```powershell
+$env:SATURA_RELAY_PUBLIC_WEB = 'https://relay.example.com'; .\scripts\local.ps1
+```
+
+The script checks for Node 24, installs the relay, builds the phone app into `relay/m/app` (it
+installs the app's build dependencies in `apps/orchestrator` without Electron when they are
+missing), makes a notification key in `relay/data/vapid.json`, starts the relay on
+`http://localhost:8790` and prints what to paste in Satura. It doesn't set up the https origin;
+put one of the ways above in front of the port. Without `SATURA_RELAY_PUBLIC_WEB` it still starts
+and tells you what is missing.
+
+With Docker and a domain name that points at the server, ports 80 and 443 open, also from `relay/`:
 
 ```bash
-cd relay
-corepack pnpm@10.34.9 install --prod
-NODE_ENV=production PORT=8790 SATURA_RELAY_APP=off node src/server.mjs
+RELAY_DOMAIN=relay.example.com docker compose up -d --build
 ```
 
-Then, on each computer, open Settings > Mobile in Satura Space and enter the address under Relay,
-`relay.example.com` or `wss://relay.example.com/ws`. It is saved in `~/.satura/remote/relay.json`
-and every Satura on that computer uses it. New pairing codes carry the relay, so a phone that pairs
-then connects through it for that desktop and needs no account. Phones paired before the change pair
-again.
+That builds an image with the phone app inside (`Dockerfile.selfhost`, built from the repository
+root) and puts Caddy in front of it, which gets the certificate for `RELAY_DOMAIN`.
 
-The relay lets the hosted phone app (`https://remote.saturaspace.com`) connect without any setting.
-Other variables that matter:
+### Connect Satura and the phone
 
-- `SATURA_RELAY_ICE_SERVERS`: a TURN server for the game stream when the phone isn't on the
-  computer's network (see below). Without one the stream uses STUN only.
-- `SATURA_RELAY_VAPID_FILE`: the key for phone notifications. The compose file points it at
-  `/data/vapid.json`; make the key once and restart the relay:
-  `docker compose exec relay node -e "const c=require('node:crypto').createECDH('prime256v1');c.generateKeys();const k=c.getPrivateKey();require('node:fs').writeFileSync('/data/vapid.json',JSON.stringify({private:Buffer.concat([Buffer.alloc(32-k.length),k]).toString('base64url')}),{mode:0o600})"`
-  and `docker compose restart relay`. Without it the relay sends no notifications.
-- `SATURA_RELAY_PUBLIC_WEB`: a phone site you host yourself; pairing codes then open it instead
-  of the hosted one.
+On each computer, open Settings > Mobile in Satura Space and paste `wss://relay.example.com/ws`
+(or just `relay.example.com`) under Relay. It is saved in `~/.satura/remote/relay.json` and every
+Satura on that computer uses it. Pairing codes then open `https://relay.example.com/m/` on the
+phone, the phone app your relay serves, never remote.saturaspace.com, and that site signs in
+nowhere. Phones paired through another relay pair again.
+
+### Game stream
+
+The game stream is WebRTC between the phone and the computer; the relay only hands out ICE
+servers. On its own it hands out STUN only (`stun:stun.cloudflare.com:3478`, `src/ice.mjs`), so on
+the same Wi-Fi the stream goes straight between the two with no allowance or account. Away from
+that network most phones need a TURN server. Run one (for example coturn) and give it to the relay:
+
+```bash
+SATURA_RELAY_ICE_SERVERS='[{"urls":["turn:relay.example.com:3478?transport=udp","turn:relay.example.com:3478?transport=tcp"],"username":"satura","credential":"<secret>"}]'
+```
+
+For coturn on the same server that is `turnserver --lt-cred-mech --user satura:<secret> --realm relay.example.com`
+with port 3478 (UDP and TCP) and its relay port range open.
+
+### Plug points
+
+- `SATURA_RELAY_PUBLIC_WEB`: the https origin in front of the relay (above).
+- `SATURA_RELAY_ORIGINS`: more origins, comma-separated, whose pages may open the socket and read
+  `/presence`.
+- `SATURA_RELAY_ICE_SERVERS`: the ICE servers for the game stream (above).
+- `SATURA_RELAY_VAPID_FILE`: the notification key; the script and the Docker image make one.
+- `SATURA_RELAY_PLUGIN`: a module with hooks for sign-in, access, ICE per phone, usage and extra
+  routes ([Plugins](#plugins)).
 
 ## Running a relay
 

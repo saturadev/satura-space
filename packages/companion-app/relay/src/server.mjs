@@ -514,7 +514,7 @@ function requestHost(req) {
 function servePhoneConfig(req, res) {
   const host = requestHost(req)
   if (!host) return res.writeHead(400, { 'cache-control': 'no-store' }).end()
-  const tls = req.socket.encrypted || headerText(req.headers['x-forwarded-proto'], 10).toLowerCase() === 'https'
+  const tls = req.socket.encrypted || headerText(req.headers['x-forwarded-proto'], 10).toLowerCase() === 'https' || publicWeb === `https://${host}`
   const body = JSON.stringify({ relay: `${tls ? 'wss' : 'ws'}://${host}/ws`, account: null })
   res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(body)
 }

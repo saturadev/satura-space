@@ -1,9 +1,11 @@
 services:
   relay:
-    build: .
+    build:
+      context: ../../..
+      dockerfile: packages/companion-app/relay/Dockerfile.selfhost
     restart: unless-stopped
     environment:
-      SATURA_RELAY_VAPID_FILE: /data/vapid.json
+      SATURA_RELAY_PUBLIC_WEB: https://${RELAY_DOMAIN:?set RELAY_DOMAIN to the name that points at this server}
       SATURA_RELAY_ICE_SERVERS: ${SATURA_RELAY_ICE_SERVERS:-}
     volumes:
       - relay-data:/data
@@ -16,7 +18,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      RELAY_DOMAIN: ${RELAY_DOMAIN:?set RELAY_DOMAIN to the name that points at this server}
+      RELAY_DOMAIN: ${RELAY_DOMAIN}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

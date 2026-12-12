@@ -1,0 +1,11 @@
+**
+!apps/orchestrator
+!packages/companion-app/phone-site/m
+!packages/companion-app/relay/package.json
+!packages/companion-app/relay/pnpm-lock.yaml
+!packages/companion-app/relay/src
+!packages/companion-app/relay/scripts/vapid.mjs
+apps/orchestrator/node_modules
+apps/orchestrator/out
+apps/orchestrator/dist
+apps/orchestrator/release
