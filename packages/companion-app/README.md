@@ -112,6 +112,47 @@ one it prints at startup), come from an allowed origin and send JSON. The phone 
 context for WebCrypto, so open it at `http://localhost:<port>` or over HTTPS, not at a LAN address
 over plain HTTP.
 
+## Run your own relay
+
+You can run the relay on your own server, or on any machine your phone and your computers can
+reach, and keep using the hosted phone app at remote.saturaspace.com. It needs Docker, or Node 24.
+Phones need it at a `wss://` address with a valid certificate, because the phone app is an https
+page and browsers refuse plain `ws://` from it. The relay listens on port 8790 (`PORT`).
+
+With Docker and a domain name that points at the server, from `relay/`:
+
+```bash
+RELAY_DOMAIN=relay.example.com docker compose up -d
+```
+
+That builds the relay image and puts Caddy in front of it, which gets a Let's Encrypt certificate
+for the name and needs ports 80 and 443 open. Without Docker, run the relay behind any TLS proxy
+that forwards WebSockets to it:
+
+```bash
+cd relay
+corepack pnpm@10.34.9 install --prod
+NODE_ENV=production PORT=8790 SATURA_RELAY_APP=off node src/server.mjs
+```
+
+Then, on each computer, open Settings > Mobile in Satura Space and enter the address under Relay,
+`relay.example.com` or `wss://relay.example.com/ws`. It is saved in `~/.satura/remote/relay.json`
+and every Satura on that computer uses it. New pairing codes carry the relay, so a phone that pairs
+then connects through it for that desktop and needs no account. Phones paired before the change pair
+again.
+
+The relay lets the hosted phone app (`https://remote.saturaspace.com`) connect without any setting.
+Other variables that matter:
+
+- `SATURA_RELAY_ICE_SERVERS`: a TURN server for the game stream when the phone isn't on the
+  computer's network (see below). Without one the stream uses STUN only.
+- `SATURA_RELAY_VAPID_FILE`: the key for phone notifications. The compose file points it at
+  `/data/vapid.json`; make the key once and restart the relay:
+  `docker compose exec relay node -e "const c=require('node:crypto').createECDH('prime256v1');c.generateKeys();const k=c.getPrivateKey();require('node:fs').writeFileSync('/data/vapid.json',JSON.stringify({private:Buffer.concat([Buffer.alloc(32-k.length),k]).toString('base64url')}),{mode:0o600})"`
+  and `docker compose restart relay`. Without it the relay sends no notifications.
+- `SATURA_RELAY_PUBLIC_WEB`: a phone site you host yourself; pairing codes then open it instead
+  of the hosted one.
+
 ## Running a relay
 
 On its own the relay has no accounts, no quota and no admin pages: it forwards between desktops and
