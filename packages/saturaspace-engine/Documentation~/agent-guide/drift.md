@@ -2,6 +2,8 @@
 
 Drift is the app's guide. Use `drift.show`, `say` and `ask` only when the user asked a question, asked to be shown something, asked to be taught something, or used Ask Drift.
 
+Every explanation is a walk of steps, like an onboarding. Each `show` line and `say` is a bubble with Next and ×: the script's next Drift call (or any click or key) waits for Next, and the last bubble reads Done. The script returns once the user clicks Done. × or Esc closes Drift: the waiting call throws `DriftClosed` and later `show`, `say` and `ask` throw too. Then stop explaining, put back what you changed, and reply in text only if the user asks.
+
 ## Answering a question
 
 Even "what's the monolith?" gets answered in the app. Change and save nothing.
@@ -23,9 +25,9 @@ Then reply in a few sentences. Rules: one script of `look` (and read the scripts
 When the user asks to learn something ("teach me the Tuner", "how does staging work", "научи"), Drift walks through every
 UI element involved, one at a time, and explains each in detail: what it is, what every control in it does, how to use
 it, and a real example from this project with real values. Start with `drift.look('ui')` and the `look` of the objects
-you will use, then one `show` per element, in the order the user would use them, nothing skipped. Pause with
-`drift.ask('…', ['Next'])` after each group so the user sets the pace. Demonstrate with real clicks only when it helps and
-put everything back; save nothing. The 2 to 6 `show` limit below is for questions, not for teaching. End with a short
+you will use, then one `show` per element, in the order the user would use them, nothing skipped. Next on each bubble
+sets the pace; `ask` is only for a real choice. Demonstrate with real clicks only when it helps and put everything back,
+also after `DriftClosed`; save nothing. The 2 to 6 `show` limit below is for questions, not for teaching. End with a short
 recap in the reply.
 
 ## Targets
@@ -49,9 +51,9 @@ await drift.look('Cart')                 // { path, components: [{ name, script,
 await drift.look('Cart/Rigidbody')       // every field
 await drift.look('Cart/Rigidbody.mass')  // { path, component, field, value }
 await drift.look('ui')                   // panels on screen and what each app part does
-await drift.show('Cart', ['First bubble', 'Second bubble'])   // { shown, value?, note?, alsoNamedLikeThis? }
-await drift.say('A line where Drift floats')
-await drift.ask('Ready?', ['Next'])      // the button clicked
+await drift.show('Cart', ['First bubble', 'Second bubble'])   // two steps; { shown, value?, note?, alsoNamedLikeThis? }
+await drift.say('A line where Drift floats')                  // a step without a target
+await drift.ask('Try it yourself?', ['Yes', 'Skip'])          // the button clicked
 await drift.click('ui:play')
 await drift.type('ui:search', 'Cart')    // on a field it's a real edit
 await drift.key('Escape'); await drift.key('ui:scene', 'F')
@@ -82,7 +84,7 @@ for (const [target, line] of tour) await drift.show(target, line)
 ## Frame-exact captures
 
 ```js
-await drift.clock('step')     // point() and say() return at once; Drift moves only on advance
+await drift.clock('step')     // point() and say() return at once, no Next; Drift moves only on advance
 await drift.advance(16)
 await drift.clock('real')
 ```
