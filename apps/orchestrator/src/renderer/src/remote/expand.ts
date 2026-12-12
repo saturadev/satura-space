@@ -54,7 +54,7 @@ const RULES: Rule[] = [
     slot: (key, item) => {
       if (key === 'hierarchy') return { parent: item.querySelector('[data-hierarchy-search]')?.closest('label')?.parentElement ?? null, className: 'phone-expand-inline' }
       if (key === 'scene') return { parent: item.querySelector<HTMLElement>(':scope > [data-tuner-toolbar]'), className: 'phone-expand-inline' }
-      return { strip: key === 'timeline' ? 'Animation' : 'Inspector' }
+      return { strip: key === 'timeline' ? item.dataset.phoneStripLabel || 'Animation' : 'Inspector' }
     }
   },
   {
@@ -84,6 +84,9 @@ const RULES: Rule[] = [
 
 const EXPAND_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg>'
 const COLLAPSE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14"/></svg>'
+
+const FOLD_OPEN = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>'
+const FOLD_SHUT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>'
 
 const expanded = new Map<string, string>()
 const shown = new WeakMap<HTMLElement, string>()
@@ -125,8 +128,54 @@ function toggle(item: HTMLElement): void {
   const id = `${found.rule.scope}:${key}`
   if (expanded.get(tab) === id) expanded.delete(tab)
   else expanded.set(tab, id)
-  dismissPopovers(`${found.rule.scope} ${key} ${expanded.get(tab) === id ? 'expanded' : 'collapsed'}`)
+  const on = expanded.get(tab) === id
+  dismissPopovers(`${found.rule.scope} ${key} ${on ? 'expanded' : 'collapsed'}`)
+  found.frame.dispatchEvent(new CustomEvent('phone-expand-change', { bubbles: true, detail: { scope: found.rule.scope, key: on ? key : null } }))
   pass()
+}
+
+function ensureFold(rule: Rule, key: string, item: HTMLElement, parent: HTMLElement, btn: HTMLButtonElement): void {
+  if (rule.scope !== 'tuner') return
+  const strip = parent.hasAttribute('data-phone-expand-strip')
+  let fold = parent.querySelector<HTMLButtonElement>(':scope > [data-phone-fold-btn]')
+  if (!fold) {
+    fold = document.createElement('button')
+    fold.type = 'button'
+    fold.dataset.phoneFoldBtn = key
+    fold.className = strip ? 'phone-fold-strip' : 'phone-expand-inline phone-fold-inline'
+    for (const type of ['pointerdown', 'mousedown', 'touchstart', 'dblclick'])
+      fold.addEventListener(type, (e) => e.stopPropagation(), { passive: type === 'touchstart' })
+    fold.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const owner = fold!.closest<HTMLElement>('[data-phone-expand-item]')
+      if (!owner) return
+      console.info(`[expand] fold ${owner.dataset.phoneExpandItem} tapped (${owner.hasAttribute('data-phone-folded') ? 'open it' : 'fold it'})`)
+      owner.dispatchEvent(new CustomEvent('phone-fold', { bubbles: true, detail: { key: owner.dataset.phoneExpandItem } }))
+    })
+    if (strip) {
+      for (const span of parent.querySelectorAll(':scope > span')) span.remove()
+      parent.insertBefore(fold, parent.firstChild)
+    } else parent.insertBefore(fold, btn)
+  }
+  const folded = item.hasAttribute('data-phone-folded')
+  const text = strip ? (key === 'timeline' ? item.dataset.phoneStripLabel || 'Animation' : 'Inspector') : ''
+  const label = `${folded ? 'Open' : 'Fold'} the ${rule.noun(key)}`
+  const sig = `${folded ? 1 : 0}${text}`
+  if (fold.dataset.sig === sig) return
+  fold.dataset.sig = sig
+  fold.setAttribute('aria-label', label)
+  fold.setAttribute('aria-expanded', folded ? 'false' : 'true')
+  fold.innerHTML = (folded ? FOLD_SHUT : FOLD_OPEN) + (text ? `<span>${text}</span>` : '')
+}
+
+function applySet(tab: string, scope: string, key: string | null): void {
+  const id = key ? `${scope}:${key}` : null
+  if ((expanded.get(tab) ?? null) === id) return
+  if (id) expanded.set(tab, id)
+  else expanded.delete(tab)
+  console.info(`[expand] ${scope} ${key ?? 'none'} set from stored prefs in tab ${tab}`)
+  schedule()
 }
 
 function ensureButton(rule: Rule, key: string, item: HTMLElement): HTMLButtonElement | null {
@@ -168,6 +217,7 @@ function ensureButton(rule: Rule, key: string, item: HTMLElement): HTMLButtonEle
     })
     parent.insertBefore(btn, slot.before && slot.before.parentElement === parent ? slot.before : null)
   }
+  ensureFold(rule, key, item, parent, btn)
   const on = item.dataset.phoneExpanded === 'on'
   const own = ownViewer(item)?.dataset.phoneExpandOpen
   const label = on ? `Back to the split` : own ? `Open the ${own} full screen` : `Expand the ${rule.noun(key)}`
@@ -334,6 +384,11 @@ export function setTypingItem(el: HTMLElement | null): void {
 
 export function installPhoneExpand(): void {
   lastOrientation = orientation()
+  document.addEventListener('phone-expand-set', (e) => {
+    const d = (e as CustomEvent<{ scope: string; key: string | null }>).detail
+    const t = e.target instanceof Element ? tabOf(e.target) : ''
+    if (d && t) applySet(t, d.scope, d.key)
+  })
   resizes = new ResizeObserver(schedule)
   new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true })
   window.addEventListener('resize', () => {

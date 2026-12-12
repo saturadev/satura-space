@@ -8,7 +8,7 @@ export interface PhoneScales {
   loaded: boolean
 }
 
-const stored = new Map<string, Required<RemotePrefs>>()
+const stored = new Map<string, Required<Pick<RemotePrefs, 'reportScale' | 'terminalFontSize'>>>()
 const loads = new Map<string, Promise<void>>()
 const edited = new Set<string>()
 const listeners = new Set<() => void>()

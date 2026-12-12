@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isUnityMode, migrateStoredStreamRes, type UnityMode } from '@shared/unity/world'
-import { clampPhoneReportScale, clampPhoneTerminalFont, type RemotePrefs } from '@shared/types'
+import { clampPhoneReportScale, clampPhoneTerminalFont, cleanPhoneTunerPanes, type RemotePrefs } from '@shared/types'
 import { SSPACE_DIR as SSPACE, ensureProjectSspaceSync } from '../sspace'
 
 export const PREFS_FILE = 'prefs.json'
@@ -80,6 +80,8 @@ function parseRemote(raw: unknown): RemotePrefs | null {
   const out: RemotePrefs = {}
   if (typeof o.reportScale === 'number' && Number.isFinite(o.reportScale)) out.reportScale = clampPhoneReportScale(o.reportScale)
   if (typeof o.terminalFontSize === 'number' && Number.isFinite(o.terminalFontSize)) out.terminalFontSize = clampPhoneTerminalFont(o.terminalFontSize)
+  const panes = cleanPhoneTunerPanes(o.tunerPanes)
+  if (panes) out.tunerPanes = panes
   return out
 }
 

@@ -72,9 +72,29 @@ export function stepReportZoom(current: number | undefined, delta: number | 'res
   return [...REPORT_ZOOM_STEPS].reverse().find((s) => s < z - 0.001) ?? REPORT_ZOOM_STEPS[0]
 }
 
+export interface PhoneTunerPanes {
+  hierarchy?: boolean
+  scene?: boolean
+  timeline?: boolean
+  inspector?: boolean
+  expanded?: string
+}
+
 export interface RemotePrefs {
   reportScale?: number
   terminalFontSize?: number
+  tunerPanes?: PhoneTunerPanes
+}
+
+const TUNER_PANE_KEYS = ['hierarchy', 'scene', 'timeline', 'inspector'] as const
+
+export function cleanPhoneTunerPanes(raw: unknown): PhoneTunerPanes | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const o = raw as Record<string, unknown>
+  const out: PhoneTunerPanes = {}
+  for (const k of TUNER_PANE_KEYS) if (typeof o[k] === 'boolean') out[k] = o[k] as boolean
+  if (typeof o.expanded === 'string' && (TUNER_PANE_KEYS as readonly string[]).includes(o.expanded)) out.expanded = o.expanded
+  return out
 }
 
 export const PHONE_REPORT_SCALE = 1
