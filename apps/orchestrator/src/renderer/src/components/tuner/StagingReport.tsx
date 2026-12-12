@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { mediaUrlForPath } from '@shared/media-url'
+import { mediaLoader } from '../../lib/media-loader'
 import type { TunerStagingIteration, TunerStagingMetric, TunerStagingReport, TunerStagingSeries } from '@shared/tuner-staging'
 import { fmtNum, fmtRange, iterationAlpha, niceTicks } from '../../lib/tuner/staging-report'
 
@@ -288,6 +289,44 @@ function StepsBar({ it, span }: { it: TunerStagingIteration; span: number }) {
   )
 }
 
+function SnapshotImage({ path, name, width, height }: { path: string; name: string; width: number; height: number }) {
+  const [src, setSrc] = useState<string | null>(() => (mediaLoader() ? null : mediaUrlForPath(path)))
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const loader = mediaLoader()
+    if (!loader) return
+    let live = true
+    setFailed(false)
+    const streamed = loader.stream?.(path)
+    void (streamed ? Promise.resolve(streamed) : loader.load(path)).then(
+      (url) => live && setSrc(url),
+      (e: unknown) => {
+        if (!live) return
+        console.warn(`[staging] snapshot ${name} did not load: ${e instanceof Error ? e.message : String(e)}`)
+        setFailed(true)
+      }
+    )
+    return () => {
+      live = false
+    }
+  }, [path, name])
+  if (!src)
+    return (
+      <div className="flex items-center justify-center rounded border border-hairline bg-black/40 px-2 text-center text-[10px] text-ink-3" style={{ width, height }} data-staging-snapshot-wait={failed ? 'failed' : 'loading'}>
+        {failed ? "Couldn't load the image" : <span className="ws-bar block h-[3px] w-3/4" data-indeterminate=""><i /></span>}
+      </div>
+    )
+  return (
+    <img
+      src={src}
+      alt={name}
+      draggable={false}
+      className="block rounded border border-hairline bg-black/40 object-cover transition-colors group-hover:border-sky-400/70"
+      style={{ width, height }}
+    />
+  )
+}
+
 function Filmstrip({ report, big, onOpen }: { report: TunerStagingReport; big: boolean; onOpen: (file: string) => void }) {
   const tw = big ? 240 : 128
   const th = big ? 135 : 72
@@ -311,13 +350,7 @@ function Filmstrip({ report, big, onOpen }: { report: TunerStagingReport; big: b
             onClick={() => onOpen(sn.path)}
             data-ti-tip="Open the image"
           >
-            <img
-              src={mediaUrlForPath(sn.path)}
-              alt={sn.name}
-              draggable={false}
-              className="block rounded border border-hairline bg-black/40 object-cover transition-colors group-hover:border-sky-400/70"
-              style={{ width: tw, height: th }}
-            />
+            <SnapshotImage path={sn.path} name={sn.name} width={tw} height={th} />
             <div className="mt-0.5 truncate text-[10px] text-ink-2">{sn.name}</div>
             <div className="text-[10px] tabular-nums text-ink-3">
               {report.loop ? `#${sn.iteration} · ` : ''}
