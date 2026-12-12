@@ -24,6 +24,10 @@ export const SIDE_PATHS = [
 
 const IDE_FILES = ['*.csproj', '*.sln', '*.slnx']
 
+const LOCK_FILTER = 'satura-lock'
+const LOCK_BLOCK = String.raw`[ \t]*"com\.saturaspace\.engine"[ \t]*:[ \t]*\{(?:[^{}]|\{[^{}]*\})*\}`
+export const LOCK_CLEAN = `perl -0777 -pe 's/^${LOCK_BLOCK},[ \\t]*\\r?\\n//mg; s/,([ \\t]*\\r?\\n)${LOCK_BLOCK}[ \\t]*(?=\\r?\\n)//g'`
+
 function readText(path: string): string | null {
   try {
     return readFileSync(path, 'utf8')
@@ -97,6 +101,25 @@ function excludePattern(prefix: string, rel: string): string {
   return `/${prefix}${rel}`.replace(/[*?[\\]/g, (c) => `\\${c}`)
 }
 
+async function hideLockEntry(projectPath: string, commonDir: string, prefix: string): Promise<void> {
+  const attributes = join(commonDir, 'info', 'attributes')
+  const line = `${excludePattern(prefix, 'Packages/packages-lock.json')} filter=${LOCK_FILTER}`
+  try {
+    const current = readText(attributes) ?? ''
+    if (!current.split(/\r?\n/).map((l) => l.trim()).includes(line)) {
+      mkdirSync(dirname(attributes), { recursive: true })
+      atomicWriteFileSync(attributes, `${current}${current && !current.endsWith('\n') ? '\n' : ''}${line}\n`)
+      console.log(`[unity] git hides the com.saturaspace.engine entry of Packages/packages-lock.json through ${attributes}`)
+    }
+  } catch (e) {
+    console.error(`[unity] could not update ${attributes}: ${(e as Error).message}`)
+    return
+  }
+  const key = `filter.${LOCK_FILTER}.clean`
+  if ((await git(projectPath, ['config', '--local', '--get', key]))?.trim() === LOCK_CLEAN) return
+  if ((await git(projectPath, ['config', '--local', key, LOCK_CLEAN])) === null) console.error(`[unity] could not set ${key} in ${projectPath}`)
+}
+
 export async function hideSaturaFiles(projectPath: string): Promise<void> {
   const out = await git(projectPath, ['rev-parse', '--git-common-dir', '--show-prefix'])
   if (out === null) return
@@ -115,6 +138,7 @@ export async function hideSaturaFiles(projectPath: string): Promise<void> {
   } catch (e) {
     console.error(`[unity] could not update ${exclude}: ${(e as Error).message}`)
   }
+  await hideLockEntry(projectPath, resolve(projectPath, commonDir), prefix)
   let ownRsp = true
   try {
     ownRsp = !definesSatura(readFileSync(join(projectPath, ...RSP_REL.split('/')), 'utf8'))
