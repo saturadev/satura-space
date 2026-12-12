@@ -8,6 +8,11 @@ export function phoneDriftOn(): boolean {
   return phonePanel().connected
 }
 
+export function phoneDriftShows(workspace: string): boolean {
+  const panel = phonePanel()
+  return panel.connected && panel.visible && panel.screen === 'panel' && !!workspace && panel.workspace?.id === workspace
+}
+
 export function sendPhoneDrift(cue: PhoneDriftCue, log: (line: string) => void): boolean {
   const panel = phonePanel()
   if (!panel.connected) return false

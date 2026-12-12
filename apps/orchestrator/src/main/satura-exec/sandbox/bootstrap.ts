@@ -424,28 +424,34 @@ async function prepare(target: unknown): Promise<void> {
   await t._show()
 }
 
-async function point(target: unknown, text: unknown = '', options?: unknown): Promise<void> {
+async function driftStep(say: boolean): Promise<void> {
+  if (driftOn) await rpc('driftStep', { say })
+}
+
+async function point(target: unknown, text: unknown = '', options?: unknown, step = false): Promise<void> {
   const opts = checked(options, 'point()', ['ms', 'camera', 'spotlight', 'timeout'])
   const ms = holdOf('point()', opts)
   if (await driftOff('point()')) return
+  await driftStep(true)
   await prepare(target)
   await aimAt(mainPage, tunerRpc, target, opts.camera)
   const spot = await spotOf(target)
-  await rpc('point', { window: spot.window, target: spot.target, text: String(text ?? ''), options: { ms, timeout: opts.timeout, spotlight: opts.spotlight === true } })
+  await rpc('point', { window: spot.window, target: spot.target, text: String(text ?? ''), options: { ms, timeout: opts.timeout, spotlight: opts.spotlight === true, step: step && ms === undefined } })
 }
 
-async function say(text: unknown, options?: unknown): Promise<void> {
+async function say(text: unknown, options?: unknown, step = false): Promise<void> {
   const opts = checked(options, 'say()', ['at', 'ms', 'wait', 'spotlight', 'camera', 'window'])
   const ms = holdOf('say()', opts)
   if (await driftOff('say()')) return
+  await driftStep(true)
   await prepare(opts.at)
   await aimAt(mainPage, tunerRpc, opts.at, opts.camera)
   if (opts.at !== undefined && opts.at !== null) {
     const spot = await spotOf(opts.at)
-    await rpc('point', { window: spot.window, target: spot.target, text: String(text ?? ''), options: { ms, wait: opts.wait === true, spotlight: opts.spotlight === true } })
+    await rpc('point', { window: spot.window, target: spot.target, text: String(text ?? ''), options: { ms, wait: opts.wait === true, spotlight: opts.spotlight === true, step: step && ms === undefined } })
     return
   }
-  await rpc('say', { text: String(text ?? ''), window: typeof opts.window === 'number' ? opts.window : null, options: { ms, wait: opts.wait === true, spotlight: opts.spotlight === true } })
+  await rpc('say', { text: String(text ?? ''), window: typeof opts.window === 'number' ? opts.window : null, options: { ms, wait: opts.wait === true, spotlight: opts.spotlight === true, step: step && ms === undefined } })
 }
 
 async function ask(text: unknown, options?: unknown): Promise<string | null> {
@@ -460,6 +466,7 @@ async function ask(text: unknown, options?: unknown): Promise<string | null> {
   const line = String(text ?? '').trim()
   if (!line) throw new TypeError('ask() needs the text to show')
   if (!driftOn) throw new Error('ask() needs drift: true: Drift only appears when the user asked you to show or explain something')
+  await driftStep(true)
   await prepare(opts.at)
   await aimAt(mainPage, tunerRpc, opts.at, opts.camera)
   const spot = opts.at !== undefined && opts.at !== null ? await spotOf(opts.at) : null
@@ -996,7 +1003,7 @@ padCalls.get = (id?: unknown) => {
   return scratchpadObject(ref)
 }
 
-const driftObject = driftApi(mainPage as any, tunerObject, point, say, ask, (tab) => rpc('tabs', { window: null, action: 'switch', tab }))
+const driftObject = driftApi(mainPage as any, tunerObject, point, say, ask, (tab) => rpc('tabs', { window: null, action: 'switch', tab }), driftStep)
 const lookHere = driftObject.look as (target?: unknown) => Promise<unknown>
 driftObject.look = async (target?: unknown): Promise<unknown> => {
   const seen = await lookHere(target)

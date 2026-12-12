@@ -1458,9 +1458,10 @@ export class Drift {
     return { text, travel, read, shown: true }
   }
 
-  ask(a: { x?: number | null; y?: number | null; box?: Box | null; text: string; buttons: string[]; focus?: boolean; target?: Anchor | null }): { travel: number; shown: boolean; text: string } {
+  ask(a: { x?: number | null; y?: number | null; box?: Box | null; text: string; buttons: string[]; focus?: boolean; target?: Anchor | null; mark?: boolean }): { travel: number; shown: boolean; text: string } {
     this._ensure()
     this._spotUntil = null
+    this._markOff = a.mark === false
     const text = bubbleText(a.text)
     const buttons = a.buttons.map((b) => bubbleText(b)).filter(Boolean)
     this._ask = { text, buttons: buttons.length ? buttons : ['Next'], answer: null, back: null, focus: a.focus === true, focused: false }
@@ -1514,6 +1515,20 @@ export class Drift {
     return { done: false, label: null, how: '', shown }
   }
 
+  onScreen(): boolean {
+    return this._shownNow()
+  }
+
+  relabel(label: string): boolean {
+    const ask = this._ask
+    const text = bubbleText(label)
+    if (!ask || ask.answer || !text) return false
+    ask.buttons = [text]
+    ask.focused = false
+    if (this._sayOn && this._sayText === ask.text) this._bubble(ask.text)
+    return true
+  }
+
   cancelAsk(): boolean {
     if (!this._ask) return false
     this._dropAsk()
@@ -1537,8 +1552,13 @@ export class Drift {
     const back = ask.back
     if (back && this._host && this._host.matches(':focus-within') && (back as HTMLElement).isConnected) (back as HTMLElement).focus?.({ preventScroll: true })
     else if (this._host?.matches(':focus-within')) (this._win.document.activeElement as HTMLElement | null)?.blur?.()
-    if (this._sayOn) this._fadeSay()
-    this.done(label !== null)
+    if (label !== null) {
+      if (this._sayOn) this._fadeSay()
+      this.done(true)
+      return
+    }
+    this._lingerAt = null
+    void this._leave(++this._gen).catch(quiet)
   }
 
   private _endAsk(): void {
@@ -1617,7 +1637,7 @@ export class Drift {
     clearTimeout(this._sayTimer)
     const ask = this._ask && !this._ask.answer && this._ask.text === text ? this._ask : null
     const menu = ask ? null : this._menu
-    const key = ask ? `ask\n${text}` : `${text}\n${menu?.key ?? ''}`
+    const key = ask ? `ask\n${text}\n${ask.buttons.join('\n')}` : `${text}\n${menu?.key ?? ''}`
     const same = this._sayOn && this._sayKey === key && el.classList.contains('on')
     el.classList.remove('off')
     if (!same) {

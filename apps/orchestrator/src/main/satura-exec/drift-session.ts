@@ -66,6 +66,8 @@ export class DriftSession {
   private _userAt = Number.NEGATIVE_INFINITY
   private _lost: string[] = []
   private _ended = ''
+  private _steps = 0
+  private _closed = ''
 
   constructor(private readonly _d: SessionDeps) {
     this._idleMs = _d.idleMs ?? USER_IDLE_MS
@@ -180,9 +182,43 @@ export class DriftSession {
   ): Promise<string | null> {
     const first = await show()
     const said = first?.text || text
+    this._d.log(`drift asks "${said}" with ${buttons.map((b) => JSON.stringify(b)).join(', ')}${first?.shown === false ? ', the workspace is hidden: the bubble waits for the user' : ''}`)
+    const { answer, ms } = await this._answer(show, poll, signal, pollMs)
+    this._asked.push({ text: said, answer: answer ? answer.label : null, ms, how: answer ? answer.how : 'the script stopped before an answer' })
+    this._d.log(`drift ${askedLine(this._asked[this._asked.length - 1])}`)
+    if (!answer) throw new Error('The script was stopped.')
+    if (answer.label === null) this._closed = `on "${said}" (${answer.how})`
+    return answer.label
+  }
+
+  stepShown(text: string, shown: boolean, phone: boolean): void {
+    this._steps++
+    this._d.log(`drift step ${this._steps} says "${text}" and waits for Next${shown ? '' : phone ? ' on the phone, the workspace is hidden on the Mac' : ''}`)
+  }
+
+  async step(
+    text: string,
+    label: string,
+    show: () => Promise<unknown>,
+    poll: () => Promise<AskPoll | null>,
+    signal?: AbortSignal,
+    pollMs = ASK_POLL_MS
+  ): Promise<string | null> {
+    const { answer, ms } = await this._answer(show, poll, signal, pollMs)
+    if (!answer) {
+      this._d.log(`drift step "${text}": the script stopped before ${label}`)
+      throw new Error('The script was stopped.')
+    }
+    if (answer.label === null) {
+      this._closed = `on step ${this._steps} "${text}" (${answer.how})`
+      this._d.log(`drift step "${text}": ${answer.how} after ${seconds(ms)}, Drift closed`)
+    } else this._d.log(`drift step "${text}": the user clicked ${JSON.stringify(answer.label)} after ${seconds(ms)}`)
+    return answer.label
+  }
+
+  private async _answer(show: () => Promise<unknown>, poll: () => Promise<AskPoll | null>, signal: AbortSignal | undefined, pollMs: number): Promise<{ answer: AskPoll | null; ms: number }> {
     const t0 = this._d.now()
     this._askSince = t0
-    this._d.log(`drift asks "${said}" with ${buttons.map((b) => JSON.stringify(b)).join(', ')}${first?.shown === false ? ', the workspace is hidden: the bubble waits for the user' : ''}`)
     let answer: AskPoll | null = null
     try {
       while (!signal?.aborted) {
@@ -198,11 +234,7 @@ export class DriftSession {
       this._askMs += this._d.now() - t0
       this._askSince = null
     }
-    const ms = this._d.now() - t0
-    this._asked.push({ text: said, answer: answer ? answer.label : null, ms, how: answer ? answer.how : 'the script stopped before an answer' })
-    this._d.log(`drift ${askedLine(this._asked[this._asked.length - 1])}`)
-    if (!answer) throw new Error('The script was stopped.')
-    return answer.label
+    return { answer, ms: this._d.now() - t0 }
   }
 
   linger(ms: number): void {
@@ -236,7 +268,9 @@ export class DriftSession {
       linger: this._linger,
       notes: this._notes,
       ended: this._ended,
-      lost: this._lost
+      lost: this._lost,
+      steps: this._steps,
+      closed: this._closed
     })
   }
 }

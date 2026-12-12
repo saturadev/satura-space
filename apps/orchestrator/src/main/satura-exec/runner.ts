@@ -46,6 +46,8 @@ interface DriverLike {
   front(what: string, why: string): Promise<void>
   trace(line: string): void
   aimFree?(quietMs: number): boolean
+  awaitStep?(say: boolean): Promise<void>
+  finish?(): Promise<void>
   dispose(failed?: boolean): Promise<void>
 }
 
@@ -386,6 +388,10 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
         }
         case 'point':
           return (await driverFor(params.window)).point(params.target ?? {}, String(params.text ?? ''), params.options ?? {})
+        case 'driftStep': {
+          for (const driver of ready.values()) await driver.awaitStep?.(params.say === true)
+          return undefined
+        }
         case 'driftClock': {
           if (!drift) throw new Error('drift.clock() needs drift: true')
           const driver = await driverFor(params.window)
@@ -608,6 +614,7 @@ export function createRunner(deps: RunnerDeps): { run: (req: SaturaExecRequest, 
       })
     })
 
+    if (!outcome.failure) for (const driver of ready.values()) await driver.finish?.().catch(() => {})
     host.terminate()
     abort.abort()
     outer.removeEventListener('abort', onOuterAbort)

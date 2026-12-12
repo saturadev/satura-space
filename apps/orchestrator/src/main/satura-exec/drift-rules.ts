@@ -236,6 +236,8 @@ export interface DriftStats {
   notes?: string[]
   ended?: string
   lost?: string[]
+  steps?: number
+  closed?: string
 }
 
 export function askedLine(a: Asked): string {
@@ -321,6 +323,8 @@ export function driftReport(e: DriftStats): string {
     if (e.said.length > 6) shown.push(`${e.said.length - 6} more`)
     parts.push(`said ${shown.join(', ')} (${plural(e.said.length, 'bubble')})`)
   }
+  if (e.steps) parts.push(`${plural(e.steps, 'step')} paced by Next`)
+  if (e.closed) parts.push(`the user closed Drift ${e.closed}`)
   for (const a of e.asked ?? []) parts.push(askedLine(a))
   if (e.linger && e.linger > 0) parts.push(`stays ${seconds(e.linger)} after the script for the last bubble`)
   for (const l of e.lost ?? []) parts.push(`lost the target ${l}`)

@@ -201,7 +201,7 @@ function linesOf(text: Lines, what: string): string[] {
   return list.map((t) => String(t ?? '').trim()).filter(Boolean)
 }
 
-export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say: Function, ask: Function, reveal: (tab: string) => Promise<unknown>): Record<string, unknown> {
+export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say: Function, ask: Function, reveal: (tab: string) => Promise<unknown>, step: (say: boolean) => Promise<void>): Record<string, unknown> {
   async function ensureTuner(): Promise<void> {
     if (!(await tunerOpen(page))) await tuner.open({ scene: true })
   }
@@ -478,6 +478,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
 
   return {
     async show(target: unknown, text?: Lines): Promise<Options> {
+      await step(true)
       const before = String(await tuner.selected().catch(() => ''))
       const t = await resolve(target)
       const seen = await bringShot(t, before)
@@ -485,7 +486,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
       if (t.kind === 'ui') {
         const loose = await spotOf(t)
         if (loose instanceof Locator && !(await loose.count())) {
-          for (const line of lines) await say(line, { wait: true, camera: false })
+          for (const line of lines) await say(line, { wait: true, camera: false }, true)
           return { shown: t.label, note: `${t.label} isn't on screen right now, so Drift said it without pointing` }
         }
       }
@@ -497,7 +498,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
       const at = t.kind === 'field' ? await fieldSpot(t, hit) : null
       const spot = t.kind === 'ui' ? await uiVisible(t) : t.kind === 'object' && !seen ? inScene ?? tuner.row(t.path) : at ? at.spot : await spotOf(t)
       if (!lines.length) lines.push('')
-      for (const line of lines) await point(spot, line, { camera: false })
+      for (const line of lines) await point(spot, line, { camera: false }, true)
       const value = hit ? hit.value : await fieldValue(t)
       return {
         shown: t.label,
@@ -510,7 +511,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
     },
 
     async say(text: Lines): Promise<void> {
-      for (const line of linesOf(text, 'drift.say()')) await say(line, { wait: true, camera: false })
+      for (const line of linesOf(text, 'drift.say()')) await say(line, { wait: true, camera: false }, true)
     },
 
     async ask(text: unknown, buttons?: string[]): Promise<string | null> {
@@ -518,6 +519,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
     },
 
     async look(target?: unknown): Promise<unknown> {
+      await step(false)
       if (target === undefined || target === null || target === '' || target === 'scene') {
         await ensureTuner()
         const rows = await sceneRows(page)
@@ -579,6 +581,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
     },
 
     async click(target: unknown): Promise<string> {
+      await step(false)
       const t = await resolve(target)
       if (t.kind === 'object') {
         await tuner.row(t.path).click()
@@ -591,6 +594,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
     },
 
     async type(target: unknown, text: unknown): Promise<string> {
+      await step(false)
       if (text === undefined || text === null) throw new TypeError("drift.type(target, text) needs the text to type, like drift.type('ui:search', 'Cart')")
       const t = await resolve(target)
       const value = String(text ?? '')
@@ -613,6 +617,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
     },
 
     async key(a: unknown, b?: unknown): Promise<string> {
+      await step(false)
       if (a === undefined || a === null || a === '') throw new TypeError("drift.key(key) needs a key name, like drift.key('Escape'), or drift.key('ui:scene', 'F')")
       if (b === undefined) {
         await page.keyboard.press(String(a))
@@ -630,6 +635,7 @@ export function driftApi(page: PageLike & Api, tuner: Api, point: Function, say:
     },
 
     async scroll(target: unknown, amount: unknown = 300): Promise<string> {
+      await step(false)
       const dy = Number(amount)
       if (typeof amount === 'boolean' || !Number.isFinite(dy) || dy === 0) throw new TypeError(`drift.scroll(target, dy) needs a number of pixels like 300 (negative goes up), got ${String(amount)}`)
       const t = await resolve(target)

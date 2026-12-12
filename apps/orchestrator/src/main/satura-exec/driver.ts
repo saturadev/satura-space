@@ -16,7 +16,7 @@ import { fracOf } from './page/anchor'
 import type { AimSample, LineShown, SayStats, ScrollResult, Where } from './page/drift'
 import { censusTrack } from '@shared/census'
 import type { DriftSpot, PhoneDriftCue } from '@shared/drift-spot'
-import { phoneDriftOn, sendPhoneDrift, takePhoneDriftAnswer } from './phone-drift'
+import { phoneDriftOn, phoneDriftShows, sendPhoneDrift, takePhoneDriftAnswer } from './phone-drift'
 import { bubbleMs, bubbleText } from './page/bubble'
 
 export const DEFAULT_ACTION_MS = 15_000
@@ -180,6 +180,17 @@ interface SayShown {
   shown: boolean
 }
 
+interface Step {
+  text: string
+  label: string
+  target: Options | null
+  args: Record<string, unknown>
+  center: { x: number; y: number } | null
+  phone: { spot: DriftSpot | null; search: string | null } | null
+  seq: number
+  sentAt: number
+}
+
 interface Waiting {
   meta: Record<string, unknown>
   reason: string
@@ -222,6 +233,9 @@ export class WindowDriver implements PauseClock {
   private readonly _asked: boolean
   private _phoneSeq = 0
   private readonly _phoneRun: number
+  private _step: Step | null = null
+  private _stepWait: Promise<void> | null = null
+  private _closed = false
 
   constructor(
     readonly wc: WebContents,
@@ -249,6 +263,7 @@ export class WindowDriver implements PauseClock {
     this._input = new InputSession(this._session, this)
     const instrumentation: InputInstrumentation = {
       onBeforeInputAction: async (target, metadata, point, box) => {
+        await this.awaitStep(false)
         this._settled(metadata)
         await this.gate.idle(_opts.signal)
         await this._approach(target, metadata, point, box)
@@ -358,7 +373,7 @@ export class WindowDriver implements PauseClock {
   }
 
   private async _wake(why: string): Promise<void> {
-    if (this._show || this._disposed) return
+    if (this._show || this._disposed || this._closed) return
     this._show = true
     this._log(`drift appears: the script ${why}`)
     const inj = await this._injected().catch(() => null)
@@ -455,6 +470,7 @@ export class WindowDriver implements PauseClock {
   }
 
   private async _dispatch<T>(method: string, params: Record<string, any>, send: () => Promise<T>): Promise<T> {
+    await this.awaitStep(false)
     const key = method === 'Input.dispatchKeyEvent' || method === 'Input.insertText'
     const mouse = method === 'Input.dispatchMouseEvent'
     if (!this._show && (key || (mouse && (params.type === 'mousePressed' || params.type === 'mouseWheel')))) await this._wake('sends input to the window')
@@ -698,8 +714,107 @@ export class WindowDriver implements PauseClock {
     return r ?? { spot: null, search: null }
   }
 
+  private async _paced(): Promise<boolean> {
+    if (this._stepping || !this._asked) return false
+    if ((await this._drift<boolean>('onScreen')) === true) return true
+    if (this._workspace && phoneDriftShows(this._workspace)) return true
+    this._log('drift says it without Next: the workspace is hidden and no phone shows it')
+    return false
+  }
+
+  private async _stepToPhone(s: Step): Promise<boolean> {
+    s.sentAt = this._now()
+    if (!phoneDriftOn()) return false
+    s.phone ??= s.target ? await this._phoneSpot(s.target, s.center) : { spot: null, search: null }
+    if (!s.phone) return false
+    const r = this._toPhone({ op: 'ask', text: s.text, buttons: [s.label], spot: s.phone.spot, search: s.phone.search }, s.seq)
+    s.seq = r.seq
+    return r.sent
+  }
+
+  private async _showStep(target: Options | null, text: string, at: { x: number | null; y: number | null; box: types.Rect | null }, center: { x: number; y: number } | null): Promise<{ shown: boolean; text: string }> {
+    const line = bubbleText(text)
+    const idle = (): boolean => this.gate.userIdleFor() >= USER_IDLE_MS
+    const step: Step = { text: line, label: 'Next', target, args: { ...at, text: line, mark: target?.mark !== false }, center, phone: null, seq: 0, sentAt: Number.NEGATIVE_INFINITY }
+    await this.gate.idle(this._opts.signal)
+    const shown = (await this._driftAt<AskShown>('ask', target, { ...step.args, buttons: [step.label], focus: idle() })) ?? { travel: 0, shown: false, text: line }
+    const phone = await this._stepToPhone(step)
+    this._step = step
+    this.session.stepShown(line, shown.shown, phone)
+    if (shown.shown && shown.travel > 0) await this.gate.hold(shown.travel, this._opts.signal)
+    if (target) this.session.anchor('point', await this._drift<Where>('where'), null)
+    return { shown: shown.shown, text: line }
+  }
+
+  awaitStep(say: boolean): Promise<void> {
+    if (this._closed) return say ? Promise.reject(this._closedError()) : Promise.resolve()
+    if (!this._step || this._disposed) return Promise.resolve()
+    this._stepWait ??= this._waitStep(false).finally(() => {
+      this._stepWait = null
+    })
+    return this._stepWait
+  }
+
+  async finish(): Promise<void> {
+    if (this._stepWait) await this._stepWait.catch(() => {})
+    if (!this._step || this._closed || this._disposed) return
+    await this._waitStep(true).catch(() => {})
+  }
+
+  private async _waitStep(last: boolean): Promise<void> {
+    const s = this._step
+    if (!s) return
+    const idle = (): boolean => this.gate.userIdleFor() >= USER_IDLE_MS
+    if (last) {
+      s.label = 'Done'
+      s.seq = 0
+      await this._drift('relabel', s.label)
+      await this._stepToPhone(s)
+      this._log(`drift's last step "${s.text}" waits for Done`)
+    }
+    const show = async (): Promise<void> => {
+      await this._driftAt('ask', s.target, { ...s.args, buttons: [s.label], focus: idle() })
+    }
+    const poll = async (): Promise<AskPoll | null> => {
+      if (this._disposed) return { done: false, label: null, how: '' }
+      if (this._now() - s.sentAt >= PHONE_ASK_RESEND_MS) await this._stepToPhone(s)
+      const tapped = s.seq ? takePhoneDriftAnswer(this._phoneRun, s.seq) : null
+      if (tapped && (tapped.label === null || tapped.label === s.label)) {
+        this._log(`drift's step was answered on the phone: ${tapped.label === null ? 'closed' : JSON.stringify(tapped.label)}`)
+        await this._drift('answer', tapped.label, tapped.label === null ? 'the user closed it on the phone' : 'tapped on the phone')
+      } else if (tapped) this._log(`the phone answered ${JSON.stringify(tapped.label)}, which isn't ${JSON.stringify(s.label)}, so the step stays`)
+      return this._drift<AskPoll | null>('asked', idle())
+    }
+    let label: string | null
+    try {
+      label = await this.session.step(s.text, s.label, show, poll, this._opts.signal)
+    } finally {
+      if (this._step === s) this._step = null
+    }
+    if (s.seq) this._toPhone({ op: 'answered', label })
+    this.gate.calm()
+    if (label !== null) return
+    this._closeDrift(last)
+    if (!last) throw this._closedError()
+  }
+
+  private _closeDrift(last = false): void {
+    this._closed = true
+    this._show = false
+    this._log(last ? 'the user closed Drift on the last step: it left' : 'the user closed Drift: it left, the script gets DriftClosed and later bubbles stay hidden')
+    if (this._phoneSeq) this._toPhone({ op: 'bye', search: null })
+  }
+
+  private _closedError(): Error {
+    const e = new Error('The user closed Drift. Stop explaining: no more show, say or ask for this answer. Reply in text only if the user asks.')
+    e.name = 'DriftClosed'
+    return e
+  }
+
   async say(text: string, options: Options): Promise<string> {
+    await this.awaitStep(true)
     if (!this._asked) return ''
+    if (options?.step === true && bubbleText(text) && (await this._paced())) return (await this._showStep(null, text, { x: null, y: null, box: null }, null)).text
     let phone = false
     const r = await this.session.say(async () => {
       const shown = (await this._drift<SayShown>('sayFor', text, options?.ms, options?.spotlight === true)) ?? { text: '', travel: 0, read: 0, shown: false }
@@ -717,6 +832,7 @@ export class WindowDriver implements PauseClock {
   }
 
   async ask(target: Options | null, text: string, buttons: string[]): Promise<string | null> {
+    await this.awaitStep(true)
     await this._targetGate(target, 'ask()', undefined)
     const box = target ? await this._boxOf(target, {}, 'ask()') : null
     const at = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2, box: box.width || box.height ? box : null } : { x: null, y: null, box: null }
@@ -754,6 +870,11 @@ export class WindowDriver implements PauseClock {
       this._opts.signal
     )
     if (seq) this._toPhone({ op: 'answered', label })
+    this.gate.calm()
+    if (label === null) {
+      this._closeDrift()
+      throw this._closedError()
+    }
     if (target) this.session.anchor('ask', (await this._drift<Where | null>('askWhere')) ?? (await this._drift<Where>('where')), null)
     return label
   }
@@ -996,10 +1117,12 @@ export class WindowDriver implements PauseClock {
   }
 
   async point(target: Options, text: string, options: Options): Promise<{ shown: boolean; text: string }> {
+    await this.awaitStep(true)
     if (!this._asked) return { shown: false, text: '' }
     await this._targetGate(target, 'point()', options.timeout)
     const box = await this._boxOf(target, options, 'point()')
     const A = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    if (options.step === true && bubbleText(text) && (await this._paced())) return this._showStep(target, text, { x: A.x, y: A.y, box: box.width || box.height ? box : null }, A)
     const args = { x: A.x, y: A.y, box: box.width || box.height ? box : null, text, ms: options.ms, slide: true, spotlight: options.spotlight === true, mark: target?.mark !== false }
     const phone = await this._phoneSpot(target, A)
     let sent = false
@@ -1041,6 +1164,7 @@ export class WindowDriver implements PauseClock {
       if (why) await this._holdUntilActive(`${action} on ${selector}`, why)
     }
     if (action === 'scrollIntoViewIfNeeded') {
+      await this.awaitStep(false)
       const plan = await this._scrollVisual(selector).catch(() => null)
       const result = await this._frameAction(action, selector, options)
       if (plan) {

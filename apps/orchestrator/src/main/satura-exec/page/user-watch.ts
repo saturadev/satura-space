@@ -70,6 +70,7 @@ export class UserWatch {
 
   private readonly _on = (ev: Event): void => {
     if (!ev.isTrusted) return
+    if ((ev.target as Element | null)?.closest?.('[data-satura-drift]')) return
     const scope = this._scope()
     if (!scope.id || !scope.active()) return
     const t = Date.now()

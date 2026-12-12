@@ -60,6 +60,10 @@ export class UserGate {
     return Math.round(input.x ?? NaN) === Math.round(echo.x ?? NaN) && Math.round(input.y ?? NaN) === Math.round(echo.y ?? NaN)
   }
 
+  calm(): void {
+    this._lastUser = Number.NEGATIVE_INFINITY
+  }
+
   noteUserAt(at: number): void {
     if (at > this._lastUser) this._lastUser = Math.min(at, this._deps.now())
   }
