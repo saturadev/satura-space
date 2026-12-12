@@ -40,7 +40,6 @@ export interface RemoteSibling {
   hostId: string
   name: string
   seenAt: number
-  relay: string | null
 }
 
 export type RemotePhoneLogs = 'errors' | 'all'

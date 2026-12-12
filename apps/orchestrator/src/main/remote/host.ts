@@ -291,9 +291,9 @@ function siblings(): RemoteSibling[] {
   const me = thisApp()
   const mine = hostIdOfApp(f, me)
   return Object.entries(f.apps)
-    .filter(([name]) => name !== me)
+    .filter(([name, a]) => name !== me && !!relayUrl && a.relay === relayUrl)
     .sort((a, b) => b[1].seenAt - a[1].seenAt)
-    .map(([name, a]) => ({ hostId: hostIdOfApp(f, name), name: a.name, seenAt: a.seenAt, relay: !a.relay || a.relay === relayUrl ? null : a.relay }))
+    .map(([name, a]) => ({ hostId: hostIdOfApp(f, name), name: a.name, seenAt: a.seenAt }))
     .filter((s) => s.hostId !== mine)
     .slice(0, SIBLINGS_MAX)
 }
@@ -437,31 +437,12 @@ function webOrigin(raw: string | undefined | null): string | null {
   }
 }
 
-function relayOwnWeb(): string | null {
-  try {
-    const u = new URL(relayUrl ?? '')
-    u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:'
-    return u.origin
-  } catch {
-    return null
-  }
-}
-
-function linkRelay(): string | null {
-  if (!relayUrl || relayUrl === PRODUCTION_RELAY_URL) return null
-  const web = phoneRelayUrl()
-  if (!web || web === relayOwnWeb()) return null
-  if (envRelayUrl() && !relayWeb && !webOrigin(process.env.SATURA_RELAY_PUBLIC_URL)) return null
-  return relayUrl
-}
-
 export function phoneRelayUrl(): string | null {
   const explicit = webOrigin(process.env.SATURA_RELAY_PUBLIC_URL)
   if (explicit) return explicit
   if (relayUrl === PRODUCTION_RELAY_URL) return PHONE_WEB
   if (relayWeb) return relayWeb
   if (!relayUrl) return null
-  if (!envRelayUrl()) return PHONE_WEB
   try {
     const u = new URL(relayUrl)
     u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:'
@@ -473,8 +454,7 @@ export function phoneRelayUrl(): string | null {
 }
 
 export function pairLink(code: string): string {
-  const relay = linkRelay()
-  return `${phoneRelayUrl() ?? ''}/m/#pair=${encodeURIComponent(`${code}:${macCommit(loadHostFile().e2e)}`).replace(/%3A/gi, ':')}${relay ? `&relay=${encodeURIComponent(relay)}` : ''}`
+  return `${phoneRelayUrl() ?? ''}/m/#pair=${encodeURIComponent(`${code}:${macCommit(loadHostFile().e2e)}`).replace(/%3A/gi, ':')}`
 }
 
 export function pairInfo(): RemotePairInfo | null {

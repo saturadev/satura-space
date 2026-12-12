@@ -49,7 +49,6 @@ const HOST_ID = /^[a-z0-9]{6,32}$/
 const TURN_REPORT_MAX = 10 * 1024 * 1024 * 1024
 const GONE_PHONE_MS = 10 * 60_000
 const publicWeb = cleanWebBase(env.SATURA_RELAY_PUBLIC_WEB)
-const HOSTED_PHONE_WEB = 'https://remote.saturaspace.com'
 const APP_MANIFEST = '/satura-remote.json'
 const PHONE_CONFIG = '/phone-config.json'
 const PRESENCE_MAX = 16
@@ -194,7 +193,7 @@ function cleanWebBase(raw) {
 
 const gate = createGate({ authUrl: env.SATURA_RELAY_AUTH_URL, allowEmails: env.SATURA_RELAY_ALLOW_EMAILS, ticketKey: env.SATURA_RELAY_TICKET_KEY, ttlMs: Number(env.SATURA_RELAY_AUTH_TTL_MS ?? 30_000), log })
 const proxy = createProxyTrust({ enabled: trustProxy, file: env.SATURA_RELAY_CF_IPS_FILE ?? '', peers: env.SATURA_RELAY_PROXY_PEERS ?? '', log })
-const allowedOrigins = new Set([publicWeb, HOSTED_PHONE_WEB, ...String(env.SATURA_RELAY_ORIGINS ?? '').split(',').map((o) => cleanWebBase(o))].filter(Boolean))
+const allowedOrigins = new Set([publicWeb, ...String(env.SATURA_RELAY_ORIGINS ?? '').split(',').map((o) => cleanWebBase(o))].filter(Boolean))
 const site = appRoot ? createSite(appRoot, { headersFor: siteHeaders }) : null
 
 const ice = staticIce(env.SATURA_RELAY_ICE_SERVERS, log)
@@ -475,7 +474,7 @@ async function devRoute(url, req, res) {
 
 function phonePageHeaders(req) {
   const host = requestHost(req)
-  const sockets = `${host ? ` wss://${host} ws://${host}` : ''} wss: https:${devMode ? ' ws: http:' : ''}`
+  const sockets = host ? ` wss://${host} ws://${host}` : ''
   const csp = [
     "default-src 'self'",
     "script-src 'self'",

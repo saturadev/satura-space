@@ -272,14 +272,9 @@ export function goSignIn(why: string, asked = false): boolean {
   return true
 }
 
-export function relayConfig(c: PhoneConfig, relay: string | null | undefined): PhoneConfig {
-  return relay && relay !== c.relay ? { relay, account: null } : c
-}
-
-export async function fetchPresenceBody(ids: string[], signal: AbortSignal, relay?: string): Promise<{ status: number; body: unknown }> {
-  const loaded = config ?? (await loadConfig())
-  if (!loaded) return { status: 0, body: null }
-  const c = relayConfig(loaded, relay)
+export async function fetchPresenceBody(ids: string[], signal: AbortSignal): Promise<{ status: number; body: unknown }> {
+  const c = config ?? (await loadConfig())
+  if (!c) return { status: 0, body: null }
   const t = c.account ? (ticketNow() ?? (await loadTicket())) : null
   if (c.account && !t) return { status: 401, body: null }
   const r = await fetch(relayHttp(c, `presence?h=${ids.join(',')}&protocol=${REMOTE_PROTOCOL}&minHost=${REMOTE_PROTOCOL}`), { mode: 'cors', credentials: 'omit', cache: 'no-store', signal, headers: { accept: 'application/json', ...(t ? { authorization: `Bearer ${t.raw}` } : {}) } })

@@ -289,7 +289,7 @@ function RelayField({ status }: { status: RemoteStatus | null }) {
   return (
     <div className="space-y-1.5 border-t border-white/10 pt-3" data-remote-relay={saved || 'hosted'}>
       <p className="text-sm text-ink">Relay</p>
-      <p className="text-xs text-ink-3">Phones reach this computer through a relay. Leave it empty for the hosted one or enter the address of your own. Every Satura on this computer uses it.</p>
+      <p className="text-xs text-ink-3">Phones reach this computer through a relay. Leave it empty for the hosted one or enter the address of your own; phones then open the Satura Remote it serves. Every Satura on this computer uses it.</p>
       <form
         className="flex gap-2"
         onSubmit={(e) => {

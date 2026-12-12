@@ -90,7 +90,7 @@ it can always stop forwarding.
   phone id to each computer it pairs with, so two computers, or the relay, can't link them by key.
   Every Satura app on one computer (the installed app, a dev app, dev instances) has its own host id
   but the same end-to-end key. When a paired phone connects to one of them, that app names the host
-  ids of the others, and the phone stores the same `CryptoKey` and pinned desktop key under each of
+  ids of the others on the same relay, and the phone stores the same `CryptoKey` and pinned desktop key under each of
   them, so they connect without pairing again. The phone adds a host id only when it has no pairing
   for it or the pinned key is the same, so an app can't replace the pairing of another computer. The page
   asks for persistent storage after pairing; if the browser clears it anyway, the phone says it must pair again.
@@ -232,10 +232,9 @@ the pairing code or the session keys.
   non-extractable, so it can't be copied off the phone, and a rogue page can't pair without a code
   shown on the desktop. The site sends a strict Content-Security-Policy, `X-Frame-Options` and
   `Cross-Origin-Opener-Policy`, which stop injected scripts and framing by other sites but not the
-  origin itself. Its `connect-src` allows any `wss:` and `https:` address, because a desktop on a
-  relay of its own puts that relay in its pairing link and the phone keeps it for that desktop; the
-  frames stay end-to-end encrypted, so that relay sees what the hosted one sees, and the phone sends
-  it no account ticket. A service worker that pins the app shell would only move the problem: the browser
+  origin itself. A computer set to a relay of its own sends its phones to the phone site that relay
+  serves, never remote.saturaspace.com, so for those phones the trust is in whoever runs that relay
+  and built its site. A service worker that pins the app shell would only move the problem: the browser
   refetches the worker from the same origin, so whoever controls the origin controls the update.
 - **Checking the live phone app.** Every deploy publishes `phone-app.json` (the commit and the
   SHA-256 of every file) on the site, and before deploying, CI attests every file of the build,

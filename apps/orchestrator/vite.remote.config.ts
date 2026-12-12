@@ -29,7 +29,7 @@ function phoneConfig(): { relay: string; account: string | null } | null {
 function siteHeaders(config: { relay: string; account: string | null }): string {
   const relay = new URL(config.relay)
   const relayHttp = `${relay.protocol === 'wss:' ? 'https:' : 'http:'}//${relay.host}`
-  const connect = ["'self'", ...(config.account ? [config.account] : []), relayHttp, relay.origin, 'wss:', 'https:']
+  const connect = ["'self'", ...(config.account ? [config.account] : []), relayHttp, relay.origin]
   const app = [
     "default-src 'self'",
     "script-src 'self'",

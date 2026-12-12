@@ -23,7 +23,6 @@ export interface MacRecord {
   removed: MacRemoved | null
   summary: MacSummary | null
   kind: HostKind | null
-  relay: string
 }
 
 export type MacPlace = string | 'all'
@@ -57,16 +56,6 @@ export function validHostId(id: unknown): id is string {
   return typeof id === 'string' && HOST_ID.test(id)
 }
 
-export function cleanRelayUrl(raw: unknown): string {
-  if (typeof raw !== 'string' || !raw || raw.length > 512) return ''
-  try {
-    const u = new URL(raw)
-    return /^wss?:$/.test(u.protocol) && !u.username && !u.password && !u.search && !u.hash ? u.href : ''
-  } catch {
-    return ''
-  }
-}
-
 export function pathHostId(path = location.pathname): string | null {
   return /^\/h\/([a-z0-9]{6,32})\//.exec(path)?.[1] ?? null
 }
@@ -90,7 +79,7 @@ function clean(raw: unknown): MacRecord | null {
         }
       : null
   const hue = Number(r.hue)
-  return { hostId: r.hostId, name: text(r.name, 120), alias: text(r.alias, 60), phoneId: text(r.phoneId, 64), pairedAt: Number(r.pairedAt) || 0, seenAt: Number(r.seenAt) || 0, hue: Number.isFinite(hue) && hue >= 0 ? hue % 360 : -1, removed, summary, kind: cleanHostKind(r.kind), relay: cleanRelayUrl(r.relay) }
+  return { hostId: r.hostId, name: text(r.name, 120), alias: text(r.alias, 60), phoneId: text(r.phoneId, 64), pairedAt: Number(r.pairedAt) || 0, seenAt: Number(r.seenAt) || 0, hue: Number.isFinite(hue) && hue >= 0 ? hue % 360 : -1, removed, summary, kind: cleanHostKind(r.kind) }
 }
 
 function load(): Registry {
@@ -148,7 +137,7 @@ export function pairedMacs(): MacRecord[] {
 export function updateMac(hostId: string, patch: Partial<Omit<MacRecord, 'hostId'>>): MacRecord | null {
   if (!validHostId(hostId)) return null
   const r = load()
-  const was = r.desktops[hostId] ?? { hostId, name: '', alias: '', phoneId: '', pairedAt: 0, seenAt: 0, hue: -1, removed: null, summary: null, kind: null, relay: '' }
+  const was = r.desktops[hostId] ?? { hostId, name: '', alias: '', phoneId: '', pairedAt: 0, seenAt: 0, hue: -1, removed: null, summary: null, kind: null }
   const next = clean({ ...was, ...patch, hostId })
   if (!next) return null
   if (next.hue < 0) next.hue = freeHue(hostId, Object.values(r.desktops).filter((m) => m.hostId !== hostId))
@@ -216,46 +205,29 @@ export function hostKey(base: string, hostId: string | null = pathHostId()): str
   return hostId ? `${base}:${hostId}` : base
 }
 
-async function presenceOn(list: string[], relay: string, signal: AbortSignal): Promise<Record<string, Partial<MacPresence>> | null> {
-  try {
-    const { status, body } = await fetchPresenceBody(list, signal, relay)
-    if (status === 401) goSignIn('the relay wants a signed-in phone to say which desktops are online')
-    return body ? ((body as { hosts?: Record<string, Partial<MacPresence>> }).hosts ?? {}) : null
-  } catch {
-    return null
-  }
-}
-
 export async function fetchPresence(ids: string[], ms = 3000): Promise<Record<string, MacPresence> | null> {
   const list = ids.filter(validHostId).slice(0, 16)
   if (!list.length) return {}
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), ms)
-  const byRelay = new Map<string, string[]>()
-  for (const id of list) {
-    const relay = getMac(id)?.relay ?? ''
-    byRelay.set(relay, [...(byRelay.get(relay) ?? []), id])
-  }
   try {
-    const answers = await Promise.all([...byRelay].map(([relay, group]) => presenceOn(group, relay, ctl.signal)))
-    if (answers.every((a) => a === null)) return null
-    const hosts = Object.assign({}, ...answers.map((a) => a ?? {})) as Record<string, Partial<MacPresence>>
+    const { status, body: raw } = await fetchPresenceBody(list, ctl.signal)
+    if (status === 401) goSignIn('the relay wants a signed-in phone to say which desktops are online')
+    if (!raw) return null
+    const body = raw as { hosts?: Record<string, Partial<MacPresence>> }
     const out: Record<string, MacPresence> = {}
     for (const id of list) {
-      const p = hosts[id]
+      const p = body.hosts?.[id]
       const state = p?.state === 'up' || p?.state === 'silent' || p?.state === 'gone' ? p.state : 'unknown'
       const fit = p?.fit === 'ok' || p?.fit === 'update' || p?.fit === 'relay' ? p.fit : null
       out[id] = { state, fit }
     }
     return out
+  } catch {
+    return null
   } finally {
     clearTimeout(timer)
   }
-}
-
-export function needsAccount(accountRelay: string): boolean {
-  const live = pairedMacs()
-  return !live.length || live.some((m) => !m.relay || m.relay === accountRelay)
 }
 
 export async function unreadFor(hostId: string): Promise<MacUnread> {

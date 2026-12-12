@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Ellipsis, Plus } from 'lucide-react'
 import './home.css'
-import { agoText, listMacs, macLabel, macPath, needsAccount, pairedMacs, setLastPlace, validHostId, type MacRecord } from './macs'
+import { agoText, listMacs, macLabel, macPath, pairedMacs, setLastPlace, validHostId, type MacRecord } from './macs'
 import { Badge, MutedMark, RemoveSheet, RenameSheet, Sheet, SheetButton, ToneDot, statusOf, summaryLines, useMacs, type MacView } from './macs-ui'
 import { forgetMacOnPhone } from './mac-forget'
 import { DesktopTile } from './desktop-art'
@@ -227,7 +227,7 @@ function Home() {
 
 setLastPlace('all')
 void accountReady('the desktops home opened').then(({ config, ticket }) => {
-  if (config?.account && !ticket && needsAccount(config.relay)) goSignIn('this phone has no ticket for the relay')
+  if (config?.account && !ticket) goSignIn('this phone has no ticket for the relay')
 })
 navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
   const m = (e.data ?? {}) as { t?: string; host?: unknown }

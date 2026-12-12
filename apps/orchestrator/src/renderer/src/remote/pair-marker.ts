@@ -1,5 +1,5 @@
 import { parsePairCode, type E2ePairCode } from '@shared/remote-e2e'
-import { cleanRelayUrl, getMac, pathHostId, updateMac } from './macs'
+import { getMac, pathHostId, updateMac } from './macs'
 
 export interface HostMark {
   hostId: string
@@ -19,10 +19,6 @@ export function writeMark(m: HostMark): void {
 export function pairTextInUrl(): string | null {
   const hash = new URLSearchParams(location.hash.replace(/^#/, '')).get('pair')
   return hash && hash.includes(':') ? hash : null
-}
-
-export function pairRelayInUrl(): string {
-  return cleanRelayUrl(new URLSearchParams(location.hash.replace(/^#/, '')).get('relay'))
 }
 
 export function pairCodeInUrl(): E2ePairCode | null {
