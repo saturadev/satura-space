@@ -113,6 +113,8 @@ public sealed class SaturaPoseHandle
     public UnityEngine.Object[] Owners = new UnityEngine.Object[0];
     public Transform Target;
     public string ShotKey;
+    public string MomentKey = "";
+    public bool InMotion;
 
     public bool Slider => !Box && (Kind == SaturaPoseKind.Number || Kind == SaturaPoseKind.Toggle);
 
@@ -163,6 +165,18 @@ public sealed class SaturaPoseHandle
     public SaturaPoseHandle OnChange(Action<bool> changed)
     {
         Changed = changed;
+        return this;
+    }
+
+    public SaturaPoseHandle Moment(string key)
+    {
+        MomentKey = key ?? "";
+        return this;
+    }
+
+    public SaturaPoseHandle Motion()
+    {
+        InMotion = true;
         return this;
     }
 
@@ -314,7 +328,7 @@ public sealed class SaturaPoseKey : SaturaPoseHandles
 
     public SaturaPoseHandle Time(string label, Func<float> get, Action<float> set, float max = 2f)
     {
-        var h = new SaturaPoseHandle { Kind = SaturaPoseKind.Time, Label = label ?? "", Min = 0.02f, Max = max, Box = true, Get = () => get(), Set = v => set(Convert.ToSingle(v)), UnitText = "s" };
+        var h = new SaturaPoseHandle { Kind = SaturaPoseKind.Time, Label = label ?? "", Min = 0.02f, Max = max, Box = true, InMotion = true, Get = () => get(), Set = v => set(Convert.ToSingle(v)), UnitText = "s" };
         Times.Add(h);
         return h;
     }
@@ -331,7 +345,7 @@ public sealed class SaturaPoseKey : SaturaPoseHandles
 
     public SaturaPoseHandle Pace(string label, Func<float> get, Action<float> set, float min, float max)
     {
-        var h = new SaturaPoseHandle { Kind = SaturaPoseKind.Number, Label = label ?? "", Min = min, Max = max, Box = true, Extra = true, Get = () => get(), Set = v => set(Convert.ToSingle(v)) };
+        var h = new SaturaPoseHandle { Kind = SaturaPoseKind.Number, Label = label ?? "", Min = min, Max = max, Box = true, Extra = true, InMotion = true, Get = () => get(), Set = v => set(Convert.ToSingle(v)) };
         Times.Add(h);
         return h;
     }
@@ -384,6 +398,7 @@ public sealed class SaturaPoseBoard
     public Func<string> Status;
     public Func<Vector3> Focus;
     public Action Replay;
+    public Action<string> Apply;
     public Action Draw;
     public Func<Camera> Eye;
     public readonly List<SaturaPoseVariant> Variants = new List<SaturaPoseVariant>();

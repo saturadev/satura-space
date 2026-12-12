@@ -55,7 +55,16 @@ await handles.stop(loop.run)                                             // ends
 
 ## Poses
 
-A staging script can declare key poses. They show as a `Poses` row in the Staging panel: the user picks a pose, drags its handles in the scene view, sets the timings, and uses Undo and Save there. Undo is Unity's own, so Cmd+Z in the Tuner undoes a drag too. Nothing is written until Save. Declare them in `Poses`, inside the guard:
+A staging script can declare key poses. They show as a `Poses` row in the Staging panel: the user picks a pose, drags its handles in the scene view, sets the timings, and uses Undo and Save there. Undo is Unity's own, so Cmd+Z in the Tuner undoes a drag too. Nothing is written until Save.
+
+The first rule of the pose board: every handle and slider shows its effect on the pose at once. A drag, a typed value, a toggle, Undo and Redo put the pose on again in the same frame, in Edit Mode and Play Mode, held, paused or playing. A value with no visible effect is a bug: the panel says "X changes nothing you can see" and the editor logs a `[poses]` warning. The board's check button (`staging.poseCheck`) changes every value for a moment on its key and lists the ones that move nothing.
+
+- The pose the subject holds is solved from the values every frame, never only when the move starts.
+- A value shows on its key: changing it holds the subject there. One that applies at another moment names it, `.Moment("hit")`, and the board jumps to that key while it is dragged.
+- Times and paces show in motion: after a change the board plays the move into their key again. `.Motion()` marks another number like that. An effect (an impact, a pop) plays again from `.OnChange(final => ...)`.
+- `b.Apply = key => ...` puts a key's pose on from the values as they are now. The board calls it after every change, on Undo and on a key pick, so the poses show in Edit Mode without Play.
+
+Declare them in `Poses`, inside the guard:
 
 ```csharp
 protected override void Poses(SaturaPoseBoard b)
@@ -84,7 +93,7 @@ k.Group("body", "Body").Angle("Lean", "wind.lean", 0, 45, hips);
 
 Values you set in space are handles in the scene view: `Point`, `Direction`, `Angle`, `Distance`, `Surface` and `Move`. Plain numbers are sliders: `Number` and `Toggle` are rows in the Poses panel under the key pose pills, grouped by subgroup, and in the scene view each one is only a small dot in its subgroup's colour, at the place its last argument names (the bone or object it affects). The colour is the one given to `Group`, or one the board picks.
 
-The scene view shows one subgroup's handles at a time; the user switches subgroups in the panel. Handles that sit close together on screen go into separate subgroups, so they never cover each other: two knobs a finger apart, two angles on one arc, two distances along one ray. The board names handles that do in the panel and logs a `[poses]` warning.
+The scene view shows one subgroup's handles at a time; the user switches subgroups in the panel, and the camera moves onto what that subgroup changes. A handle or slider row the user selects hides every other handle and dot until it is let go (a click on empty space, Esc, another subgroup or key). Handles that sit close together on screen go into separate subgroups, so they never cover each other: two knobs a finger apart, two angles on one arc, two distances along one ray. The board names handles that do in the panel and logs a `[poses]` warning.
 
 ```csharp
 var top = b.Key("top", "Top of the swing");

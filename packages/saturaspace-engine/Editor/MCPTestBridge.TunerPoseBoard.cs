@@ -312,21 +312,28 @@ public static partial class MCPTestBridge
         catch { return null; }
     }
 
-    static string PoseHolding(SaturaPoseBoard b) => b.Hold == null ? _poseManualHold : b.Holding != null ? PoseCall(b.Holding) : _poseAsked;
+    static bool PoseManual(SaturaPoseBoard b) => b.Hold == null || (!Application.isPlaying && b.Apply != null);
+
+    static string PoseHolding(SaturaPoseBoard b) => PoseManual(b) ? _poseManualHold : b.Holding != null ? PoseCall(b.Holding) : _poseAsked;
 
     static void PoseAskHold(SaturaPoseBoard b, string key)
     {
         _poseAsked = string.IsNullOrEmpty(key) ? null : key;
+        if (b != null && PoseManual(b) && _poseAsked == null) _poseManualHold = null;
         if (b != null && b.Hold != null) b.Hold(_poseAsked);
     }
 
-    static string PoseHeldOn(SaturaPoseBoard b) => b.Hold != null ? PoseCall(b.HeldOn) : _poseManualHold;
+    static string PoseHeldOn(SaturaPoseBoard b) => PoseManual(b) ? _poseManualHold : PoseCall(b.HeldOn);
 
     static bool PoseEditable(SaturaPoseBoard b)
     {
         if (b == null) return false;
-        if (b.Hold == null) return true;
-        return !string.IsNullOrEmpty(_poseKey) && PoseHeldOn(b) == _poseKey;
+        if (PoseManual(b)) return true;
+        var on = PoseHeldOn(b);
+        if (string.IsNullOrEmpty(_poseKey) || on == null) return false;
+        if (on == _poseKey) return true;
+        var g = PoseGroupNow(b);
+        return g != null && g.Handles.Any(h => PoseMoment(b, h) == on);
     }
 
     static string PoseGroupMemo(SaturaPoseBoard b) => (b.Staging != null ? b.Staging.name : "") + "/" + b.Variant + "/" + _poseKey;
@@ -465,6 +472,7 @@ public static partial class MCPTestBridge
         if (_poseTouched.Count == 0 && _poseBoard == null) return;
         PoseSettle(_poseTouched.ToArray());
         PoseInvalidate(true);
+        PoseReapply(PoseBoardNow());
         PoseRedraw();
     }
 
@@ -503,6 +511,7 @@ public static partial class MCPTestBridge
         if (h == null || h.Set == null) return "this handle cannot be set";
         var owners = PoseLive(h.Owners);
         PoseBefore(owners, gesture, h.Label);
+        PoseWatchBegin(b, h, gesture);
         string error = null;
         try { h.Set(value); }
         catch (Exception e)
@@ -511,6 +520,7 @@ public static partial class MCPTestBridge
             error = h.Label + ": " + inner.Message;
         }
         PoseTouch(owners);
+        PoseReapply(b);
         return error;
     }
 
@@ -610,10 +620,11 @@ public static partial class MCPTestBridge
 
     static string PoseHoldAt(SaturaPoseBoard b, string key)
     {
-        if (b.Hold == null)
+        if (PoseManual(b))
         {
             _poseManualHold = key;
             PoseApplyShots(b, key);
+            PoseReapply(b);
             return null;
         }
         try { PoseAskHold(b, key); }
@@ -652,6 +663,7 @@ public static partial class MCPTestBridge
             return true;
         }
         string err;
+        _poseReply = null;
         try { err = PoseOp(a); }
         catch (Exception e)
         {
@@ -662,7 +674,8 @@ public static partial class MCPTestBridge
         PoseRemember();
         _poseAt[s.Name] = 0;
         PoseRedraw();
-        TunerResult(from, id, err, null);
+        TunerResult(from, id, err, err == null && _poseReply != null ? "\"data\":" + _poseReply : null);
+        _poseReply = null;
         return true;
     }
 
@@ -730,6 +743,7 @@ public static partial class MCPTestBridge
         {
             case "variant":
             {
+                PoseGizmos.Deselect();
                 PoseAskHold(b, null);
                 _poseManualHold = null;
                 if (b.OnVariant != null) b.OnVariant(Mathf.Clamp(a.index, 0, Math.Max(0, b.Variants.Count - 1)));
@@ -737,9 +751,28 @@ public static partial class MCPTestBridge
                 var next = PoseBoardNow();
                 return next != null && Application.isPlaying && PoseScenario(next) != null ? PoseRun(next) : null;
             }
+            case "select":
+            {
+                if (string.IsNullOrEmpty(a.id))
+                {
+                    PoseGizmos.Deselect();
+                    return null;
+                }
+                var sh = PoseHandle(b, a.id);
+                if (sh == null) return "no handle '" + a.id + "'";
+                PoseGizmos.Select(sh.Id, sh.Slider || sh.Box);
+                return null;
+            }
             case "key":
-                return PoseSelectKey(b, a.key ?? "", true);
+            {
+                PoseGizmos.Deselect();
+                var err = PoseSelectKey(b, a.key ?? "", true);
+                var opened = b.Find(a.key ?? "");
+                if (err == null && opened != null && (!opened.Holdable || PoseHolding(b) == opened.Id)) _poseReply = PoseFocusJson(b, a.session);
+                return err;
+            }
             case "group":
+                PoseGizmos.Deselect();
                 if (PoseGroupNow(b) == null || _poseGroup != a.group)
                 {
                     var key = b.Find(_poseKey);
@@ -747,7 +780,10 @@ public static partial class MCPTestBridge
                     _poseGroup = a.group;
                     _poseGroups[PoseGroupMemo(b)] = a.group;
                 }
+                _poseReply = PoseFocusJson(b, a.session);
                 return null;
+            case "check":
+                return PoseCheckStart(b, a.key);
             case "play":
             {
                 PoseAskHold(b, null);
@@ -781,12 +817,12 @@ public static partial class MCPTestBridge
                 var h = PoseHandle(b, a.id);
                 if (h == null) return "no handle '" + a.id + "'";
                 float v = h.Kind == SaturaPoseKind.Toggle ? a.value : Mathf.Clamp(a.value, h.Min, h.Max);
-                var err = PoseSet(b, h, h.Kind == SaturaPoseKind.Toggle ? (object)(v > 0.5f) : v, string.IsNullOrEmpty(a.gesture) ? PoseNewGesture() : a.gesture);
-                if (err == null && (a.flag || !h.Box))
-                {
-                    PoseChanged(h, a.flag);
-                    if (a.flag && h.Box && h.Changed == null && b.Replay != null && PoseHolding(b) != null && PoseRunning(b)) b.Replay();
-                }
+                var gesture = string.IsNullOrEmpty(a.gesture) ? PoseNewGesture() : a.gesture;
+                PoseWatchNext(h, gesture);
+                PoseShowMoment(b, h, a.flag);
+                var err = PoseSet(b, h, h.Kind == SaturaPoseKind.Toggle ? (object)(v > 0.5f) : v, gesture);
+                if (err == null && (a.flag || !h.Box)) PoseChanged(h, a.flag);
+                if (err == null && a.flag) PoseShowMotion(b, h);
                 return err;
             }
             case "act":
@@ -863,6 +899,7 @@ public static partial class MCPTestBridge
         sb.Append(",\"hint\":").Append(JStr(!string.IsNullOrEmpty(_poseHint) ? _poseHint : waits ? "Handles show while the subject holds on a key pose: click a key pose or press Hold." : ""));
         sb.Append(",\"error\":").Append(JStr(_poseError ?? ""));
         sb.Append(",\"speed\":").Append(PoseNum(playing ? Time.timeScale : 1f));
+        PoseLiveJson(sb);
         sb.Append(",\"crowd\":[");
         for (int i = 0; i < _poseCrowd.Count; i++)
         {

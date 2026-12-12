@@ -11,6 +11,12 @@ using UnityEngine.Rendering;
 public static partial class MCPTestBridge
 {
     static bool _poseSceneOn;
+    static readonly Dictionary<string, Vector2> _poseKnobs = new Dictionary<string, Vector2>();
+    static string _poseSliderSel;
+    static readonly List<string> _poseDrawn = new List<string>();
+    static int _poseDrawnDots;
+
+    static string PoseSelectedId() => _poseSliderSel ?? PoseGizmos.Selected;
 
     static bool PoseSceneWanted(TunerSession s)
     {
@@ -125,6 +131,24 @@ public static partial class MCPTestBridge
         static FieldInfo previousNearest;
         static bool previousLooked;
         const int ControlId = 0x5C0051A1;
+
+        public static string Selected => selId;
+
+        public static void Deselect()
+        {
+            if (selId == null && _poseSliderSel == null) return;
+            selId = null;
+            _poseSliderSel = null;
+            drag = null;
+            _poseSent.Clear();
+        }
+
+        public static void Select(string id, bool slider)
+        {
+            selId = slider ? null : id;
+            _poseSliderSel = slider ? id : null;
+            _poseSent.Clear();
+        }
 
         public static bool Hovered(out Vector3 at)
         {
@@ -373,14 +397,32 @@ public static partial class MCPTestBridge
                     fresh.Add(new Item { h = h, c = Palette[n++ % Palette.Length], tag = was != null ? was.tag : default(Rect), shown = was != null && was.shown, laid = was != null && was.laid, slot = was != null ? was.slot : 0 });
                 }
             }
+            if (_poseSliderSel != null) fresh.Clear();
+            else if (selId != null && fresh.Any(i => i.h.Id == selId)) fresh.RemoveAll(i => i.h.Id != selId);
             items.Clear();
             items.AddRange(fresh);
             if (drag != null && !items.Any(i => i.h.Id == drag.id)) drag = null;
             movers = items.Count(i => i.h.Kind == SaturaPoseKind.Point || i.h.Kind == SaturaPoseKind.Transform);
             foreach (var it in items) Place(it);
+            _poseKnobs.Clear();
+            foreach (var it in items)
+            {
+                var knob = it.parts.FirstOrDefault(x => x.name == "main") ?? it.parts.FirstOrDefault();
+                if (!it.ok || knob == null) continue;
+                var g = HandleUtility.WorldToGUIPoint(knob.at);
+                _poseKnobs[it.h.Id] = new Vector2(g.x / Mathf.Max(1f, viewW), g.y / Mathf.Max(1f, viewH));
+            }
             LayoutTags();
             Spots(editable ? board.Find(_poseKey) : null);
             Crowd(group);
+            var drawn = items.Select(i => i.h.Id).ToList();
+            if (!drawn.SequenceEqual(_poseDrawn) || spots.Count != _poseDrawnDots)
+            {
+                _poseDrawn.Clear();
+                _poseDrawn.AddRange(drawn);
+                _poseDrawnDots = spots.Count;
+                _poseSent.Clear();
+            }
 
             if (board != null && !editable && PoseRunning(board))
             {
@@ -471,6 +513,8 @@ public static partial class MCPTestBridge
                 foreach (var h in g.Handles)
                 {
                     if (!h.Slider || h.Frame == null) continue;
+                    if (selId != null && items.Any(i => i.h.Id == selId)) continue;
+                    if (_poseSliderSel != null && h.Id != _poseSliderSel) continue;
                     Vector3 at;
                     try { at = h.Frame().Origin; }
                     catch (Exception) { continue; }
@@ -1271,6 +1315,8 @@ public static partial class MCPTestBridge
 
         static void Put(Item it, object value, string gesture)
         {
+            PoseWatchNext(it.h, gesture);
+            PoseShowMoment(board, it.h, false);
             var err = PoseSet(board, it.h, value, gesture);
             if (err != null) _poseError = err;
             it.val = value;
@@ -1382,6 +1428,11 @@ public static partial class MCPTestBridge
         {
             switch (ev.type)
             {
+                case EventType.KeyDown:
+                    if (ev.keyCode != KeyCode.Escape || (selId == null && _poseSliderSel == null)) break;
+                    Deselect();
+                    ev.Use();
+                    break;
                 case EventType.MouseDown:
                     if (ev.button != 0) break;
                     if (dotHover != null)
@@ -1394,6 +1445,8 @@ public static partial class MCPTestBridge
                         break;
                     }
                     selId = hover != null ? hover.h.Id : null;
+                    _poseSliderSel = null;
+                    _poseSent.Clear();
                     if (hover == null) break;
                     if (hoverPart != "tag")
                     {
@@ -1423,7 +1476,11 @@ public static partial class MCPTestBridge
                     if (drag == null) break;
                     var done = items.FirstOrDefault(i => i.h.Id == drag.id);
                     Release();
-                    if (done != null) PoseChanged(done.h, true);
+                    if (done != null)
+                    {
+                        PoseChanged(done.h, true);
+                        PoseShowMotion(board, done.h);
+                    }
                     ev.Use();
                     break;
             }
