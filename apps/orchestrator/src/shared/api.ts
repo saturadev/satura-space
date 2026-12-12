@@ -1087,6 +1087,7 @@ export interface PreloadApi {
     newPairCode: () => Promise<string | null>
     pairInfo: () => Promise<RemotePairInfo | null>
     setEnabled: (on: boolean) => Promise<RemoteStatus>
+    setRelay: (url: string) => Promise<RemoteStatus>
     usage: () => Promise<RemoteAccountUsage>
     onPhones: (cb: (status: RemoteStatus) => void) => () => void
     pairedPhones: () => Promise<RemotePairedPhone[]>

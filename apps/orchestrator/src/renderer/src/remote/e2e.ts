@@ -177,6 +177,10 @@ export async function loadIdentity(hostId: string, make: boolean): Promise<Phone
   return stored
 }
 
+export async function saveIdentity(hostId: string, identity: PhoneIdentity): Promise<void> {
+  await idb('readwrite', (s) => s.put(identity, identityKey(hostId)))
+}
+
 export async function loadPairing(hostId: string): Promise<PhonePairing | null> {
   const p = await idb<PhonePairing>('readonly', (s) => s.get(pairingKey(hostId)))
   return validPairing(p) && p.hostId === hostId ? p : null

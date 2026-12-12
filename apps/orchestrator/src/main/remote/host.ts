@@ -1,6 +1,5 @@
 import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
-import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createPrivateKey, randomBytes, sign } from 'node:crypto'
 import { homedir, hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import type { RateLimitWindow, UsageRemaining, UsageSnapshot, WindowSession } from '@shared/api'
@@ -21,6 +20,7 @@ import {
   type RemotePairInfo,
   type RemotePresence,
   type RemoteRpc,
+  type RemoteSibling,
   type RpcKind,
   type RemoteStatus,
   type RemoteStoreAction
@@ -53,34 +53,15 @@ import type { RvIceServer } from '@shared/remote-video'
 import { deviceKind, shortUserAgent } from '@shared/user-agent'
 import { isIP } from 'node:net'
 import { E2E_SESSION_HARD_MS, E2eError, isHello, readFrame, type E2eHello } from '@shared/remote-e2e'
-import { checkPairProof, isMacKey, macCommit, newMacKey, startHostHandshake, type HostE2eSession, type HostHandshake, type MacE2eKey } from './e2e-host'
+import { checkPairProof, macCommit, startHostHandshake, type HostE2eSession, type HostHandshake, type MacE2eKey } from './e2e-host'
 import { configurePhonePush, onPushResult, phonePushInvoke, type StoredPush } from './phone-push'
 import { configurePhoneProjects, phoneProjectsInvoke } from './phone-projects'
 import { hostKind } from './host-kind'
 import { attachChunk } from './phone-attach'
-import { openText, sealText } from './host-seal'
+import { hostFilePath, hostIdOfApp, keyOfApp, loadMachine, normalizeRelay, relaySetting, renewKeys, rereadMachine, saveRelaySetting, thisApp, updateMachine, watchMachine, type HostKey, type MachineFile, type PairedPhone } from './machine'
 import { cleanRestorePrompts, describeRestorePrompts, type ClaudeRestorePromptState } from '@shared/claude-sessions'
 
-interface PairedPhone {
-  phoneId: string
-  pub?: string
-  pairedAt: number
-  ua?: string
-  device?: string
-  pairedEmail?: string
-  pairedFrom?: RemotePlace
-  email?: string
-  lastSeenAt?: number
-  lastFrom?: RemotePlace
-  push?: StoredPush
-}
-
-interface HostKey {
-  x: string
-  d: string
-}
-
-interface HostFile {
+interface HostView {
   hostId: string
   key: HostKey
   e2e: MacE2eKey
@@ -120,7 +101,6 @@ type RelayInbound =
 const SKIPPED_EVENTS = new Set(['pty:data', 'pty:sizeOwner', 'pty:focusAgent', 'tuner:frame', 'unity:sharedFrame', 'agent-exec:request', 'app:quit-requested', 'app:quit-dismissed', 'usage:changed'])
 const SKIPPED_EVENT_PREFIXES = ['gpu:', 'video:', 'remote:']
 const PAIR_CODE_TTL_MS = 10 * 60_000
-const HOST_ID_LENGTH = 16
 const STORE_ACTION_TIMEOUT_MS = 5000
 const RECONNECT_MIN_MS = 1000
 const PRODUCTION_RELAY_URL = 'wss://relay.saturaspace.com/ws'
@@ -143,6 +123,9 @@ const PAIR_SECRET_BYTES = 8
 const PAIR_FAILS_MAX = 3
 const HANDSHAKE_MS = 15_000
 const VIDEO_GRANT_MS = 10_000
+const RELAY_ANSWER_MS = 10_000
+const APP_SEEN_EVERY_MS = 3_600_000
+const SIBLINGS_MAX = 16
 
 type PhoneHello = Extract<RelayInbound, { t: 'phone-hello' }>
 
@@ -188,7 +171,10 @@ let relayWeb: string | null = null
 let connected = false
 let reconnectMs = RECONNECT_MIN_MS
 let reconnectTimer: NodeJS.Timeout | null = null
-let hostFile: HostFile | null = null
+let machine: MachineFile | null = null
+let myPush: Record<string, StoredPush> = {}
+let relayError: string | null = null
+let relayAnswer: NodeJS.Timeout | null = null
 let lastPairCode: string | null = null
 let nextStoreReq = 1
 let started = false
@@ -232,40 +218,120 @@ function log(line: string): void {
   console.log(`[remote] ${line}`)
 }
 
-function hostFilePath(): string {
-  return join(app.getPath('userData'), 'remote-host.json')
+function machineFile(): MachineFile {
+  if (machine) return machine
+  machine = loadMachine(join(app.getPath('userData'), 'remote-host.json'), log)
+  myPush = { ...(machine.apps[thisApp()]?.push ?? {}) }
+  return machine
 }
 
-function hostIdForKey(x: string): string {
-  return createHash('sha256').update(Buffer.from(x, 'base64url')).digest('hex').slice(0, HOST_ID_LENGTH)
+function loadHostFile(): HostView {
+  const f = machineFile()
+  const me = thisApp()
+  return { hostId: hostIdOfApp(f, me), key: keyOfApp(f, me), e2e: f.e2e, phones: f.phones, ...(f.enabled !== undefined ? { enabled: f.enabled } : {}) }
 }
 
-function newHostKey(): HostKey {
-  const jwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' })
-  return { x: String(jwk.x), d: String(jwk.d) }
+function applyMachine(next: MachineFile, why: string): { kicked: number; video: boolean } {
+  const before = machine ? loadHostFile() : null
+  machine = next
+  const after = loadHostFile()
+  const out = { kicked: 0, video: false }
+  if (!before) return out
+  const keep = new Set(after.phones.map((p) => p.phoneId))
+  for (const id of Object.keys(myPush)) if (!keep.has(id)) delete myPush[id]
+  const gone = before.phones.map((p) => p.phoneId).filter((id) => !keep.has(id))
+  if (gone.length) {
+    Object.assign(out, dropLive(new Set(gone)))
+    log(`removed ${gone.length} paired phone(s) ${gone.join(', ')} (${why}), closed ${out.kicked} live session(s)${out.video ? ' and its video session' : ''}; their pinned keys are deleted and can't connect again`)
+  }
+  const added = after.phones.filter((p) => !before.phones.some((b) => b.phoneId === p.phoneId)).map((p) => p.phoneId)
+  if (before.hostId !== after.hostId) {
+    log(`this app's host id is now ${after.hostId} (${why}): new keys for every Satura on this computer, phones pair again`)
+    dropAsksOf(null, 'this computer got new keys')
+    if (relayUrl) {
+      disconnectRelay()
+      connect()
+    }
+  }
+  if (before.enabled !== after.enabled) applyRelay(why)
+  if (gone.length || added.length || before.hostId !== after.hostId) notifyPaired()
+  notifyWindows()
+  return out
 }
 
-function isHostKey(k: unknown): k is HostKey {
-  const key = k as Partial<HostKey> | null
-  return typeof key?.x === 'string' && typeof key.d === 'string' && key.x.length === 43 && key.d.length === 43
-}
-
-function loadHostFile(): HostFile {
-  if (hostFile) return hostFile
-  let raw: Partial<HostFile> | null = null
+function changeMachine(change: (f: MachineFile) => void, why: string): { kicked: number; video: boolean } {
+  let next: MachineFile
   try {
-    raw = JSON.parse(openText(String((JSON.parse(readFileSync(hostFilePath(), 'utf8')) as { sealed?: unknown }).sealed))) as Partial<HostFile>
-  } catch {
+    next = updateMachine(machineFile(), change)
+  } catch (e) {
+    log(`could not save ${hostFilePath()}: ${(e as Error).message}`)
+    next = structuredClone(machineFile())
+    change(next)
   }
-  if (raw && isHostKey(raw.key) && raw.hostId === hostIdForKey(raw.key.x) && isMacKey(raw.e2e)) {
-    hostFile = { hostId: raw.hostId, key: raw.key, e2e: raw.e2e, phones: Array.isArray(raw.phones) ? raw.phones : [], ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}) }
-    return hostFile
+  return applyMachine(next, why)
+}
+
+function machineChanged(): void {
+  if (!machine) return
+  const next = rereadMachine()
+  if (next) applyMachine(next, 'changed by another Satura on this computer')
+}
+
+function touchApp(force = false): void {
+  const a = machineFile().apps[thisApp()]
+  const name = desktopName()
+  if (!force && a && a.name === name && a.relay === relayUrl && Date.now() - a.seenAt < APP_SEEN_EVERY_MS) return
+  changeMachine((f) => {
+    f.apps[thisApp()] = { ...f.apps[thisApp()], name, seenAt: Date.now(), relay: relayUrl }
+  }, 'this app started or changed its relay')
+}
+
+function siblings(): RemoteSibling[] {
+  const f = machineFile()
+  const me = thisApp()
+  const mine = hostIdOfApp(f, me)
+  return Object.entries(f.apps)
+    .filter(([name]) => name !== me)
+    .sort((a, b) => b[1].seenAt - a[1].seenAt)
+    .map(([name, a]) => ({ hostId: hostIdOfApp(f, name), name: a.name, seenAt: a.seenAt, relay: !a.relay || a.relay === relayUrl ? null : a.relay }))
+    .filter((s) => s.hostId !== mine)
+    .slice(0, SIBLINGS_MAX)
+}
+
+export function machineReport(): Record<string, unknown> {
+  const f = machineFile()
+  return {
+    file: hostFilePath(),
+    app: thisApp(),
+    hostId: loadHostFile().hostId,
+    adopted: f.adopted?.app ?? null,
+    enabled: f.enabled ?? null,
+    phones: f.phones.map((p) => p.phoneId),
+    apps: Object.entries(f.apps).map(([name, a]) => ({ app: name, hostId: hostIdOfApp(f, name), name: a.name, seenAt: a.seenAt, relay: a.relay, push: Object.keys(a.push ?? {}).length })),
+    siblings: siblings()
   }
-  const key = newHostKey()
-  hostFile = { hostId: hostIdForKey(key.x), key, e2e: newMacKey(), phones: [] }
-  log(`made host id ${hostFile.hostId} and this desktop's end-to-end key${existsSync(hostFilePath()) ? ', the old host file could not be opened' : ''}`)
-  saveHostFile()
-  return hostFile
+}
+
+function pushRecord(p: PairedPhone): { phoneId: string; device?: string; push?: StoredPush } {
+  return {
+    phoneId: p.phoneId,
+    ...(p.device ? { device: p.device } : {}),
+    get push(): StoredPush | undefined {
+      return myPush[p.phoneId]
+    },
+    set push(v: StoredPush | undefined) {
+      if (v) myPush[p.phoneId] = v
+      else delete myPush[p.phoneId]
+    }
+  }
+}
+
+function savePush(): void {
+  changeMachine((f) => {
+    const a = (f.apps[thisApp()] ??= { name: desktopName(), seenAt: Date.now(), relay: relayUrl })
+    if (Object.keys(myPush).length) a.push = { ...myPush }
+    else delete a.push
+  }, 'notification sign-up changed')
 }
 
 function hostProof(nonce: string): string {
@@ -274,19 +340,12 @@ function hostProof(nonce: string): string {
   return sign(null, Buffer.from(`satura-relay-host:${nonce}:${file.hostId}`), key).toString('base64url')
 }
 
-function saveHostFile(): void {
-  if (!hostFile) return
-  try {
-    writeFileSync(hostFilePath(), JSON.stringify({ sealed: sealText(JSON.stringify(hostFile)) }), { mode: 0o600 })
-    chmodSync(hostFilePath(), 0o600)
-  } catch (e) {
-    log(`could not save ${hostFilePath()}: ${(e as Error).message}`)
-  }
-}
-
 function desktopName(): string {
-  const dev = process.env.SATURA_DEV_INSTANCE ? process.env.SATURA_REMOTE_HOST_NAME?.trim().slice(0, 60) : ''
-  return dev || hostname()
+  const instance = process.env.SATURA_DEV_INSTANCE?.trim()
+  const named = instance ? process.env.SATURA_REMOTE_HOST_NAME?.trim().slice(0, 60) : ''
+  if (named) return named
+  if (instance) return `${hostname()} (${instance.slice(0, 40)})`
+  return app.isPackaged ? hostname() : `${hostname()} (dev)`
 }
 
 function envRelayUrl(): string | undefined {
@@ -304,30 +363,44 @@ function resolveRelayUrl(): string | null {
   if (!remoteEnabled()) return null
   const env = envRelayUrl()
   if (env) return env
-  const setting = loadState().settings?.remoteRelayUrl?.trim()
-  if (setting) return setting
-  return PRODUCTION_RELAY_URL
+  return relaySetting() || PRODUCTION_RELAY_URL
 }
 
-export function setRemoteEnabled(on: boolean): RemoteStatus {
-  const file = loadHostFile()
-  if (file.enabled !== on) {
-    file.enabled = on
-    saveHostFile()
-  }
+function applyRelay(why: string): void {
+  if (!started) return
   const next = resolveRelayUrl()
   if (next !== relayUrl) {
     disconnectRelay()
     relayUrl = next
     if (relayUrl) {
-      log(`connecting to relay ${relayUrl}`)
+      log(`connecting to relay ${relayUrl} (${why})`)
       connect()
     } else {
-      log('relay disabled')
+      log(`relay disabled (${why})`)
       if (remoteVideo.endOwnedBy(new Set(phoneOfCid.keys()), 'Satura Remote was turned off')) log('closed the phone video session')
     }
+    touchApp()
   }
   notifyWindows()
+}
+
+export function setRemoteEnabled(on: boolean): RemoteStatus {
+  if (loadHostFile().enabled !== on) changeMachine((f) => {
+    f.enabled = on
+  }, on ? 'Satura Remote turned on' : 'Satura Remote turned off')
+  applyRelay(on ? 'Satura Remote turned on' : 'Satura Remote turned off')
+  return status()
+}
+
+export function setRelaySetting(input: string): RemoteStatus {
+  const n = normalizeRelay(input)
+  if ('error' in n) throw new Error(n.error)
+  const url = n.url === PRODUCTION_RELAY_URL ? '' : n.url
+  if (url !== relaySetting()) {
+    saveRelaySetting(url)
+    log(`relay setting for every Satura on this computer: ${url || `hosted (${PRODUCTION_RELAY_URL})`}${envRelayUrl() ? `, this app keeps SATURA_RELAY_URL=${envRelayUrl()}` : ''}`)
+  }
+  applyRelay('the relay setting changed')
   return status()
 }
 
@@ -364,12 +437,31 @@ function webOrigin(raw: string | undefined | null): string | null {
   }
 }
 
+function relayOwnWeb(): string | null {
+  try {
+    const u = new URL(relayUrl ?? '')
+    u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:'
+    return u.origin
+  } catch {
+    return null
+  }
+}
+
+function linkRelay(): string | null {
+  if (!relayUrl || relayUrl === PRODUCTION_RELAY_URL) return null
+  const web = phoneRelayUrl()
+  if (!web || web === relayOwnWeb()) return null
+  if (envRelayUrl() && !relayWeb && !webOrigin(process.env.SATURA_RELAY_PUBLIC_URL)) return null
+  return relayUrl
+}
+
 export function phoneRelayUrl(): string | null {
   const explicit = webOrigin(process.env.SATURA_RELAY_PUBLIC_URL)
   if (explicit) return explicit
   if (relayUrl === PRODUCTION_RELAY_URL) return PHONE_WEB
   if (relayWeb) return relayWeb
   if (!relayUrl) return null
+  if (!envRelayUrl()) return PHONE_WEB
   try {
     const u = new URL(relayUrl)
     u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:'
@@ -381,7 +473,8 @@ export function phoneRelayUrl(): string | null {
 }
 
 export function pairLink(code: string): string {
-  return `${phoneRelayUrl() ?? ''}/m/#pair=${encodeURIComponent(`${code}:${macCommit(loadHostFile().e2e)}`).replace(/%3A/gi, ':')}`
+  const relay = linkRelay()
+  return `${phoneRelayUrl() ?? ''}/m/#pair=${encodeURIComponent(`${code}:${macCommit(loadHostFile().e2e)}`).replace(/%3A/gi, ':')}${relay ? `&relay=${encodeURIComponent(relay)}` : ''}`
 }
 
 export function pairInfo(): RemotePairInfo | null {
@@ -847,7 +940,8 @@ async function remoteInvoke(ch: string, args: unknown[]): Promise<unknown> {
       session: mirrorSession(),
       phoneLogs: process.env.SATURA_REMOTE_PHONE_LOGS === 'all' ? 'all' : 'errors',
       kind: await hostKind(),
-      restorePrompts: mirrorRestorePrompts()
+      restorePrompts: mirrorRestorePrompts(),
+      siblings: siblings()
     }
     return hello
   }
@@ -1104,11 +1198,12 @@ function pairingFacts(m: Extract<RelayInbound, { t: 'phone-hello' }>, at: number
   return { ...seenFacts(m, at), ...(email ? { pairedEmail: email } : {}), ...(place ? { pairedFrom: place } : {}) }
 }
 
-function noteSeen(phoneId: string, at: number): boolean {
-  const known = hostFile?.phones.find((p) => p.phoneId === phoneId)
-  if (!known) return false
-  known.lastSeenAt = at
-  return true
+function noteSeen(ids: string[], at: number): void {
+  const known = new Set(ids.filter((id) => machine?.phones.some((p) => p.phoneId === id)))
+  if (!known.size) return
+  changeMachine((f) => {
+    for (const p of f.phones) if (known.has(p.phoneId)) p.lastSeenAt = at
+  }, 'a phone left')
 }
 
 function liveSessions(phoneId: string): Phone[] {
@@ -1148,11 +1243,16 @@ export function forgetPaired(ids: string[] | 'all', why: string): RemoteForgetRe
   const file = loadHostFile()
   const drop = new Set(ids === 'all' ? file.phones.map((p) => p.phoneId) : ids)
   const removed = file.phones.filter((p) => drop.has(p.phoneId)).map((p) => p.phoneId)
-  if (removed.length) {
-    if (file.enabled === undefined) file.enabled = file.phones.length > 0
-    file.phones = file.phones.filter((p) => !drop.has(p.phoneId))
-    saveHostFile()
-  }
+  const r = removed.length
+    ? changeMachine((f) => {
+        if (f.enabled === undefined) f.enabled = f.phones.length > 0
+        f.phones = f.phones.filter((p) => !drop.has(p.phoneId))
+      }, `${why}, for every Satura on this computer`)
+    : dropLive(drop)
+  return { removed, kicked: r.kicked, phones: pairedPhones() }
+}
+
+function dropLive(drop: Set<string>): { kicked: number; video: boolean } {
   let kicked = 0
   const cids = new Set<string>()
   for (const p of [...phones.values()]) {
@@ -1174,34 +1274,22 @@ export function forgetPaired(ids: string[] | 'all', why: string): RemoteForgetRe
     phoneOfCid.delete(cid)
   }
   const video = cids.size > 0 && remoteVideo.endOwnedBy(cids, 'its phone was removed on the desktop')
-  if (removed.length || kicked) {
-    log(`removed ${removed.length} paired phone(s) ${removed.join(', ') || '-'} (${why}), closed ${kicked} live session(s)${video ? ' and its video session' : ''}; their pinned keys are deleted and can't connect again`)
-    notifyWindows()
-  }
-  return { removed, kicked, phones: pairedPhones() }
+  if (kicked) notifyWindows()
+  return { kicked, video }
 }
 
 export function newHostKeys(why: string): RemoteForgetResult {
-  const forgot = forgetPaired('all', why)
-  const file = loadHostFile()
-  const key = newHostKey()
-  file.hostId = hostIdForKey(key.x)
-  file.key = key
-  file.e2e = newMacKey()
-  file.phones = []
-  saveHostFile()
-  log(`made new keys for this desktop (${why}): host id ${file.hostId}, every phone pairs again with a new code`)
-  disconnectRelay()
-  connect()
-  notifyWindows()
-  notifyPaired()
-  return { ...forgot, phones: pairedPhones() }
+  const removed = loadHostFile().phones.map((p) => p.phoneId)
+  const r = changeMachine(renewKeys, why)
+  log(`made new keys for this computer (${why}): host id ${loadHostFile().hostId}, every Satura on this computer uses them and every phone pairs again with a new code`)
+  if (!relayUrl) notifyWindows()
+  return { removed, kicked: r.kicked, phones: pairedPhones() }
 }
 
 function forgetPhone(cid: string): Phone | undefined {
   const p = phones.get(cid)
   if (!p) return undefined
-  if (noteSeen(p.phoneId, Date.now())) saveHostFile()
+  noteSeen([p.phoneId], Date.now())
   p.connected = false
   p.e2e.close()
   for (const [k, v] of pendingVideo) if (v.phone === p) {
@@ -1337,8 +1425,11 @@ function onPhoneFinish(m: Extract<RelayInbound, { t: 'phone-hs' }>): void {
     session.close()
     return rejectPhone(m.cid, 'This phone is not paired with this desktop', 'unpaired')
   }
-  Object.assign(known, { ua: String(h.hello.ua ?? '').slice(0, 200), ...seenFacts(h.hello, Date.now()) })
-  saveHostFile()
+  const seen = { ua: String(h.hello.ua ?? '').slice(0, 200), ...seenFacts(h.hello, Date.now()) }
+  changeMachine((f) => {
+    const k = f.phones.find((p) => p.phoneId === known.phoneId)
+    if (k) Object.assign(k, seen)
+  }, 'a phone connected')
   admitPhone(h.hello, known.phoneId, session)
 }
 
@@ -1403,12 +1494,12 @@ export function answerPair(id: string, allow: boolean, why: string): RemotePairA
     a.session.close()
     return { ok: false, state: 'busy' }
   }
-  const file = loadHostFile()
   const now = Date.now()
   const ua = String(m.ua ?? '').slice(0, 200)
-  file.phones = file.phones.filter((p) => p.phoneId !== phoneId)
-  file.phones.push({ phoneId, pub: a.pub, pairedAt: now, ua, ...pairingFacts(m, now) })
-  saveHostFile()
+  changeMachine((f) => {
+    f.phones = f.phones.filter((p) => p.phoneId !== phoneId)
+    f.phones.push({ phoneId, pub: a.pub, pairedAt: now, ua, ...pairingFacts(m, now) })
+  }, 'a phone paired')
   log(`paired phone ${phoneId} (${ua}) from ${placeText(placeOfHello(m)) || 'an unknown place'}${helloEmail(m) ? ` as ${helloEmail(m)}` : ''}, allowed on the Mac (${why}); its public key is pinned`)
   admitPhone(m, phoneId, a.session)
   return { ok: true, state: 'allowed', phoneId }
@@ -1454,17 +1545,23 @@ function onMessage(text: string): void {
     return
   }
   if (m.t === 'refused') {
+    relayError = `The relay refused this computer: ${String(m.reason ?? 'no reason given').slice(0, 200)}`
+    notifyWindows()
     log(`relay refused this Mac: ${String(m.reason ?? 'no reason given').slice(0, 200)}`)
     reconnectMs = REFUSED_RECONNECT_MS
     return
   }
   if (m.t === 'welcome') {
     connected = true
+    relayError = null
+    if (relayAnswer) clearTimeout(relayAnswer)
+    relayAnswer = null
     reconnectMs = RECONNECT_MIN_MS
     relayWeb = webOrigin(m.web)
     if (relayUrl === PRODUCTION_RELAY_URL && relayWeb && relayWeb !== PHONE_WEB) log(`the relay asked phones to open ${relayWeb}, this desktop keeps ${PHONE_WEB} for the hosted relay`)
     log(`registered with relay ${relayUrl} as host ${loadHostFile().hostId}, phones open ${phoneRelayUrl() ?? '-'}/m/`)
     if (m.ping) watchRelay()
+    touchApp()
     notifyWindows()
     return
   }
@@ -1592,13 +1689,13 @@ function onVideoDeny(m: Extract<RelayInbound, { t: 'video-deny' }>): void {
 function dropPhones(): void {
   dropAsksOf(null, 'the relay link closed')
   const now = Date.now()
-  let seen = false
+  const seen: string[] = []
   for (const h of [...handshakes.keys()]) endHandshake(h)
   for (const v of pendingVideo.values()) clearTimeout(v.timer)
   pendingVideo.clear()
   videoGrants.clear()
   for (const p of phones.values()) {
-    seen = noteSeen(p.phoneId, now) || seen
+    seen.push(p.phoneId)
     p.connected = false
     p.e2e.close()
     p.link.reset()
@@ -1606,8 +1703,8 @@ function dropPhones(): void {
     releaseClient(p.cid, 'phones dropped')
     phoneLeft(p.cid)
   }
-  if (seen) saveHostFile()
   phones.clear()
+  noteSeen(seen, now)
   watchUsage(false)
   windowWaiters.clear()
   if (panels.clear()) pushPanel('the relay link closed')
@@ -1660,10 +1757,21 @@ function connect(): void {
   try {
     ws = new WebSocket(relayUrl)
   } catch (e) {
-    log(`bad relay url ${relayUrl}: ${(e as Error).message}`)
+    noteRelayError(`Bad relay address ${relayUrl}: ${(e as Error).message}`)
     return
   }
   socket = ws
+  if (relayAnswer) clearTimeout(relayAnswer)
+  relayAnswer = setTimeout(() => {
+    relayAnswer = null
+    if (socket !== ws || connected) return
+    noteRelayError(`No answer from the relay at ${relayUrl} in ${RELAY_ANSWER_MS / 1000} s`)
+    try {
+      ws.close()
+    } catch {
+    }
+    relayClosed(ws)
+  }, RELAY_ANSWER_MS)
   ws.onopen = () => {
     const file = loadHostFile()
     ws.send(encodeRemote({ t: 'hello', role: 'host', hostId: file.hostId, key: file.key.x, name: desktopName(), version: app.getVersion(), protocol: REMOTE_PROTOCOL, minPhone: REMOTE_PROTOCOL }))
@@ -1690,7 +1798,16 @@ function connect(): void {
     } else if (socket === ws && e.code === 1012) reconnectMs = RECONNECT_MIN_MS
     relayClosed(ws)
   }
-  ws.onerror = () => {}
+  ws.onerror = () => {
+    if (socket === ws && !connected) noteRelayError(`Can't reach the relay at ${relayUrl}`)
+  }
+}
+
+function noteRelayError(text: string): void {
+  if (relayError === text) return
+  relayError = text
+  log(text)
+  notifyWindows()
 }
 
 function relayClosed(ws: WebSocket): void {
@@ -1740,7 +1857,11 @@ export function status(): RemoteStatus {
     paired: loadHostFile().phones.length,
     pairCode: lastPairCode,
     phoneRelay: phoneRelayUrl(),
-    phoneApp: phoneAppCheck()
+    phoneApp: phoneAppCheck(),
+    relaySetting: relaySetting(),
+    relayEnv: envRelayUrl() ?? null,
+    relayError,
+    siblings: siblings().length
   }
 }
 
@@ -1797,6 +1918,10 @@ export function startRemoteHost(): void {
     if (fromPhone(event)) throw new Error(DESKTOP_ONLY)
     return answerPair(String(id ?? ''), allow === true, allow === true ? 'Allow pressed' : 'Deny pressed')
   })
+  ipcMain.handle('remote:setRelay', (event, url: string) => {
+    if (fromPhone(event)) throw new Error(DESKTOP_ONLY)
+    return setRelaySetting(String(url ?? ''))
+  })
   ipcMain.handle('remote:setEnabled', (event, on: boolean) => ((event.sender as unknown as { remote?: boolean }).remote ? status() : setRemoteEnabled(!!on)))
   ipcMain.handle('remote:presence', (event) => ((event.sender as unknown as { remote?: boolean }).remote ? true : presenceList()))
   ipcMain.handle('remote:phonePanel', () => phonePanel())
@@ -1847,8 +1972,8 @@ export function startRemoteHost(): void {
     log
   })
   configurePhonePush({
-    phones: () => loadHostFile().phones,
-    save: saveHostFile,
+    phones: () => loadHostFile().phones.map(pushRecord),
+    save: savePush,
     relay: (msg) => {
       if (!connected || !socket || socket.readyState !== WebSocket.OPEN) return false
       sendRelay(msg, 'push')
@@ -1880,7 +2005,10 @@ export function startRemoteHost(): void {
   turnFlush ??= setInterval(flushTurn, TURN_FLUSH_MS)
   turnFlush.unref()
   startPhoneWatch(phoneWatch)
+  watchMachine(machineChanged, () => applyRelay('the relay setting changed in another Satura on this computer'), log)
   relayUrl = resolveRelayUrl()
+  touchApp(true)
+  log(`this app is ${thisApp()} with host id ${loadHostFile().hostId}, keys shared through ${hostFilePath()}, ${siblings().length} other Satura app(s) on this computer`)
   if (!relayUrl) {
     log('relay disabled')
     return
@@ -1892,6 +2020,9 @@ export function startRemoteHost(): void {
 function disconnectRelay(keepCodes = false): void {
   if (reconnectTimer) clearTimeout(reconnectTimer)
   reconnectTimer = null
+  if (relayAnswer) clearTimeout(relayAnswer)
+  relayAnswer = null
+  relayError = null
   reconnectMs = RECONNECT_MIN_MS
   dropPhones()
   stopRelayWatch()

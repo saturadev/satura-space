@@ -741,6 +741,7 @@ export function createApi(t: IpcTransport, p: ApiPlatform): PreloadApi {
       newPairCode: () => t.invoke('remote:newPairCode'),
       pairInfo: () => t.invoke('remote:pairInfo'),
       setEnabled: (on) => t.invoke('remote:setEnabled', on),
+      setRelay: (url) => t.invoke('remote:setRelay', url),
       usage: () => t.invoke('remote:usage'),
       onPhones: (cb) => t.on('remote:phones', cb),
       pairedPhones: () => t.invoke('remote:pairedPhones'),

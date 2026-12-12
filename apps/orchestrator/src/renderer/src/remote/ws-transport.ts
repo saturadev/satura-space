@@ -6,12 +6,12 @@ import { deflateSync, inflateSync } from 'fflate'
 import { LinkPeer, LinkUnpacker, packLink, type LinkCodec, type LinkFrame, type LinkPeerDiag } from '@shared/remote-link'
 import { REMOTE_PROTOCOL } from '@shared/remote-version'
 import { E2E_SESSION_SOFT_MS, type E2eMode, type E2ePairCode } from '@shared/remote-e2e'
-import { askPersist, e2eUnsupported, forgetPairing, loadIdentity, loadPairing, savePairing, startPhoneHandshake, type PhoneE2eSession, type PhoneHandshake, type PhoneIdentity, type PhonePairing } from './e2e'
+import { askPersist, e2eUnsupported, forgetPairing, loadIdentity, loadPairing, saveIdentity, savePairing, startPhoneHandshake, type PhoneE2eSession, type PhoneHandshake, type PhoneIdentity, type PhonePairing } from './e2e'
 import { deviceKind } from '@shared/user-agent'
-import { clearPairFromUrl, pairCodeInUrl, readMark, writeMark } from './pair-marker'
-import { getMac, pathHostId, setLastPlace, updateMac } from './macs'
+import { clearPairFromUrl, pairCodeInUrl, pairRelayInUrl, readMark, writeMark } from './pair-marker'
+import { cleanRelayUrl, getMac, pathHostId, setLastPlace, updateMac, validHostId } from './macs'
 import { afterPaint, logTap, tapStartedAt } from './motion'
-import { dropTicket, goSignIn, loadConfig, loadTicket, ticketNow, type PhoneConfig } from './account'
+import { dropTicket, goSignIn, loadConfig, loadTicket, relayConfig, ticketNow, type PhoneConfig } from './account'
 
 export type ConnectionState = 'connecting' | 'online' | 'offline' | 'unpaired' | 'busy' | 'replaced' | 'signin' | 'denied' | 'away'
 export type RemoteAccess = 'local' | 'any'
@@ -141,6 +141,8 @@ let storeWaiting = false
 let lostKey = false
 let cryptoProblem = ''
 let phoneConfig: PhoneConfig | null = null
+let target: PhoneConfig | null = null
+let pairRelay = ''
 let configWaiting = false
 let fit: Fit | null = null
 let verifyFails = 0
@@ -148,7 +150,7 @@ let pairStopped = false
 let session: PhoneE2eSession | null = null
 let sessionWs: WebSocket | null = null
 let handshake: Handshake | null = null
-let pendingPair: { hostId: string; macPub: string; hostName: string } | null = null
+let pendingPair: { hostId: string; macPub: string; hostName: string; relay: string } | null = null
 let waitingAllow = 0
 let inbound: Promise<unknown> = Promise.resolve()
 let plainIgnored = 0
@@ -700,13 +702,13 @@ function emit(ch: string, args: unknown[]): void {
   }
 }
 
-function notePaired(p: { hostId: string; macPub: string; hostName: string }): void {
+function notePaired(p: { hostId: string; macPub: string; hostName: string; relay: string }): void {
   const id = identity
   if (!id) return
   const next: PhonePairing = { hostId: p.hostId, phoneId: id.phoneId, macPub: p.macPub, hostName: p.hostName, pairedAt: Date.now() }
   pairing = next
   lostKey = false
-  updateMac(next.hostId, { name: next.hostName, phoneId: next.phoneId, pairedAt: next.pairedAt, seenAt: next.pairedAt, removed: null })
+  updateMac(next.hostId, { name: next.hostName, phoneId: next.phoneId, pairedAt: next.pairedAt, seenAt: next.pairedAt, removed: null, relay: p.relay })
   setLastPlace(next.hostId)
   savePairing(next).then(
     () => console.info(`[remote] e2e: paired with ${next.hostId} as ${next.phoneId}, the Mac's key is pinned on this phone`),
@@ -797,7 +799,7 @@ async function onHandshake(ws: WebSocket, m: Record<string, any>): Promise<void>
     sessionWs = ws
     verifyFails = 0
     hostName = r.hostName
-    pendingPair = h.code ? { hostId: h.code.hostId, macPub: r.macPub, hostName: r.hostName } : null
+    pendingPair = h.code ? { hostId: h.code.hostId, macPub: r.macPub, hostName: r.hostName, relay: pairRelay } : null
     ws.send(encodeRemote({ t: 'hs', e2e: r.finish }))
     console.info(`[remote] e2e: verified ${r.hostName || 'the Mac'} (${h.mode === 'pair' ? `pairing code proven both ways${h.code?.commit ? ', key matches the QR code' : ''}` : 'pinned key'}), session keys set`)
   } catch (e) {
@@ -912,8 +914,8 @@ function onFrame(text: string, path: 'relay' | 'direct', sealed = false): void {
   }
   if (m.t === 'reject' && ACCOUNT_CODES.has(m.code)) {
     console.warn(`[remote] refused by the account gate (${m.code}): ${m.reason}`)
-    setState(m.code as ConnectionState, String(m.reason ?? ''))
-    if (m.code === 'signin') {
+    setState(m.code === 'signin' && !target?.account ? 'denied' : (m.code as ConnectionState), String(m.reason ?? ''))
+    if (m.code === 'signin' && target?.account) {
       if (ticketNow()) void dropTicket(`the relay refused it: ${m.reason}`)
       goSignIn(`the relay said: ${m.reason}`)
     }
@@ -1185,7 +1187,7 @@ async function sendHello(ws: WebSocket, code: E2ePairCode | null): Promise<void>
       hostId,
       ...(code ? { pairing: true } : {}),
       e2e: hs.hello,
-      ...(phoneConfig?.account && ticketNow() ? { ticket: ticketNow()!.raw } : {}),
+      ...(target?.account && ticketNow() ? { ticket: ticketNow()!.raw } : {}),
       installId: installId(),
       protocol: REMOTE_PROTOCOL,
       minHost: REMOTE_PROTOCOL,
@@ -1193,6 +1195,35 @@ async function sendHello(ws: WebSocket, code: E2ePairCode | null): Promise<void>
       device: deviceLabel()
     })
   )
+}
+
+export async function adoptSiblings(list: unknown): Promise<void> {
+  const id = identity
+  const mine = pairing
+  if (!id || !mine || !Array.isArray(list)) return
+  const myRelay = getMac(mine.hostId)?.relay ?? ''
+  const added: string[] = []
+  for (const raw of list.slice(0, 16)) {
+    const s = (raw ?? {}) as { hostId?: unknown; name?: unknown; seenAt?: unknown; relay?: unknown }
+    if (!validHostId(s.hostId) || s.hostId === mine.hostId) continue
+    const hostId = s.hostId
+    try {
+      const have = await loadPairing(hostId)
+      if (have && have.macPub !== mine.macPub) continue
+      const name = typeof s.name === 'string' ? s.name.slice(0, 120) : ''
+      if (!have) {
+        await saveIdentity(hostId, id)
+        await savePairing({ hostId, phoneId: id.phoneId, macPub: mine.macPub, hostName: name, pairedAt: Date.now() })
+        added.push(hostId)
+      }
+      const known = getMac(hostId)
+      const relay = s.relay === null || s.relay === undefined ? myRelay : cleanRelayUrl(s.relay)
+      updateMac(hostId, { name: name || known?.name || '', phoneId: id.phoneId, pairedAt: known?.pairedAt || Date.now(), seenAt: Math.max(known?.seenAt ?? 0, Number(s.seenAt) || 0), removed: null, relay })
+    } catch (e) {
+      console.warn(`[macs] couldn't add ${hostId}, another Satura on this desktop's computer: ${(e as Error).message}`)
+    }
+  }
+  if (added.length) console.info(`[macs] added ${added.length} other Satura app(s) on this desktop's computer without pairing: ${added.join(', ')}; they share its pinned key`)
 }
 
 export function stopConnecting(why: string): void {
@@ -1276,14 +1307,17 @@ export function connect(): void {
     location.replace(`/h/${code.hostId}/${location.hash}`)
     return
   }
-  if (phoneConfig.account && !ticketNow()) {
+  pairRelay = code ? pairRelayInUrl() : ''
+  target = relayConfig(phoneConfig, code ? pairRelay : getMac(pathHostId())?.relay)
+  if (target.account && !ticketNow()) {
     setState('signin', '')
     goSignIn('this phone has no ticket for the relay')
     return
   }
   fit = null
   startWatch()
-  const ws = new WebSocket(phoneConfig.relay)
+  if (target !== phoneConfig) console.info(`[remote] this desktop uses its own relay ${target.relay}`)
+  const ws = new WebSocket(target.relay)
   socket = ws
   welcomedWs = null
   stale = ''

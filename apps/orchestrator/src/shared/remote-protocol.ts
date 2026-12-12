@@ -33,6 +33,14 @@ export interface RemoteHello {
   phoneLogs?: RemotePhoneLogs
   kind: HostKind
   restorePrompts?: ClaudeRestorePromptState[]
+  siblings?: RemoteSibling[]
+}
+
+export interface RemoteSibling {
+  hostId: string
+  name: string
+  seenAt: number
+  relay: string | null
 }
 
 export type RemotePhoneLogs = 'errors' | 'all'
@@ -156,6 +164,10 @@ export interface RemoteStatus {
   pairCode: string | null
   phoneRelay: string | null
   phoneApp: PhoneAppCheck | null
+  relaySetting: string
+  relayEnv: string | null
+  relayError: string | null
+  siblings: number
 }
 
 export interface PhoneAppCheck {

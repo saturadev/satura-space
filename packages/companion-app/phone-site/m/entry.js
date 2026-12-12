@@ -132,8 +132,8 @@
       .finally(() => clearTimeout(timer))
   }
 
-  function relayHttp(path) {
-    const u = new URL(config.relay)
+  function relayHttp(path, relay) {
+    const u = new URL(relay || config.relay)
     u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:'
     return new URL(path, u).href
   }
@@ -302,7 +302,27 @@
     const { macs, last } = readMacs()
     const live = macs.filter((m) => !m.removed)
     const pick = live.find((m) => m.hostId === last) ?? live[0] ?? null
-    return pick ? { hostId: pick.hostId, hostName: pick.alias || pick.name || '', count: macs.length, last } : null
+    return pick ? { hostId: pick.hostId, hostName: pick.alias || pick.name || '', count: macs.length, last, relay: cleanRelay(pick.relay) } : null
+  }
+
+  function cleanRelay(raw) {
+    if (typeof raw !== 'string' || !raw || raw.length > 512) return ''
+    try {
+      const u = new URL(raw)
+      return /^wss?:$/.test(u.protocol) && !u.username && !u.password && !u.search && !u.hash ? u.href : ''
+    } catch {
+      return ''
+    }
+  }
+
+  function ownRelay(relay) {
+    return !!relay && relay !== config.relay
+  }
+
+  function needsAccount(linkRelay) {
+    if (ownRelay(linkRelay)) return false
+    const live = readMacs().macs.filter((m) => !m.removed)
+    return !live.length || live.some((m) => !ownRelay(cleanRelay(m.relay)))
   }
 
   function resume(paired) {
@@ -314,7 +334,8 @@
     }
     const ctl = new AbortController()
     const timer = setTimeout(() => ctl.abort(), RESUME_MS)
-    fetch(relayHttp(`presence?h=${last}`), { mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal, headers: ticket ? { authorization: `Bearer ${ticket.raw}` } : {} })
+    const relay = ownRelay(paired.relay) ? paired.relay : ''
+    fetch(relayHttp(`presence?h=${last}`, relay), { mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal, headers: ticket && !relay ? { authorization: `Bearer ${ticket.raw}` } : {} })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((body) => {
@@ -328,6 +349,14 @@
 
   function hashCode(hash) {
     return new URLSearchParams(String(hash || '').replace(/^#/, '')).get('pair')
+  }
+
+  function hashRelay(hash) {
+    return cleanRelay(new URLSearchParams(String(hash || '').replace(/^#/, '')).get('relay'))
+  }
+
+  function pairHash(code, relay) {
+    return `#pair=${encodeURIComponent(code).replace(/%3A/gi, ':')}${relay ? `&relay=${encodeURIComponent(relay)}` : ''}`
   }
 
   function setProblem(text) {
@@ -357,7 +386,7 @@
       try {
         const u = new URL(t)
         const code = hashCode(u.hash)
-        return code ? { code, origin: u.origin } : null
+        return code ? { code, origin: u.origin, relay: hashRelay(u.hash) } : null
       } catch {
         return null
       }
@@ -366,23 +395,23 @@
     return null
   }
 
-  function target(raw) {
+  function target(raw, relay) {
     const code = String(raw ?? '').replace(/\s+/g, '').toLowerCase()
     const i = code.indexOf(':')
     if (i < 0) return { error: TEXT.colon }
     const hostId = code.slice(0, i)
     if (!HOST_ID.test(hostId) || !CODE.test(code)) return { error: TEXT.shape }
-    return { code, url: `/h/${hostId}/#pair=${encodeURIComponent(code).replace(/%3A/gi, ':')}` }
+    return { code, url: `/h/${hostId}/${pairHash(code, relay)}` }
   }
 
-  function go(code, origin) {
+  function go(code, origin, relay) {
     if (origin && origin !== location.origin) {
       pending = true
       render()
-      location.replace(`${origin}/m/#pair=${encodeURIComponent(code).replace(/%3A/gi, ':')}`)
+      location.replace(`${origin}/m/${pairHash(code, relay)}`)
       return true
     }
-    const t = target(code)
+    const t = target(code, relay)
     if (t.error) {
       setProblem(t.error)
       return false
@@ -441,7 +470,7 @@
       setProblem(TEXT.foreign)
       return
     }
-    go(hit.code, hit.origin)
+    go(hit.code, hit.origin, hit.relay)
   }
 
   function decodeLoop(qr) {
@@ -702,7 +731,7 @@
     mirrorUrl()
     const code = hashCode(location.hash)
     if (!code || pending || root.dataset.screen !== 'pair') return
-    go((extract(code) ?? { code }).code)
+    go((extract(code) ?? { code }).code, null, hashRelay(location.hash))
   })
 
   async function start() {
@@ -737,7 +766,8 @@
         problem = "Signing in didn't finish. Try again."
       }
     }
-    if (config.account) {
+    const linkRelay = hashRelay(location.hash)
+    if (config.account && needsAccount(linkRelay)) {
       ticket = parseTicket(await ticketStore('readonly', (s) => s.get(TICKET_KEY)).catch(() => null))
       if (ticket) await dropClaim('this phone already has a ticket')
       else if (!problem) {
@@ -761,7 +791,8 @@
     if (code) {
       root.dataset.screen = 'pair'
       wirePairing(paired)
-      go((extract(code) ?? { code }).code)
+      if (ownRelay(linkRelay)) console.info(`[m] this desktop uses its own relay ${linkRelay}, no sign-in needed`)
+      go((extract(code) ?? { code }).code, null, linkRelay)
       return false
     }
     if (paired && !params.has('add') && !wantsInstall) {

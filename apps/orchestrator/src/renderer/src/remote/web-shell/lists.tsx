@@ -569,7 +569,7 @@ function SettingsTab() {
         ))}
       </Group>
       <Presence when={ask === 'rename' && mac}>{(m) => <RenameSheet mac={m} onClose={() => setAsk(null)} />}</Presence>
-      <Presence when={ask === 'remove'}>{() => <RemoveSheet mac={mac ?? { hostId: host, name, alias: '', phoneId: '', pairedAt: 0, seenAt: 0, hue: -1, removed: null, summary: null, kind: null }} onClose={() => setAsk(null)} onRemove={remove} />}</Presence>
+      <Presence when={ask === 'remove'}>{() => <RemoveSheet mac={mac ?? { hostId: host, name, alias: '', phoneId: '', pairedAt: 0, seenAt: 0, hue: -1, removed: null, summary: null, kind: null, relay: '' }} onClose={() => setAsk(null)} onRemove={remove} />}</Presence>
     </Page>
   )
 }

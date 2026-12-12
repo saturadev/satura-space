@@ -179,7 +179,7 @@ function setPrefs(phoneId: string, raw: unknown): PushState {
 function unregister(phoneId: string, why: string): PushState {
   const p = phoneRecord(phoneId)
   if (p?.push) {
-    delete p.push
+    p.push = undefined
     host?.save()
     outstanding.delete(phoneId)
     log(`phone ${phoneId} notifications off (${why})`)

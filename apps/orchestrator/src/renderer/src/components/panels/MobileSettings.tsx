@@ -264,6 +264,70 @@ function DesktopKeys({ onNewKeys }: { onNewKeys: () => void }) {
   )
 }
 
+function RelayField({ status }: { status: RemoteStatus | null }) {
+  const saved = status?.relaySetting ?? ''
+  const [text, setText] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => setText(saved), [saved])
+  const changed = text.trim() !== saved
+
+  const save = async (): Promise<void> => {
+    if (busy || !changed) return
+    setBusy(true)
+    setError(null)
+    try {
+      setText((await window.api.remote.setRelay(text)).relaySetting)
+    } catch (e) {
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const problem = status?.enabled && !status.connected && !status.relayEnv ? status.relayError : null
+  return (
+    <div className="space-y-1.5 border-t border-white/10 pt-3" data-remote-relay={saved || 'hosted'}>
+      <p className="text-sm text-ink">Relay</p>
+      <p className="text-xs text-ink-3">Phones reach this computer through a relay. Leave it empty for the hosted one or enter the address of your own. Every Satura on this computer uses it.</p>
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="relay.saturaspace.com"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          data-remote-relay-input
+          className="min-w-0 flex-1 rounded border border-white/10 bg-sunken px-2.5 py-1 font-mono text-xs text-ink placeholder:text-ink-4 focus:border-white/25 focus:outline-none"
+        />
+        {changed && (
+          <button
+            type="submit"
+            disabled={busy}
+            data-remote-relay-save
+            className="shrink-0 rounded-md border border-white/10 px-2.5 py-1 text-xs text-ink-2 hover:bg-white/10 hover:text-ink disabled:opacity-40"
+          >
+            {busy ? 'Saving' : 'Save'}
+          </button>
+        )}
+      </form>
+      {status?.relayEnv && <p className="text-xs text-ink-3">This app uses SATURA_RELAY_URL={status.relayEnv} instead.</p>}
+      {(error || problem) && (
+        <p className="text-xs text-err" data-remote-relay-error>
+          {error || problem}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function PairQr({ link }: { link: string }) {
   const { path, size } = useMemo(() => qrSvgPath(qrMatrix(link), 3), [link])
   return (
@@ -465,7 +529,9 @@ export function MobileSection() {
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <p className="text-sm font-medium text-ink">Scan with your phone</p>
             <ol className="list-decimal space-y-1 pl-4 text-xs text-ink-2">
-              <li>Open {webHost || 'Satura Remote'} on your phone and sign in.</li>
+              <li>
+                Open {webHost || 'Satura Remote'} on your phone{status?.relaySetting ? '' : ' and sign in'}.
+              </li>
               <li>Tap Scan code and point the camera here.</li>
               <li>Allow the phone here when Satura asks.</li>
             </ol>
@@ -510,6 +576,7 @@ export function MobileSection() {
         </div>
       )}
       {error && <p className="text-xs text-err">{error}</p>}
+      <RelayField status={status} />
       <DesktopKeys
         onNewKeys={() => {
           setPair(null)

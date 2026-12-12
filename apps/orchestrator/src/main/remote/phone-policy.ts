@@ -201,7 +201,7 @@ function vetPaths(ch: string, args: unknown[], ctx: PhoneCallContext): PhoneVerd
 }
 
 const PTY_BY_ID = new Set(['pty:spawn', 'pty:write', 'pty:resize', 'pty:kill'])
-const DESKTOP_ONLY_CHANNELS = new Set(['remote:pairedPhones', 'remote:forgetPhone', 'remote:forgetAllPhones', 'remote:newKeys', 'remote:newPairCode', 'remote:pairInfo', 'remote:pairAsks', 'remote:answerPair', 'remote:setRestorePrompts'])
+const DESKTOP_ONLY_CHANNELS = new Set(['remote:pairedPhones', 'remote:setRelay', 'remote:forgetPhone', 'remote:forgetAllPhones', 'remote:newKeys', 'remote:newPairCode', 'remote:pairInfo', 'remote:pairAsks', 'remote:answerPair', 'remote:setRestorePrompts'])
 
 function phoneSettings(stored: Settings, incoming: unknown): Settings {
   const next = { ...stored } as Record<string, unknown>

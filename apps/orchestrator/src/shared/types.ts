@@ -19,7 +19,6 @@ export interface Settings {
   agents: Record<AgentId, AgentConfig>
   favoriteAgents: AgentId[]
   defaultProjectsFolder: string
-  remoteRelayUrl?: string
   terminalFontSize: number
   editorFontSize: number
   claudeVirtualizedRenderer: boolean

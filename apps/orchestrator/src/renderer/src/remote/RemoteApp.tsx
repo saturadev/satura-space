@@ -9,7 +9,7 @@ import { reloadUnityLifecycles } from '../lib/unity/lifecycle-store'
 import { primaryWorldId } from '@shared/unity/ids'
 import { cleanHostKind, hostKindLabel } from '@shared/remote-host-kind'
 import { getMac, updateMac } from './macs'
-import { checkNetworkAgain, connectionState, currentHostId, invokeRemote, liveOutage, liveProbe, liveSynced, liveSyncFailed, onDrive, setHostLogs, socketAlive, stopConnecting, tryAgain, wsTransport } from './ws-transport'
+import { adoptSiblings, checkNetworkAgain, connectionState, currentHostId, invokeRemote, liveOutage, liveProbe, liveSynced, liveSyncFailed, onDrive, setHostLogs, socketAlive, stopConnecting, tryAgain, wsTransport } from './ws-transport'
 import { applyMirrorSession } from './mirror'
 import { applyRestorePrompts } from './restore-prompts'
 import { exposeToShell, postToShell } from './shell-bus'
@@ -68,6 +68,7 @@ function pullHello(): Promise<RemoteHello> {
     applyMirrorSession(hello.session)
     applyRestorePrompts(hello.restorePrompts ?? [])
     keepKind(hello)
+    void adoptSiblings(hello.siblings ?? [])
     postToShell({ type: 'host', hostName: hello.hostName, version: hello.version })
     return hello
   })

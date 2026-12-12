@@ -3,7 +3,7 @@ import { writeHeapSnapshot } from 'node:v8'
 import { censusSizes } from '@shared/census'
 import { defineHandle, sleep } from './registry'
 import { collect, heapNow } from './perf'
-import { answerPair, checkPhoneAppNow, forgetPaired, newPairCode, pairAskList, pairLink, pairedPhones, phoneAppWatched, phoneLinks, phonePanel, presenceList, setRemoteEnabled, setRemoteFaults, showOnPhone, simulatePhoneCall, status } from '../remote/host'
+import { answerPair, checkPhoneAppNow, forgetPaired, machineReport, newHostKeys, newPairCode, pairAskList, pairLink, pairedPhones, phoneAppWatched, phoneLinks, phonePanel, presenceList, setRelaySetting, setRemoteEnabled, setRemoteFaults, showOnPhone, simulatePhoneCall, status } from '../remote/host'
 import { describePhonePanel } from '@shared/phone-panel'
 import { dcLagKbps, dcLagMs, relayLagKbps, relayLagMs, trafficReport } from '../remote/link-meter'
 import { mediaReadReport } from '../remote/media-read'
@@ -51,7 +51,7 @@ defineHandle({
   name: 'remote.status',
   side: 'main',
   description:
-    'Reads the Satura Remote host: whether Remote is on, relay url, whether it is registered with the relay, host id, connected phones, the last pairing code and kind, what this desktop tells phones it is (os macos, windows, linux or other; form laptop, all-in-one, compact, tower, desktop or unknown; model). Remote is off until the user pairs a phone. pair: true turns it on, waits up to 10 s for the relay and mints a fresh one-time pairing code (valid 10 minutes). pairLink is the link the desktop QR code encodes (<phone web base>/m/#pair=<code>:<commitment to the end-to-end key of the Mac>, in the fragment so the relay never sees the code); open it on the phone. pairCode is the shorter code a person types. phoneRelay is the web base phones open, which the relay can set (SATURA_RELAY_PUBLIC_WEB) except the hosted relay, where it is always https://remote.saturaspace.com. phoneApp is the last result of the phone app tripwire (remote.phoneApp). off: true turns Remote off and closes the relay socket. Returns that status.',
+    'Reads the Satura Remote host: whether Remote is on, relay url, whether it is registered with the relay, host id, connected phones, the last pairing code and kind, what this desktop tells phones it is (os macos, windows, linux or other; form laptop, all-in-one, compact, tower, desktop or unknown; model). Remote is off until the user pairs a phone. pair: true turns it on, waits up to 10 s for the relay and mints a fresh one-time pairing code (valid 10 minutes). pairLink is the link the desktop QR code encodes (<phone web base>/m/#pair=<code>:<commitment to the end-to-end key of the Mac>, in the fragment so the relay never sees the code); open it on the phone. pairCode is the shorter code a person types. phoneRelay is the web base phones open, which the relay can set (SATURA_RELAY_PUBLIC_WEB) except the hosted relay, where it is always https://remote.saturaspace.com. phoneApp is the last result of the phone app tripwire (remote.phoneApp). relaySetting is the machine-wide relay (remote.relay), relayEnv the SATURA_RELAY_URL override, relayError why the relay is unreachable, siblings how many other Satura apps on this computer a phone gets. off: true turns Remote off and closes the relay socket. Returns that status.',
   params: { pair: false, off: false },
   async run(p) {
     if (p.off) return setRemoteEnabled(false)
@@ -62,6 +62,34 @@ defineHandle({
     }
     const s = status()
     return { ...s, pairLink: s.pairCode ? pairLink(s.pairCode) : null, kind: await hostKind() }
+  }
+})
+
+defineHandle({
+  name: 'remote.relay',
+  side: 'main',
+  description:
+    "Reads or sets the relay every Satura on this computer uses, the Relay field in the Satura Remote settings. It lives in ~/.satura/remote/relay.json; empty means the hosted relay wss://relay.saturaspace.com/ws, and SATURA_RELAY_URL overrides it for one app (relayEnv). set: '<address>' saves it (a bare host becomes wss://<host>/ws, https:// becomes wss://), clear: true goes back to the hosted relay; either reconnects every running Satura on this computer. wait: <seconds> then waits until this app registers with the relay or reports an error. Returns setting, relayEnv, url (the relay this app uses), connected, error (why it can't connect), phoneRelay and pairLink when a code is live.",
+  params: { set: '', clear: false, wait: 0 },
+  async run(p) {
+    if (p.set || p.clear) setRelaySetting(p.clear ? '' : String(p.set))
+    const until = Date.now() + Math.max(0, Number(p.wait) || 0) * 1000
+    while (Date.now() < until && !status().connected && !status().relayError) await sleep(200)
+    const s = status()
+    return { setting: s.relaySetting, relayEnv: s.relayEnv, url: s.url, connected: s.connected, error: s.relayError, phoneRelay: s.phoneRelay, pairLink: s.pairCode ? pairLink(s.pairCode) : null }
+  }
+})
+
+defineHandle({
+  name: 'remote.machine',
+  side: 'main',
+  description:
+    "Reads the Satura Remote identity this computer shares between every Satura app on it (installed app, dev app, dev instances): file (~/.satura/remote/host.json, sealed with a hardware-derived key), app (this app's name there, its userData folder name), hostId (this app's, derived from the shared seed and the app name, or the adopted key of the first app that moved its old userData/remote-host.json there), adopted (that app, or null), phones (ids paired with the whole computer), apps (every app seen in the last 30 days: name, hostId, seenAt, relay, whether it has notification sign-ups) and siblings, what this app tells a paired phone so it adds the other apps without pairing. newKeys: true makes new keys for the whole computer, like Make new keys in Settings.",
+  params: { newKeys: false },
+  agentOnly: true,
+  async run(p) {
+    if (p.newKeys) newHostKeys('remote.machine handle')
+    return machineReport()
   }
 })
 

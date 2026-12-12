@@ -32,7 +32,14 @@ computer name, so a phone paired with two instances on one desktop can tell them
 `other`, form `laptop`, `all-in-one`, `compact`, `tower`, `desktop` or `unknown`) sets the kind of
 computer it tells phones, which picks the picture they show; `remote.status` returns it as `kind`.
 
-An instance connects to the hosted relay (`wss://relay.saturaspace.com/ws`) once Remote is on.
+Every Satura on a computer shares one Satura Remote identity in `~/.satura/remote/host.json`: the
+end-to-end key, the paired phones and a seed each app derives its own host id from (by its userData
+name). A phone paired with one app connects to the others without pairing, and removing a phone or
+making new keys in one app acts in all of them (`remote.machine` shows the file). An instance that
+must not touch that file, such as one on a test rig, takes `SATURA_REMOTE_MACHINE_DIR=<folder>` (dev
+builds only). The relay is machine-wide too: `remote.relay {set}` writes `relay.json` there.
+
+An instance connects to the relay in that setting, or the hosted relay (`wss://relay.saturaspace.com/ws`), once Remote is on.
 `SATURA_RELAY_URL=ws://127.0.0.1:<port>/ws` points it at a local relay instead
 ([`packages/companion-app/README.md`](../../packages/companion-app/README.md)); `remote.status` then
 shows the relay, whether it registered, and `phoneRelay`, the phone site the relay named in its
