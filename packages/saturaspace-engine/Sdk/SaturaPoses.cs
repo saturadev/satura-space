@@ -114,6 +114,8 @@ public sealed class SaturaPoseHandle
     public Transform Target;
     public string ShotKey;
 
+    public bool Slider => !Box && (Kind == SaturaPoseKind.Number || Kind == SaturaPoseKind.Toggle);
+
     public SaturaPoseHandle Named(string id)
     {
         Id = id ?? "";

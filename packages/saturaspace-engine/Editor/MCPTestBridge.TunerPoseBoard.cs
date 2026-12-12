@@ -176,6 +176,25 @@ public static partial class MCPTestBridge
     static readonly Dictionary<string, string> _poseGroups = new Dictionary<string, string>();
     static readonly Dictionary<string, string> _poseSent = new Dictionary<string, string>();
     static readonly Dictionary<string, double> _poseAt = new Dictionary<string, double>();
+    static readonly List<string> _poseCrowd = new List<string>();
+    static readonly HashSet<string> _poseCrowdLogged = new HashSet<string>();
+    static readonly string[] PoseGroupPalette = { "#74C0FC", "#FFD43B", "#E599F7", "#63E6BE", "#FF8A5C", "#A9E34B", "#FFA8A8", "#66D9E8" };
+
+    static string PoseGroupColor(SaturaPoseKey k, SaturaPoseGroup g)
+    {
+        var used = new List<string>();
+        string mine = null;
+        foreach (var x in k != null ? k.Groups : new List<SaturaPoseGroup> { g })
+        {
+            string want = !string.IsNullOrEmpty(x.Color) && ColorUtility.TryParseHtmlString(x.Color, out var c) ? "#" + ColorUtility.ToHtmlStringRGB(c) : null;
+            if (want == null || used.Contains(want)) want = PoseGroupPalette.FirstOrDefault(p => !used.Contains(p)) ?? PoseGroupPalette[used.Count % PoseGroupPalette.Length];
+            used.Add(want);
+            if (x == g) mine = want;
+        }
+        return mine ?? PoseGroupPalette[0];
+    }
+
+    static bool PoseSpatial(SaturaPoseGroup g) => g.Handles.Any(h => !h.Box && !h.Slider);
 
     [InitializeOnLoadMethod]
     static void InitPoseBoard()
@@ -333,7 +352,7 @@ public static partial class MCPTestBridge
         }
         if (!key.Groups.Any(g => g.Id == _poseGroup))
         {
-            _poseGroup = _poseGroups.TryGetValue(PoseGroupMemo(b), out var was) && key.Groups.Any(g => g.Id == was) ? was : key.Groups.Count > 0 ? key.Groups[0].Id : "";
+            _poseGroup = _poseGroups.TryGetValue(PoseGroupMemo(b), out var was) && key.Groups.Any(g => g.Id == was) ? was : (key.Groups.FirstOrDefault(g => PoseSpatial(g) || g.Action != null) ?? key.Groups.FirstOrDefault())?.Id ?? "";
         }
     }
 
@@ -844,6 +863,13 @@ public static partial class MCPTestBridge
         sb.Append(",\"hint\":").Append(JStr(!string.IsNullOrEmpty(_poseHint) ? _poseHint : waits ? "Handles show while the subject holds on a key pose: click a key pose or press Hold." : ""));
         sb.Append(",\"error\":").Append(JStr(_poseError ?? ""));
         sb.Append(",\"speed\":").Append(PoseNum(playing ? Time.timeScale : 1f));
+        sb.Append(",\"crowd\":[");
+        for (int i = 0; i < _poseCrowd.Count; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append(JStr(_poseCrowd[i]));
+        }
+        sb.Append(']');
         if (b == null)
         {
             sb.Append(",\"name\":").Append(JStr(_poseStaging != null ? _poseStaging.name : "")).Append(",\"keys\":[]}");
@@ -885,8 +911,18 @@ public static partial class MCPTestBridge
                 var g = k.Groups[i];
                 if (i > 0) sb.Append(',');
                 sb.Append("{\"id\":").Append(JStr(g.Id)).Append(",\"title\":").Append(JStr(g.Title)).Append(",\"about\":").Append(JStr(g.About));
-                sb.Append(",\"color\":").Append(JStr(g.Color)).Append(",\"action\":").Append(JStr(g.Action != null ? g.ActionLabel : ""));
-                sb.Append(",\"count\":").Append(g.Handles.Count.ToString(Inv)).Append('}');
+                sb.Append(",\"color\":").Append(JStr(PoseGroupColor(k, g))).Append(",\"action\":").Append(JStr(g.Action != null ? g.ActionLabel : ""));
+                sb.Append(",\"count\":").Append(g.Handles.Count.ToString(Inv));
+                sb.Append(",\"spatial\":").Append(g.Handles.Count(h => !h.Box && !h.Slider).ToString(Inv)).Append(",\"sliders\":[");
+                bool firstSlider = true;
+                foreach (var h in g.Handles)
+                {
+                    if (!h.Slider) continue;
+                    if (!firstSlider) sb.Append(',');
+                    firstSlider = false;
+                    PoseHandleJson(sb, h);
+                }
+                sb.Append("]}");
             }
             sb.Append("]}");
         }

@@ -47,13 +47,12 @@ public static partial class MCPTestBridge
             public bool ok, behind, shown, laid, flat;
             public int slot;
             public Vector3 anchor, normal;
-            public Vector2 gui;
+            public Vector2 gui, pivot;
             public Rect tag;
             public string name, value, say;
             public float valueW, zoom = 1f;
             public readonly List<Part> parts = new List<Part>();
             public readonly List<Vector2> arms = new List<Vector2>();
-            public bool Widget => h.Kind == SaturaPoseKind.Number || h.Kind == SaturaPoseKind.Toggle;
         }
 
         sealed class Drag
@@ -62,7 +61,6 @@ public static partial class MCPTestBridge
             public Vector3 grab, startWorld, startV, axis;
             public Quaternion startRot;
             public float startF;
-            public Vector2 mouse0;
         }
 
         sealed class Dot
@@ -82,6 +80,12 @@ public static partial class MCPTestBridge
             public bool hot;
         }
 
+        struct Spot
+        {
+            public Vector2 at;
+            public Color c;
+        }
+
         struct Note
         {
             public Vector2 at;
@@ -99,6 +103,8 @@ public static partial class MCPTestBridge
         static readonly List<Rect> placed = new List<Rect>();
         static readonly List<Grip> knobs = new List<Grip>();
         static readonly List<Note> notes = new List<Note>();
+        static readonly List<Spot> spots = new List<Spot>();
+        static readonly List<string> crowd = new List<string>();
         static readonly List<Vector3> arcPoints = new List<Vector3>();
         static readonly Dictionary<string, float> widths = new Dictionary<string, float>();
         static readonly Dictionary<string, float> valueWidths = new Dictionary<string, float>();
@@ -130,7 +136,13 @@ public static partial class MCPTestBridge
         {
             items.Clear();
             dots.Clear();
+            spots.Clear();
             drag = null;
+            if (_poseCrowd.Count > 0)
+            {
+                _poseCrowd.Clear();
+                _poseSent.Clear();
+            }
             hover = null;
             dotHover = null;
             if (!string.IsNullOrEmpty(_poseHint)) _poseHint = "";
@@ -356,7 +368,7 @@ public static partial class MCPTestBridge
                 int n = 0;
                 foreach (var h in group.Handles)
                 {
-                    if (h.Box) continue;
+                    if (h.Box || h.Slider) continue;
                     var was = items.FirstOrDefault(i => i.h.Id == h.Id);
                     fresh.Add(new Item { h = h, c = Palette[n++ % Palette.Length], tag = was != null ? was.tag : default(Rect), shown = was != null && was.shown, laid = was != null && was.laid, slot = was != null ? was.slot : 0 });
                 }
@@ -367,6 +379,8 @@ public static partial class MCPTestBridge
             movers = items.Count(i => i.h.Kind == SaturaPoseKind.Point || i.h.Kind == SaturaPoseKind.Transform);
             foreach (var it in items) Place(it);
             LayoutTags();
+            Spots(editable ? board.Find(_poseKey) : null);
+            Crowd(group);
 
             if (board != null && !editable && PoseRunning(board))
             {
@@ -426,11 +440,11 @@ public static partial class MCPTestBridge
                     }
                 }
                 if (hover == null)
-                    foreach (var it in items.OrderBy(i => i.Widget ? 0 : 1))
+                    foreach (var it in items)
                         if (it.ok && !it.behind && it.shown && it.tag.Contains(mouse))
                         {
                             hover = it;
-                            hoverPart = it.Widget ? "widget" : "tag";
+                            hoverPart = "tag";
                             break;
                         }
                 if (hover == null)
@@ -445,6 +459,58 @@ public static partial class MCPTestBridge
                 _poseHint = hint;
                 _poseSent.Clear();
             }
+        }
+
+        static void Spots(SaturaPoseKey key)
+        {
+            spots.Clear();
+            if (key == null) return;
+            foreach (var g in key.Groups)
+            {
+                Color c = Hex(PoseGroupColor(key, g));
+                foreach (var h in g.Handles)
+                {
+                    if (!h.Slider || h.Frame == null) continue;
+                    Vector3 at;
+                    try { at = h.Frame().Origin; }
+                    catch (Exception) { continue; }
+                    var p = HandleUtility.WorldToGUIPointWithDepth(at);
+                    if (p.z <= 0.01f) continue;
+                    var gp = new Vector2(p.x, p.y);
+                    if (spots.Any(s => s.c == c && (s.at - gp).sqrMagnitude < 9f)) continue;
+                    int near = spots.Count(s => s.c != c && (s.at - gp).sqrMagnitude < 9f);
+                    spots.Add(new Spot { at = gp + new Vector2(near * 9f, 0f), c = c });
+                }
+            }
+        }
+
+        static bool Crowds(Item a, Item b)
+        {
+            if ((a.gui - b.gui).magnitude < 24f) return true;
+            bool pivots = a.h.Kind == b.h.Kind && (a.h.Kind == SaturaPoseKind.Angle || a.h.Kind == SaturaPoseKind.Distance);
+            return pivots && (a.pivot - b.pivot).magnitude < 8f;
+        }
+
+        static void Crowd(SaturaPoseGroup group)
+        {
+            crowd.Clear();
+            var live = items.Where(i => i.ok && !i.behind).ToList();
+            for (int i = 0; i < live.Count; i++)
+                for (int j = i + 1; j < live.Count; j++)
+                {
+                    if (!Crowds(live[i], live[j])) continue;
+                    if (!crowd.Contains(live[i].h.Label)) crowd.Add(live[i].h.Label);
+                    if (!crowd.Contains(live[j].h.Label)) crowd.Add(live[j].h.Label);
+                }
+            if (crowd.SequenceEqual(_poseCrowd)) return;
+            _poseCrowd.Clear();
+            _poseCrowd.AddRange(crowd);
+            _poseSent.Clear();
+            if (crowd.Count == 0 || group == null || board == null) return;
+            var key = board.Find(_poseKey);
+            string where = (board.Staging != null ? board.Staging.name : "") + " › " + (key != null ? key.Title : _poseKey) + " › " + group.Title;
+            if (_poseCrowdLogged.Add(where + "|" + string.Join("|", crowd)))
+                Debug.LogWarning("[poses] " + where + ": these handles sit on top of each other in the scene view: " + string.Join(", ", crowd) + ". Put handles that are close together into separate subgroups (key.Group(...)), so only one of them shows at a time.");
         }
 
         static void Place(Item it)
@@ -562,6 +628,7 @@ public static partial class MCPTestBridge
             }
             var gp = HandleUtility.WorldToGUIPointWithDepth(it.anchor);
             it.gui = gp;
+            it.pivot = h.Kind == SaturaPoseKind.Angle || h.Kind == SaturaPoseKind.Distance || h.Kind == SaturaPoseKind.Direction ? HandleUtility.WorldToGUIPoint(f.Origin) : it.gui;
             it.behind = gp.z <= 0.01f;
             it.ok = true;
         }
@@ -574,7 +641,6 @@ public static partial class MCPTestBridge
                 case SaturaPoseKind.Transform:
                     return string.Join(" \u00B7 ", (h.Kind == SaturaPoseKind.Transform ? "xyz" : h.AxesText ?? "xyz").Select(a => "\u221288.8")) + UnitOf(h);
                 case SaturaPoseKind.Direction: return "\u2194 \u2212188\u00B0  \u2195 \u221288\u00B0";
-                case SaturaPoseKind.Toggle: return "off";
                 default:
                 {
                     string a = Format(h, h.Min), b = Format(h, h.Max);
@@ -621,7 +687,7 @@ public static partial class MCPTestBridge
         {
             bool left = (slot & 1) == 1;
             int level = slot >> 1, k = (level + 1) / 2;
-            float dy = level == 0 ? 0f : (level % 2 == 1 ? k : -k) * (hgt + 4f), gap = level == 0 ? (it.Widget ? 14f : 18f) : 10f;
+            float dy = level == 0 ? 0f : (level % 2 == 1 ? k : -k) * (hgt + 4f), gap = level == 0 ? 18f : 10f;
             return new Rect(left ? it.gui.x - gap - w : it.gui.x + gap, it.gui.y - hgt / 2f + dy, w, hgt);
         }
 
@@ -634,7 +700,7 @@ public static partial class MCPTestBridge
             foreach (var it in items)
             {
                 if (!it.ok || it.behind) continue;
-                if (it != own && !it.Widget && wide.Contains(it.gui)) return false;
+                if (it != own && wide.Contains(it.gui)) return false;
                 if (!strict) continue;
                 var near = new Rect(r.x - 4f, r.y - 4f, r.width + 8f, r.height + 8f);
                 foreach (var tip in it.arms)
@@ -653,16 +719,15 @@ public static partial class MCPTestBridge
                 try { middle = HandleUtility.WorldToGUIPoint(board.Focus()).x; }
                 catch { }
             }
-            foreach (var it in items.Where(i => i.ok && !i.behind).OrderBy(i => i.Widget ? 0 : 1).ThenBy(i => i.gui.y))
+            foreach (var it in items.Where(i => i.ok && !i.behind).OrderBy(i => i.gui.y))
             {
                 var h = it.h;
-                it.shown = _poseLabels || it.Widget || Opens(h.Id);
+                it.shown = _poseLabels || Opens(h.Id);
                 if (!it.shown) continue;
                 it.name = h.Label != null && h.Label.Length > 30 ? h.Label.Substring(0, 29).TrimEnd() + "\u2026" : h.Label ?? "";
                 it.value = Format(h, it.val);
                 it.valueW = it.value.Length > 0 ? ValueWidth(it) : 0f;
-                float lead = h.Kind == SaturaPoseKind.Number ? 17f : h.Kind == SaturaPoseKind.Toggle ? 33f : 13f, trail = h.Kind == SaturaPoseKind.Number ? 17f : 9f;
-                float w = lead + TW(it.name, small) + (it.valueW > 0f ? 6f + it.valueW : 0f) + trail, hgt = h.Kind == SaturaPoseKind.Number ? 25f : it.Widget ? 22f : 18f;
+                float w = 13f + TW(it.name, small) + (it.valueW > 0f ? 6f + it.valueW : 0f) + 9f, hgt = 18f;
                 int side = (it.gui.x < middle ? it.gui.x - 18f - w > 4f : it.gui.x + 18f + w > viewW - 4f) ? 1 : 0;
                 int chosen = -1;
                 if (it.laid && (drag != null || Free(Slot(it, it.slot, w, hgt), it, false))) chosen = it.slot;
@@ -695,34 +760,20 @@ public static partial class MCPTestBridge
                         continue;
                     }
                 }
-                if (chosen < 0 && !it.Widget)
+                if (chosen < 0)
                 {
                     it.shown = false;
                     it.laid = false;
                     continue;
                 }
-                if (chosen < 0)
-                {
-                    r.x = Mathf.Clamp(r.x, 4f, Mathf.Max(4f, viewW - w - 4f));
-                    r.y = Mathf.Clamp(r.y, 4f, Mathf.Max(4f, viewH - hgt - 4f));
-                }
-                else
-                {
-                    it.slot = chosen;
-                    it.laid = true;
-                }
+                it.slot = chosen;
+                it.laid = true;
                 it.tag = r;
                 placed.Add(r);
             }
         }
 
         static string N(float v, int digits) => v.ToString("F" + digits, CultureInfo.InvariantCulture).Replace("-", "\u2212");
-
-        static int Digits(SaturaPoseHandle h)
-        {
-            float span = Mathf.Abs(h.Max - h.Min) * Mathf.Abs(Or1(h.Scale));
-            return span >= 50f ? 0 : span >= 5f ? 1 : 2;
-        }
 
         static string UnitOf(SaturaPoseHandle h) => string.IsNullOrEmpty(h.UnitText) ? "" : " " + h.UnitText;
 
@@ -746,8 +797,6 @@ public static partial class MCPTestBridge
                 }
                 case SaturaPoseKind.Angle: return N(Num(val), 1) + "\u00B0";
                 case SaturaPoseKind.Distance: return N(Num(val) * h.Scale, Mathf.Abs(h.Max * h.Scale) <= 6f ? 2 : 1) + UnitOf(h);
-                case SaturaPoseKind.Number: return N(Num(val) * h.Scale, Digits(h)) + UnitOf(h);
-                case SaturaPoseKind.Toggle: return Num(val) > 0.5f ? "on" : "off";
             }
             return "";
         }
@@ -799,17 +848,9 @@ public static partial class MCPTestBridge
                         how = "Drag the knob along the ruler, " + Format(h, h.Min) + " to " + Format(h, h.Max) + ". The long tick is zero" + from;
                     }
                     break;
-                case SaturaPoseKind.Number:
-                    kind = "Number";
-                    how = "Drag the tag right for more, left for less, " + Format(h, h.Min) + " to " + Format(h, h.Max) + "; Shift for finer steps";
-                    break;
-                case SaturaPoseKind.Surface:
+                default:
                     kind = "Surface point";
                     how = "Drag the target over the surfaces of the scene";
-                    break;
-                default:
-                    kind = "Toggle";
-                    how = "Click the tag to switch";
                     break;
             }
             string value = Format(h, it.val);
@@ -930,10 +971,10 @@ public static partial class MCPTestBridge
             notes.Clear();
             for (int i = 1; i < dots.Count; i++) Dotted(dots[i - 1].world, dots[i].world, A(Color.white, 0.35f));
             Item top = null;
-            dim = hover != null && !hover.Widget ? 0.4f : 1f;
+            dim = hover != null ? 0.4f : 1f;
             foreach (var it in items)
             {
-                if (!it.ok || it.behind || it.Widget) continue;
+                if (!it.ok || it.behind) continue;
                 if (Focused(it)) top = it;
                 else Draw(it, false);
             }
@@ -1152,6 +1193,11 @@ public static partial class MCPTestBridge
         static void TagsGui()
         {
             EyeFrameGui();
+            foreach (var s in spots)
+            {
+                Disc(s.at, 5f, A(Color.black, 0.55f));
+                Disc(s.at, 3.5f, s.c);
+            }
             foreach (var k in knobs)
             {
                 Disc(k.at, k.r + (k.hot ? 3.5f : 2f), A(Color.black, 0.55f * k.c.a));
@@ -1186,37 +1232,12 @@ public static partial class MCPTestBridge
                 var c = it.c;
                 bool hot = hover == it, sel = hot || h.Id == selId;
                 Vector2 near = new Vector2(Mathf.Clamp(it.gui.x, r.x + r.height / 2f, r.xMax - r.height / 2f), Mathf.Clamp(it.gui.y, r.y, r.yMax));
-                if ((near - it.gui).magnitude > 6f && (it.Widget || (near - it.gui).magnitude > 30f || sel)) Line2D(A(c, sel ? 0.8f : 0.45f), 1f, it.gui, near);
+                if ((near - it.gui).magnitude > 6f && ((near - it.gui).magnitude > 30f || sel)) Line2D(A(c, sel ? 0.8f : 0.45f), 1f, it.gui, near);
                 Fill(r, A(Dark, hot ? 0.95f : 0.8f), r.height / 2f);
-                float x;
-                if (h.Kind == SaturaPoseKind.Number)
-                {
-                    float share = Mathf.Clamp01(Mathf.InverseLerp(h.Min, h.Max, Num(it.val)));
-                    float x0 = r.x + 13f, x1 = r.xMax - 13f, ty = r.yMax - 5.5f, tx = Mathf.Lerp(x0, x1, share), my = r.y + 9.5f;
-                    Line2D(A(Color.white, 0.28f), 2.5f, new Vector3(x0, ty), new Vector3(x1, ty));
-                    if (tx - x0 > 0.5f) Line2D(c, 2.5f, new Vector3(x0, ty), new Vector3(tx, ty));
-                    Disc(new Vector2(tx, ty), hot ? 5.5f : 4.5f, A(Color.black, 0.6f));
-                    Disc(new Vector2(tx, ty), hot ? 4f : 3f, Color.white);
-                    var arrows = A(Color.white, hot ? 1f : 0.55f);
-                    Line2D(arrows, 1.5f, new Vector3(r.x + 10f, my - 3.5f), new Vector3(r.x + 6.5f, my), new Vector3(r.x + 10f, my + 3.5f));
-                    Line2D(arrows, 1.5f, new Vector3(r.xMax - 10f, my - 3.5f), new Vector3(r.xMax - 6.5f, my), new Vector3(r.xMax - 10f, my + 3.5f));
-                    x = r.x + 17f;
-                }
-                else if (h.Kind == SaturaPoseKind.Toggle)
-                {
-                    bool on = Num(it.val) > 0.5f;
-                    var sw = new Rect(r.x + 5f, r.center.y - 6.5f, 23f, 13f);
-                    Fill(sw, on ? c : A(Color.white, hot ? 0.35f : 0.22f), 6.5f);
-                    Fill(new Rect(on ? sw.xMax - 12f : sw.x + 1f, sw.y + 1f, 11f, 11f), Color.white, 5.5f);
-                    x = r.x + 33f;
-                }
-                else
-                {
-                    Fill(new Rect(r.x + 5f, r.y + 4f, 3f, r.height - 8f), c, 1.5f);
-                    x = r.x + 13f;
-                }
+                Fill(new Rect(r.x + 5f, r.y + 4f, 3f, r.height - 8f), c, 1.5f);
+                float x = r.x + 13f;
                 if (sel) Stroke(r, A(c, hot ? 1f : 0.65f), r.height / 2f, 1.2f);
-                float wn = TW(it.name, small), th = h.Kind == SaturaPoseKind.Number ? 19f : r.height;
+                float wn = TW(it.name, small), th = r.height;
                 Text(new Rect(x, r.y, wn + 2f, th), it.name, small, hot ? Color.white : A(Ink, 0.92f));
                 if (it.value.Length > 0) Text(new Rect(x + wn + 6f, r.y, it.valueW + 2f, th), it.value, bold, c);
             }
@@ -1345,13 +1366,6 @@ public static partial class MCPTestBridge
                     Put(it, Round(Mathf.Clamp(d.startF + t / Or1(f.Scale.x), h.Min, h.Max), 0.05f), d.gesture);
                     return true;
                 }
-                case SaturaPoseKind.Number:
-                {
-                    if (probe) return true;
-                    float span = h.Max - h.Min, move = (mouse.x - d.mouse0.x) - (mouse.y - d.mouse0.y);
-                    Put(it, Round(Mathf.Clamp(d.startF + move / 180f * span * (ev.shift ? 0.2f : 1f), h.Min, h.Max), span), d.gesture);
-                    return true;
-                }
                 case SaturaPoseKind.Surface:
                 {
                     if (!Physics.Raycast(ray, out var hit, 50f, ~(1 << 2), QueryTriggerInteraction.Ignore)) return false;
@@ -1381,12 +1395,7 @@ public static partial class MCPTestBridge
                     }
                     selId = hover != null ? hover.h.Id : null;
                     if (hover == null) break;
-                    if (hover.h.Kind == SaturaPoseKind.Toggle)
-                    {
-                        Put(hover, !(Num(hover.val) > 0.5f), PoseNewGesture());
-                        PoseChanged(hover.h, true);
-                    }
-                    else if (hoverPart != "tag")
+                    if (hoverPart != "tag")
                     {
                         var part = hover.parts.FirstOrDefault(p => p.name == hoverPart);
                         drag = new Drag
@@ -1394,7 +1403,6 @@ public static partial class MCPTestBridge
                             id = hover.h.Id,
                             part = hoverPart,
                             gesture = PoseNewGesture(),
-                            mouse0 = mouse,
                             startV = hover.val is Vector3 v ? v : Vector3.zero,
                             startF = Num(hover.val),
                             startWorld = part != null ? part.at : hover.anchor,

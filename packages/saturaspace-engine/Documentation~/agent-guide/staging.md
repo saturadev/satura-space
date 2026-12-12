@@ -82,6 +82,19 @@ k.Time("Swing", "wind.time");                     // seconds of the move into th
 k.Group("body", "Body").Angle("Lean", "wind.lean", 0, 45, hips);
 ```
 
+Values you set in space are handles in the scene view: `Point`, `Direction`, `Angle`, `Distance`, `Surface` and `Move`. Plain numbers are sliders: `Number` and `Toggle` are rows in the Poses panel under the key pose pills, grouped by subgroup, and in the scene view each one is only a small dot in its subgroup's colour, at the place its last argument names (the bone or object it affects). The colour is the one given to `Group`, or one the board picks.
+
+The scene view shows one subgroup's handles at a time; the user switches subgroups in the panel. Handles that sit close together on screen go into separate subgroups, so they never cover each other: two knobs a finger apart, two angles on one arc, two distances along one ray. The board names handles that do in the panel and logs a `[poses]` warning.
+
+```csharp
+var top = b.Key("top", "Top of the swing");
+var fist = top.Group("fist", "Fist", "#F2A33A");
+fist.Point("Fist at the top", "wind.hand", shoulder);
+fist.Number("Whip", "wind.whip", 0.5f, 3, hand).Unit("×");   // a slider row under "Fist", an orange dot at the hand
+var aim = top.Group("aim", "Pickaxe aim", "#74C0FC");
+aim.Direction("Tip points", "wind.tip", hand);                // starts at the fist knob: its own subgroup
+```
+
 - Every handle takes `get, set` lambdas in place of the path. `.Hint(text)`, `.From(text)` (what its zero is, shown at the zero mark), `.Unit(unit, scale)`, `.Range(min, max)`, `.Says(() => text)`, `.OnChange(final => ...)` and `.Records(objects)` refine one.
 - `Move(transform)` moves and rotates a Transform in place, `Surface(marker)` drags a marker over colliders, `group.Button(label, action)` adds a button.
 - Undo and Save cover the bound object, what `Records` names, and the posed transforms. Save writes the changed assets and, in Edit Mode, the scenes that hold changed objects; Play Mode changes to scene objects are not kept.
