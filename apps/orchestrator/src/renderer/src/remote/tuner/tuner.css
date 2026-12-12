@@ -53,6 +53,11 @@
   zoom: var(--remote-tuner-chrome);
 }
 
+.remote-tuner [data-touch-inspector],
+.remote-tuner [data-tuner-touch-layout] {
+  zoom: calc(1 / var(--remote-tuner-chrome));
+}
+
 .remote-tuner [data-ti-filter]:not([data-ti-section]) {
   font-size: 11px;
 }
@@ -397,7 +402,112 @@
 }
 
 .remote-tuner [data-hierarchy-search-bar] {
-  height: calc(round(nearest, 30px * var(--remote-tuner-chrome), 1px) / var(--remote-tuner-chrome)) !important;
+  height: calc(round(nearest, 44px * var(--remote-tuner-chrome), 1px) / var(--remote-tuner-chrome)) !important;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-row-key],
+.remote-tuner [data-hierarchy-sticky] [data-sticky-key] {
+  gap: 7px;
+  font-size: 18px;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-row-key] svg,
+.remote-tuner [data-hierarchy-sticky] [data-sticky-key] svg {
+  width: 18px;
+  height: 18px;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-row-key] .text-\[10px\],
+.remote-tuner [data-hierarchy-sticky] [data-sticky-key] .text-\[10px\] {
+  font-size: 14px;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-chevron],
+.remote-tuner [data-hierarchy-sticky] [data-chevron] {
+  width: 26px;
+  height: 44px;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-chevron] svg,
+.remote-tuner [data-hierarchy-sticky] [data-chevron] svg {
+  width: 16px;
+  height: 16px;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-row-key] > span.h-4.w-4,
+.remote-tuner [data-hierarchy-sticky] [data-sticky-key] > span.h-4.w-4 {
+  width: 26px;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-prefab-open],
+.remote-tuner [data-scene-hierarchy] [data-ghost-action] {
+  width: 48px;
+  height: 52px;
+  margin-right: -8px;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-prefab-open] svg,
+.remote-tuner [data-scene-hierarchy] [data-ghost-action] svg {
+  width: 18px;
+  height: 18px;
+}
+
+.remote-tuner [data-scene-hierarchy] [data-row-key] input,
+.remote-tuner [data-hierarchy-sticky] [data-sticky-key] input {
+  height: 40px;
+  font-size: 19px;
+}
+
+.remote-tuner [data-hierarchy-search-bar] > label {
+  height: 42px;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.remote-tuner [data-hierarchy-search-bar] > label svg {
+  width: 17px;
+  height: 17px;
+}
+
+.remote-tuner [data-hierarchy-search-bar] input {
+  font-size: 19px;
+}
+
+.remote-tuner [data-hierarchy-search-bar] > label > button {
+  width: 40px;
+  height: 40px;
+  margin-right: -8px;
+}
+
+.remote-tuner [data-hierarchy-search-bar] > button {
+  width: 48px;
+  height: 48px;
+}
+
+@media (orientation: landscape) {
+  .remote-tuner [data-scene-hierarchy] [data-row-key],
+  .remote-tuner [data-hierarchy-sticky] [data-sticky-key] {
+    gap: 5px;
+    font-size: 16px;
+  }
+
+  .remote-tuner [data-scene-hierarchy] [data-row-key] svg,
+  .remote-tuner [data-hierarchy-sticky] [data-sticky-key] svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .remote-tuner [data-hierarchy-search-bar] input {
+    font-size: 17px;
+  }
+
+  .remote-tuner [data-hierarchy-search-bar] > label {
+    padding: 0 6px;
+  }
+
+  .remote-tuner [data-hierarchy-search-bar] > button {
+    width: 44px;
+  }
 }
 
 .remote-tuner [data-hierarchy-sticky] > div:not(:last-child)::before {

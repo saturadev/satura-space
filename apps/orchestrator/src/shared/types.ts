@@ -78,6 +78,8 @@ export interface PhoneTunerPanes {
   timeline?: boolean
   inspector?: boolean
   expanded?: string
+  staging?: boolean
+  inspectorLayout?: 'touch' | 'unity'
 }
 
 export interface RemotePrefs {
@@ -94,6 +96,8 @@ export function cleanPhoneTunerPanes(raw: unknown): PhoneTunerPanes | undefined 
   const out: PhoneTunerPanes = {}
   for (const k of TUNER_PANE_KEYS) if (typeof o[k] === 'boolean') out[k] = o[k] as boolean
   if (typeof o.expanded === 'string' && (TUNER_PANE_KEYS as readonly string[]).includes(o.expanded)) out.expanded = o.expanded
+  if (typeof o.staging === 'boolean') out.staging = o.staging
+  if (o.inspectorLayout === 'touch' || o.inspectorLayout === 'unity') out.inspectorLayout = o.inspectorLayout
   return out
 }
 

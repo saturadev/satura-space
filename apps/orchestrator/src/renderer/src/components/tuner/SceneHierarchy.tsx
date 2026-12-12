@@ -1,5 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { FloatingMenu, MenuLabel, MenuSeparator, menuItemClass } from '../ui/FloatingMenu'
+import { ActionMenu } from '../../lib/actions/ActionMenu'
+import { compact, section, type ActionNode } from '../../lib/actions/action-tree'
+import { isPhoneView } from '../../lib/tuner/view-mirror'
 import { sceneRowName } from '../../lib/tuner/hierarchy'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AlertTriangle, Box, ChevronRight, FileCog, Filter, Folder, Package, Plus, ScanSearch, Search, X } from 'lucide-react'
@@ -34,8 +37,13 @@ import { scrollTopTo } from '../../lib/drift-driving'
 import { sameSticky, stickyDepth, stickyRows, stickyTree, type StickyRow, type StickyTree } from '../../lib/tuner/sticky'
 
 const ROW_HEIGHT = 24
+const PHONE_ROW_HEIGHT = 52
 const LIST_PAD = 4
 const SEARCH_HEIGHT = 30
+const PHONE_SEARCH_HEIGHT = 52
+const rowH = (): number => (isPhoneView() ? PHONE_ROW_HEIGHT : ROW_HEIGHT)
+const searchH = (): number => (isPhoneView() ? PHONE_SEARCH_HEIGHT : SEARCH_HEIGHT)
+const indentOf = (): number => (isPhoneView() ? 16 : 12)
 
 function searchRows(rows: readonly HierarchyRow[], query: string): HierarchyRow[] {
   const q = query.trim().toLowerCase()
@@ -188,7 +196,7 @@ const StickyLayer = memo(function StickyLayer({ tree, render }: { tree: StickyTr
     if (!el) return
     let height = el.clientHeight
     const update = (): void => {
-      const next = stickyRows(tree, { scrollTop: el.scrollTop, height, rowHeight: ROW_HEIGHT, padTop: LIST_PAD })
+      const next = stickyRows(tree, { scrollTop: el.scrollTop, height, rowHeight: rowH(), padTop: LIST_PAD })
       setPinned((prev) => (sameSticky(prev, next) ? prev : next.length ? next : NO_STICKY))
     }
     const ro =
@@ -213,7 +221,7 @@ const StickyLayer = memo(function StickyLayer({ tree, render }: { tree: StickyTr
       {last && (
         <div
           className="pointer-events-none absolute left-0 right-0 h-[3px] shadow-[inset_0_6px_6px_-6px_rgb(0_0_0/0.7)]"
-          style={{ top: last.position + ROW_HEIGHT }}
+          style={{ top: last.position + rowH() }}
         />
       )}
     </div>
@@ -290,6 +298,7 @@ export const SceneHierarchy = memo(function SceneHierarchy({
   dimRow?: (path: string, scene: string) => string | null
 }) {
   noteRender('SceneHierarchy')
+  const phoneUi = useMemo(isPhoneView, [])
   const rows = useMemo(
     () => buildHierarchyRows(objects, false, assets ?? [], members ?? NO_MEMBERS, ghosts),
     [objects, assets, members, ghosts]
@@ -617,14 +626,14 @@ export const SceneHierarchy = memo(function SceneHierarchy({
         let pending = false
         if (lz) for (let i = 0; i < at && !pending; i++) if (lazyRow(vis[i]) && !closed.has(vis[i].key) && !(vis[i + 1] && vis[i + 1].depth > vis[i].depth)) pending = true
         const max = Math.max(0, list.scrollHeight - list.clientHeight)
-        const top = at < 0 ? null : Math.min(max, onGrid(LIST_PAD + at * ROW_HEIGHT + (ROW_HEIGHT - list.clientHeight) / 2, false))
+        const top = at < 0 ? null : Math.min(max, onGrid(LIST_PAD + at * rowH() + (rowH() - list.clientHeight) / 2, false))
         return { key: row.key, uid: row.uid ?? null, at, pending, top, scrollTop: list.scrollTop, max }
       },
       top: (key: string) => {
         const list = listRef.current
         const at = live.current.shown.findIndex((r) => r.key === String(key))
         if (!list || at < 0) return null
-        return onGrid(LIST_PAD + at * ROW_HEIGHT + (ROW_HEIGHT - list.clientHeight) / 2, false)
+        return onGrid(LIST_PAD + at * rowH() + (rowH() - list.clientHeight) / 2, false)
       },
       reveal: (key: string) => {
         const { rows: all, collapsed: closed } = live.current
@@ -643,13 +652,13 @@ export const SceneHierarchy = memo(function SceneHierarchy({
   const virtualizer = useVirtualizer({
     count: shown.length,
     getScrollElement: () => listRef.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowH(),
     paddingStart: LIST_PAD,
     paddingEnd: LIST_PAD,
     overscan: 12,
     useFlushSync: false
   })
-  const fitHeight = (shown.length ? virtualizer.getTotalSize() : searching ? ROW_HEIGHT + 2 * LIST_PAD : 0) + (rows.length ? SEARCH_HEIGHT : 0)
+  const fitHeight = (shown.length ? virtualizer.getTotalSize() : searching ? rowH() + 2 * LIST_PAD : 0) + (rows.length ? searchH() : 0)
   useEffect(() => {
     onFitHeight?.(fitHeight)
   }, [fitHeight, onFitHeight])
@@ -657,23 +666,23 @@ export const SceneHierarchy = memo(function SceneHierarchy({
 
   const revealUnder = (index: number): void => {
     const el = listRef.current
-    if (el) el.scrollTop = LIST_PAD + (index - stickyDepth(tree, index)) * ROW_HEIGHT
+    if (el) el.scrollTop = LIST_PAD + (index - stickyDepth(tree, index)) * rowH()
   }
 
-  const onGrid = (y: number, up: boolean): number => Math.max(0, LIST_PAD + Math[up ? 'ceil' : 'round']((y - LIST_PAD) / ROW_HEIGHT) * ROW_HEIGHT)
+  const onGrid = (y: number, up: boolean): number => Math.max(0, LIST_PAD + Math[up ? 'ceil' : 'round']((y - LIST_PAD) / rowH()) * rowH())
 
   const scrollIntoView = (index: number): void => {
     const el = listRef.current
     if (!el) return
-    const top = LIST_PAD + index * ROW_HEIGHT
-    const under = top - stickyDepth(tree, index) * ROW_HEIGHT
+    const top = LIST_PAD + index * rowH()
+    const under = top - stickyDepth(tree, index) * rowH()
     if (under < el.scrollTop) el.scrollTop = under
-    else if (top + ROW_HEIGHT > el.scrollTop + el.clientHeight) el.scrollTop = onGrid(top + ROW_HEIGHT - el.clientHeight, true)
+    else if (top + rowH() > el.scrollTop + el.clientHeight) el.scrollTop = onGrid(top + rowH() - el.clientHeight, true)
   }
 
   const scrollToCenter = (index: number): void => {
     const el = listRef.current
-    if (el) scrollTopTo(el, onGrid(LIST_PAD + index * ROW_HEIGHT + (ROW_HEIGHT - el.clientHeight) / 2, false))
+    if (el) scrollTopTo(el, onGrid(LIST_PAD + index * rowH() + (rowH() - el.clientHeight) / 2, false))
   }
 
   const settling = useRef<{ key: string; at: number; center: boolean; until: number } | null>(null)
@@ -902,7 +911,7 @@ export const SceneHierarchy = memo(function SceneHierarchy({
     if (e.key === 'PageDown' || e.key === 'PageUp') {
       e.preventDefault()
       e.stopPropagation()
-      const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? ROW_HEIGHT * 10) / ROW_HEIGHT) - 1)
+      const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? rowH() * 10) / rowH()) - 1)
       offsetCursor(e, e.key === 'PageDown' ? page : -page, false)
     }
   }
@@ -1168,7 +1177,80 @@ export const SceneHierarchy = memo(function SceneHierarchy({
   }
   const menuEdit = editable && !!menuRow && editableRow(menuRow)
   const menuCreate = editable && (!menuRow || editableRow(menuRow))
-  const menuView = menu && (
+  const siblingsOf = (r: HierarchyRow): HierarchyRow[] => rows.filter((x) => x.parent === r.parent && x.depth === r.depth && x.kind === 'object')
+  const parentOf = (r: HierarchyRow): string | null => {
+    const p = r.parent ? rows.find((x) => x.key === r.parent) : null
+    if (!p) return sceneParent(r.scene)
+    if (p.kind === 'scene') return p.key
+    return editableRow(p) ? p.objectId! : null
+  }
+  const moveNodes = (r: HierarchyRow): ActionNode[] => {
+    const sibs = siblingsOf(r)
+    const at = sibs.findIndex((x) => x.key === r.key)
+    const parent = parentOf(r)
+    const ids = editIds().includes(r.objectId!) ? editIds() : [r.objectId!]
+    const prev = at > 0 ? sibs[at - 1] : null
+    const next2 = at >= 0 && at + 2 < sibs.length ? sibs[at + 2] : null
+    const up = r.parent ? rows.find((x) => x.key === r.parent) : null
+    const upParent = up && up.kind === 'object' ? parentOf(up) : null
+    const upSibs = up && up.kind === 'object' ? siblingsOf(up) : []
+    const afterUp = up ? upSibs[upSibs.findIndex((x) => x.key === up.key) + 1] ?? null : null
+    const move = (p: string, before: string | null, label: string): void => {
+      console.info('[tuner] phone hierarchy ' + label + ': ' + r.name)
+      op({ op: 'move', ids, parent: p, scene: r.scene, ...(before === null ? {} : { before, order: true }) })
+    }
+    return [
+      { id: 'up', label: 'Move up', icon: 'arrow.up', enabled: !!parent && !!prev && editableRow(prev), run: () => parent && prev && move(parent, prev.objectId!, 'move up') },
+      { id: 'down', label: 'Move down', icon: 'arrow.down', enabled: !!parent && at >= 0 && at < sibs.length - 1 && (!next2 || editableRow(next2)), run: () => parent && move(parent, next2?.objectId ?? '', 'move down') },
+      prev && editableRow(prev) ? { id: 'into', label: 'Move into ' + prev.name, icon: 'arrow.turn.down.right', run: () => move(prev.objectId!, null, 'move into ' + prev.name) } : null,
+      up && up.kind === 'object' && upParent ? { id: 'out', label: 'Move out of ' + up.name, icon: 'arrow.turn.up.left', enabled: !afterUp || editableRow(afterUp), run: () => move(upParent, afterUp?.objectId ?? '', 'move out of ' + up.name) } : null
+    ].filter((x): x is NonNullable<typeof x> => !!x) as ActionNode[]
+  }
+  const phoneMenuNodes = (m: HierarchyMenu): ActionNode[] => {
+    const row = m.row
+    const canEdit = editable && !!row && editableRow(row)
+    const canCreate = editable && (!row || editableRow(row))
+    const made = (kind: TunerPrimitive, label: string): ActionNode => ({ id: 'make-' + kind, label, run: () => createAt(row, m.scene, kind) })
+    return compact([
+      canEdit &&
+        row &&
+        section('edit', [
+          { id: 'rename', label: 'Rename', icon: 'pencil', input: { title: 'Rename', initial: ownName(row), submit: 'Rename' }, run: (v) => v !== undefined && finishRename(row, v) },
+          { id: 'duplicate', label: 'Duplicate', icon: 'plus.square.on.square', run: duplicateSelected },
+          { id: 'delete', label: 'Delete', icon: 'trash', destructive: true, run: removeSelected }
+        ]),
+      canEdit && row && section('move', moveNodes(row)),
+      !row &&
+        m.scene &&
+        section('scene', [
+          { id: 'scene-name', label: 'Copy scene name', icon: 'doc.on.doc', run: () => void navigator.clipboard.writeText(sceneRowName(m.scene)).catch(() => {}) },
+          { id: 'scene-path', label: 'Copy scene path', icon: 'doc.on.doc', run: () => void navigator.clipboard.writeText(m.scene).catch(() => {}) }
+        ]),
+      row?.path &&
+        section('path', [
+          { id: 'copy-path', label: 'Copy path', icon: 'doc.on.doc', run: () => copyPaths(row) },
+          row.prefabAsset && onOpenPrefab ? { id: 'open-prefab', label: 'Open Prefab', icon: 'cube', run: () => row.prefabAsset && onOpenPrefab(row.prefabAsset) } : null
+        ]),
+      canCreate &&
+        section('create', [
+          { id: 'create-empty', label: row?.objectId ? 'Create empty child' : 'Create empty', icon: 'plus', run: () => createAt(row, m.scene) },
+          row?.objectId ? { id: 'create-below', label: 'Create empty below', icon: 'plus', run: () => createBelow(row) } : null,
+          { id: 'make-3d', label: '3D Object', icon: 'cube', children: PRIMITIVES.map(([k, l]) => made(k, l)) },
+          { id: 'make-light', label: 'Camera and Light', icon: 'lightbulb', children: ([['camera', 'Camera'], ...LIGHTS] as [TunerPrimitive, string][]).map(([k, l]) => made(k, l)) },
+          onAddFromProject
+            ? {
+                id: 'from-project',
+                label: 'Add from Project…',
+                icon: 'folder',
+                run: () => onAddFromProject({ parent: row?.objectId ?? sceneParent(m.scene), scene: row?.objectId ? row.scene : m.scene, x: m.x, y: m.y })
+              }
+            : null
+        ])
+    ])
+  }
+  const menuView = menu && phoneUi ? (
+    <ActionMenu x={menu.x} y={menu.y} nodes={phoneMenuNodes(menu)} onDismiss={() => setMenu(null)} />
+  ) : menu && (
     <FloatingMenu x={menu.x} y={menu.y} onDismiss={() => setMenu(null)}>
       {menuEdit && menuRow && (
         <>
@@ -1280,10 +1362,13 @@ export const SceneHierarchy = memo(function SceneHierarchy({
   )
 
   const renderRow = (r: HierarchyRow, index: number, place: CSSProperties, stuck: boolean): ReactNode => {
-    const pad = { paddingLeft: 2 + r.depth * 12, ...place }
-    const ids = stuck
-      ? { 'data-sticky-key': r.key, 'data-sticky-depth': r.depth, 'data-sticky-name': r.name }
-      : { 'data-row-key': r.key, 'data-row-depth': r.depth, 'data-row-name': r.name }
+    const pad = { paddingLeft: 2 + r.depth * indentOf(), height: rowH(), ...place }
+    const ids = {
+      ...(stuck
+        ? { 'data-sticky-key': r.key, 'data-sticky-depth': r.depth, 'data-sticky-name': r.name }
+        : { 'data-row-key': r.key, 'data-row-depth': r.depth, 'data-row-name': r.name }),
+      ...(phoneUi ? { 'data-ctx-menu': '' } : {})
+    }
     const unstick = (): void => {
       if (stuck) revealUnder(index)
     }
@@ -1482,7 +1567,7 @@ export const SceneHierarchy = memo(function SceneHierarchy({
           }
           rowClick(r, e)
           clearRenameTimer()
-          if (soleRef.current && (e.target as HTMLElement).closest('[data-row-label]'))
+          if (!phoneUi && soleRef.current && (e.target as HTMLElement).closest('[data-row-label]'))
             renameTimer.current = setTimeout(() => startRename(r), RENAME_DELAY_MS)
         }}
         onContextMenu={(e) => {
@@ -1619,7 +1704,7 @@ export const SceneHierarchy = memo(function SceneHierarchy({
     const r = shown[p.index]
     if (!r) return null
     return (
-      <div key={r.key} className="absolute left-0 right-0 h-6 bg-canvas" style={{ top: p.position, zIndex: z }}>
+      <div key={r.key} className="absolute left-0 right-0 h-6 bg-canvas" style={{ top: p.position, zIndex: z, height: rowH() }}>
         <div className="absolute inset-0 bg-sunken/60" />
         {renderRow(r, p.index, NO_PLACE, true)}
       </div>
@@ -1640,7 +1725,7 @@ export const SceneHierarchy = memo(function SceneHierarchy({
     if (!headerExtra) return empty
     return (
       <div className="flex h-full flex-col">
-        <div className="flex shrink-0 items-center justify-end px-1.5" style={{ height: SEARCH_HEIGHT }}>
+        <div className="flex shrink-0 items-center justify-end px-1.5" style={{ height: searchH() }}>
           {headerExtra}
         </div>
         <div className="min-h-0 flex-1">{empty}</div>
@@ -1650,7 +1735,7 @@ export const SceneHierarchy = memo(function SceneHierarchy({
 
   return (
     <div className="flex h-full flex-col">
-      <div data-hierarchy-search-bar className="flex shrink-0 items-center px-1.5" style={{ height: SEARCH_HEIGHT }}>
+      <div data-hierarchy-search-bar className="flex shrink-0 items-center px-1.5" style={{ height: searchH() }}>
         <label className="flex h-[22px] min-w-0 flex-1 items-center gap-1.5 rounded-md bg-sunken px-2 text-ink-3 focus-within:text-ink-2">
           <Search className="h-3 w-3 shrink-0" />
           <input

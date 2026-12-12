@@ -378,7 +378,7 @@ function SceneSwitch({ staging, onScene, phone = false }: { staging: TunerStagin
       <button
         type="button"
         data-staging-scene-switch={staging.scenePath}
-        className={phone ? 'flex h-11 min-w-0 items-center gap-1 rounded px-1.5 text-ink-2' : 'flex h-5 min-w-0 items-center gap-1 rounded px-1 text-ink-2 hover:bg-white/10 hover:text-ink'}
+        className={phone ? 'flex h-11 min-w-0 max-w-full items-center gap-1 rounded px-1.5 text-ink-2' : 'flex h-5 min-w-0 items-center gap-1 rounded px-1 text-ink-2 hover:bg-white/10 hover:text-ink'}
         onClick={() => setOpen(!open)}
         data-ti-tip="Open another staging scene"
       >
@@ -430,6 +430,7 @@ export function StagingPanel({
   onClose,
   height = 0,
   onHeight,
+  onSheet,
   phone = false
 }: {
   staging: TunerStaging | null
@@ -448,10 +449,16 @@ export function StagingPanel({
   onClose: () => void
   height?: number
   onHeight?: (px: number, final: boolean) => void
+  onSheet?: (sheet: 'report' | 'poses' | null) => void
   phone?: boolean
 }) {
   const [picked, setPickedState] = useState<string | null>(memory.picked)
   const [sheet, setSheetState] = useState<'report' | 'poses' | null>(phone ? memory.sheet : null)
+  const onSheetRef = useRef(onSheet)
+  onSheetRef.current = onSheet
+  useEffect(() => {
+    onSheetRef.current?.(sheet)
+  }, [sheet])
   const setSheet = useCallback((next: 'report' | 'poses' | null) => {
     memory.sheet = next
     setSheetState(next)
@@ -628,9 +635,13 @@ export function StagingPanel({
         ) : (
           <>
             <div className="flex h-11 shrink-0 items-center gap-1 border-b border-hairline pl-1.5">
-              {staging && <SceneSwitch staging={staging} onScene={onScene} phone />}
+              {staging && (
+                <div className="flex min-w-0 shrink items-center overflow-hidden">
+                  <SceneSwitch staging={staging} onScene={onScene} phone />
+                </div>
+              )}
               <span className="min-w-0 flex-1" />
-              {staging && !staging.playing && items.length > 0 && <span className="shrink-0 text-[12px] text-ink-3">▶ starts Play Mode</span>}
+              {staging && !staging.playing && items.length > 0 && <span className="min-w-0 shrink truncate text-[12px] text-ink-3">▶ starts Play Mode</span>}
               <button type="button" data-staging-close aria-label="Close the staging panel" className={phoneIcon} onClick={onClose}>
                 <X className="h-4 w-4" />
               </button>

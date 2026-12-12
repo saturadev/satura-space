@@ -87,6 +87,7 @@ import { SceneCameraMenu } from './SceneCameraMenu'
 import { SceneGizmosMenu, useTunerAnnotations } from './SceneGizmosMenu'
 import { SceneHierarchy, type HierarchyPing } from './SceneHierarchy'
 import { TunerInspector } from './inspector/TunerInspector'
+import { TouchInspector } from './inspector/TouchInspector'
 import { SceneStatePicker } from './SceneStatePicker'
 import { SceneSplitter } from './SceneSplitter'
 import { TunerSteps, buttonModeOk } from './TunerSteps'
@@ -169,7 +170,7 @@ interface PoseOverride {
 
 const WIDE_MIN = 760
 const PHONE_COLS = { left: 210, right: 280 }
-const PHONE_ROWS = { top: 170, bottom: 250 }
+const PHONE_ROWS = { top: 210, bottom: 250 }
 const PHONE_ANIM_MIN = 380
 const PHONE_SNAP = { hierShut: 56, hierOpen: 104, hierMin: 80, inspShut: 64, inspOpen: 120, inspMin: 100 }
 const AWAIT_FRAME_MS = 4000
@@ -565,6 +566,17 @@ export function PaneTunerSlot({
   const [phoneInsp, setPhoneInsp] = useState(true)
   const [phoneScene, setPhoneScene] = useState(true)
   const [phoneTime, setPhoneTime] = useState(true)
+  const [unityLayout, setUnityLayoutState] = useState(false)
+  const [stagingSheet, setStagingSheet] = useState<'report' | 'poses' | null>(null)
+  const poseFolds = useRef<{ hierarchy: boolean; inspector: boolean } | null>(null)
+  const setUnityLayout = useCallback(
+    (on: boolean, why: string) => {
+      setUnityLayoutState(on)
+      console.info(`[tuner] phone inspector shows ${on ? "Unity's layout" : 'the touch layout'}: ${why}`)
+      if (projectPath) savePhoneTunerPanes(projectPath, { inspectorLayout: on ? 'unity' : 'touch' }, `inspector ${on ? 'Unity' : 'touch'} layout`)
+    },
+    [projectPath]
+  )
   const phoneOpen = useRef<Record<PhonePane, boolean>>({ hierarchy: true, inspector: true, scene: true, timeline: true })
   const panesSaved = useRef<PhoneTunerPanes>({})
   const snapFrom = useRef<{ hierarchy?: number; inspector?: number }>({})
@@ -601,6 +613,7 @@ export function PaneTunerSlot({
     void loadPhoneTunerPanes(projectPath).then((p) => {
       if (gone) return
       panesSaved.current = p
+      setUnityLayoutState(p.inspectorLayout === 'unity')
       for (const k of PHONE_PANES) if (typeof p[k] === 'boolean') foldPhone(k, p[k] as boolean, 'stored on the desktop')
       if (p.expanded) rootRef.current?.dispatchEvent(new CustomEvent('phone-expand-set', { bubbles: true, detail: { scope: 'tuner', key: p.expanded } }))
     })
@@ -2339,16 +2352,29 @@ export function PaneTunerSlot({
     [memory, animator, projectPath, session]
   )
   const setStagingOpen = useCallback(
-    (open: boolean) => {
+    (open: boolean, restored = false) => {
       memory.stagingOpen = open
       setStagingOpenState(open)
+      if (phone && projectPath && !restored) savePhoneTunerPanes(projectPath, { staging: open }, `staging ${open ? 'open' : 'closed'}`)
       if (!open) void window.api.tuner.staging(projectPath, session, { op: 'close' })
     },
-    [memory, projectPath, session]
+    [memory, projectPath, session, phone]
   )
   useEffect(() => {
     if (view?.animator && memory.stagingOpen) setStagingOpen(false)
   }, [view, memory, setStagingOpen])
+  useEffect(() => {
+    if (!phone || !projectPath) return
+    let gone = false
+    void loadPhoneTunerPanes(projectPath).then((p) => {
+      if (gone || p.staging !== true || memory.stagingOpen) return
+      console.info('[tuner] phone reopens the staging panel stored on the desktop')
+      setStagingOpen(true, true)
+    })
+    return () => {
+      gone = true
+    }
+  }, [phone, projectPath, memory, setStagingOpen])
   useEffect(() => {
     if (!stagingOpen || phase !== 'live') return
     void window.api.tuner.staging(projectPath, session, { op: 'open' }).then((r) => {
@@ -2578,6 +2604,7 @@ export function PaneTunerSlot({
         fetchReport={fetchStagingReport}
         onClose={() => setStagingOpen(false)}
         phone={phone}
+        onSheet={phone ? setStagingSheet : undefined}
         height={phone ? 0 : layout.staging}
         onHeight={
           phone
@@ -2811,8 +2838,27 @@ export function PaneTunerSlot({
   ) : null
   const inspectorColumn = (
       <div className="flex min-h-0 flex-1 flex-col bg-panel" data-tuner-inspector-column data-phone-folded={phone && !phoneInsp ? '' : undefined}>
+        {phone && unityLayout && inspectorTarget && bodyShown && inspectorTarget.kind === 'object' && (
+          <button
+            type="button"
+            data-tuner-touch-layout
+            onClick={() => setUnityLayout(false, 'back button')}
+            className="flex h-11 w-full shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-3 text-left text-[13px] text-ink-3 active:bg-white/5"
+          >
+            <span className="truncate">Unity's layout</span>
+            <span className="shrink-0 text-accent">Touch layout</span>
+          </button>
+        )}
         <div className="min-h-0 flex-1">
-        {inspectorTarget && bodyShown ? (
+        {phone && !unityLayout && inspectorTarget && bodyShown && inspectorTarget.kind === 'object' ? (
+          <TouchInspector
+            projectPath={projectPath}
+            target={inspectorTarget}
+            scope={inspectorScope}
+            changed={inspectorChanged}
+            onUnityLayout={() => setUnityLayout(true, 'button')}
+          />
+        ) : inspectorTarget && bodyShown ? (
           <TunerInspector
             projectPath={projectPath}
             target={inspectorTarget}
@@ -2864,6 +2910,19 @@ export function PaneTunerSlot({
   const noteParts = [view?.note, activeInfo?.note].filter((n): n is string => !!n)
 
   const phoneStack = phone && !wide && !assetInspector && assetLayout !== 'inspector'
+  const poseFit = phoneStack && stagingOpen && stagingSheet === 'poses'
+  useEffect(() => {
+    if (poseFit && !poseFolds.current) {
+      poseFolds.current = { hierarchy: phoneOpen.current.hierarchy, inspector: phoneOpen.current.inspector }
+      foldPhone('hierarchy', false, 'the pose board takes the room')
+      foldPhone('inspector', false, 'the pose board takes the room')
+    } else if (!poseFit && poseFolds.current) {
+      const was = poseFolds.current
+      poseFolds.current = null
+      foldPhone('hierarchy', was.hierarchy, 'the pose board closed')
+      foldPhone('inspector', was.inspector, 'the pose board closed')
+    }
+  }, [poseFit, foldPhone])
   const timelineOpen = phone && !!timeline
   const foldBeforeTimeline = useRef<boolean | null>(null)
   useEffect(() => {
