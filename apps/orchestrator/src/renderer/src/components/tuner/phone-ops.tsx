@@ -14,8 +14,8 @@ export interface PhoneOps {
 }
 
 const OP_TIMEOUT_MS = 15_000
-export const phoneIcon = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-2 transition-colors active:bg-white/15 disabled:opacity-35'
-export const phoneText = 'flex h-9 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors active:brightness-125 disabled:opacity-40'
+export const phoneIcon = 'flex h-[var(--ph-ctl)] w-[var(--ph-ctl)] shrink-0 items-center justify-center rounded-lg text-ink-2 transition-colors active:bg-white/15 disabled:opacity-35'
+export const phoneText = 'flex h-7 min-w-[var(--ph-ctl)] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors active:brightness-125 disabled:opacity-40'
 
 export function usePhoneOps(tag: string): PhoneOps {
   const [pending, setPending] = useState<string | null>(null)

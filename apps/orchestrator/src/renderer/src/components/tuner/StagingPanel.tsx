@@ -221,7 +221,7 @@ function Detail({
     <button
       type="button"
       data-staging-source={`${fail.file}:${fail.line}`}
-      className={phone ? 'ml-2 inline-flex min-h-9 items-center font-mono text-[12px] text-sky-300 underline underline-offset-2' : 'ml-2 font-mono text-[10px] text-ink-3 hover:text-ink hover:underline'}
+      className={phone ? 'ml-2 inline-flex min-h-7 items-center font-mono text-[12px] text-sky-300 underline underline-offset-2' : 'ml-2 font-mono text-[10px] text-ink-3 hover:text-ink hover:underline'}
       onClick={() => onSource(fail.file, fail.line)}
       data-ti-tip="Open the script at this line"
     >
@@ -257,15 +257,15 @@ function Detail({
   if (phone)
     return (
       <div ref={sheetRef} data-staging-detail={sc.path} data-staging-sheet="report" className="absolute inset-0 z-[60] flex min-h-0 touch-pan-y flex-col bg-panel text-[13px] text-ink-2">
-        <div className="flex h-12 shrink-0 items-center gap-1 border-b border-hairline pr-2">
+        <div className="flex h-[var(--ph-head)] shrink-0 items-center gap-1 border-b border-hairline pr-2">
           <button type="button" data-staging-back aria-label="Back to the staging list" className={phoneIcon} onClick={phone.onBack}>
-            <ChevronLeft className="h-5 w-5" />
+            <ChevronLeft className="h-4 w-4" />
           </button>
           <span className="flex w-3 shrink-0 justify-center" aria-label={resultWord(sc).word}>
             <span className={`h-2 w-2 rounded-full ${dotColor(sc)}`} />
           </span>
           <div className="ml-2 flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[14px] font-medium leading-tight text-ink">{sc.label}</span>
+            <span className="truncate text-[length:var(--ph-text)] font-medium leading-tight text-ink">{sc.label}</span>
             <span className="truncate text-[11px] leading-tight text-ink-3">{item.group}</span>
           </div>
           {running ? (
@@ -378,7 +378,7 @@ function SceneSwitch({ staging, onScene, phone = false }: { staging: TunerStagin
       <button
         type="button"
         data-staging-scene-switch={staging.scenePath}
-        className={phone ? 'flex h-11 min-w-0 max-w-full items-center gap-1 rounded px-1.5 text-ink-2' : 'flex h-5 min-w-0 items-center gap-1 rounded px-1 text-ink-2 hover:bg-white/10 hover:text-ink'}
+        className={phone ? 'flex h-[var(--ph-ctl)] min-w-0 max-w-full items-center gap-1 rounded px-1.5 text-ink-2' : 'flex h-5 min-w-0 items-center gap-1 rounded px-1 text-ink-2 hover:bg-white/10 hover:text-ink'}
         onClick={() => setOpen(!open)}
         data-ti-tip="Open another staging scene"
       >
@@ -395,7 +395,7 @@ function SceneSwitch({ staging, onScene, phone = false }: { staging: TunerStagin
                 key={p}
                 type="button"
                 data-staging-scene={p}
-                className={`flex w-full items-center gap-2 px-2.5 ${phone ? 'min-h-11 py-2' : 'py-1'} text-left ${on ? 'bg-sky-500/10 text-sky-200' : 'text-ink-2 hover:bg-white/5 hover:text-ink'}`}
+                className={`flex w-full items-center gap-2 px-2.5 ${phone ? 'min-h-[var(--ph-row)] py-1' : 'py-1'} text-left ${on ? 'bg-sky-500/10 text-sky-200' : 'text-ink-2 hover:bg-white/5 hover:text-ink'}`}
                 onClick={() => {
                   setOpen(false)
                   if (!on) onScene(p)
@@ -618,11 +618,11 @@ export function StagingPanel({
               <PoseBoard board={board} send={boardSend} onFrame={onFocusItem ? () => onFocusItem(sheetItem.path) : undefined} phone={{ onBack: back, ops, group: sheetItem.group }} />
             ) : (
               <>
-                <div className="flex h-12 shrink-0 items-center gap-1 border-b border-hairline pr-2">
+                <div className="flex h-[var(--ph-head)] shrink-0 items-center gap-1 border-b border-hairline pr-2">
                   <button type="button" data-staging-back aria-label="Back to the staging list" className={phoneIcon} onClick={back}>
-                    <ChevronLeft className="h-5 w-5" />
+                    <ChevronLeft className="h-4 w-4" />
                   </button>
-                  <span className="truncate text-[14px] font-medium text-ink">Poses · {sheetItem.group}</span>
+                  <span className="truncate text-[length:var(--ph-text)] font-medium text-ink">Poses · {sheetItem.group}</span>
                 </div>
                 <PhoneOpsBar ops={ops} tag="poses" />
                 <div className="ws-bar mx-4 mt-4 h-[3px]" data-indeterminate="">
@@ -634,7 +634,7 @@ export function StagingPanel({
           </div>
         ) : (
           <>
-            <div className="flex h-11 shrink-0 items-center gap-1 border-b border-hairline pl-1.5">
+            <div className="flex h-[var(--ph-ctl)] shrink-0 items-center gap-1 border-b border-hairline pl-1.5">
               {staging && (
                 <div className="flex min-w-0 shrink items-center overflow-hidden">
                   <SceneSwitch staging={staging} onScene={onScene} phone />
@@ -658,7 +658,7 @@ export function StagingPanel({
               <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2" data-staging-list>
                 {items.map((item) => (
                   <div key={item.path} data-staging-item={item.group}>
-                    <div className="flex h-10 items-center gap-2 pl-3 pr-1 text-ink-2">
+                    <div className="flex h-[var(--ph-row)] items-center gap-2 pl-3 pr-1 text-ink-2">
                       <UnityStagingPrefabIcon size={16} className="shrink-0 text-violet-300" />
                       {onItem ? (
                         <button
@@ -668,7 +668,7 @@ export function StagingPanel({
                             onItem(item.path, item.scene)
                             onFocusItem?.(item.path)
                           }}
-                          className="flex h-10 min-w-0 items-center truncate text-left text-[13px] font-medium text-ink-2"
+                          className="flex h-[var(--ph-row)] min-w-0 items-center truncate text-left text-[length:var(--ph-text)] font-medium text-ink-2"
                         >
                           {item.group}
                         </button>
@@ -686,11 +686,11 @@ export function StagingPanel({
                         type="button"
                         data-staging-poses={item.path}
                         data-staging-selected={poseItem === item ? 'yes' : undefined}
-                        className="flex h-11 w-full items-center gap-3 pl-4 pr-3 text-left active:bg-white/10"
+                        className="flex h-[var(--ph-row)] w-full items-center gap-2.5 pl-3 pr-3 text-left active:bg-white/10"
                         onClick={() => openPoses(item)}
                       >
                         <PoseIcon size={16} className="shrink-0 text-violet-300" />
-                        <span className="min-w-0 flex-1 truncate text-[14px] text-ink">Poses</span>
+                        <span className="min-w-0 flex-1 truncate text-[length:var(--ph-text)] text-ink">Poses</span>
                         {board && board.name === item.name && board.dirty && <span className="shrink-0 text-[12px] text-amber-300">unsaved</span>}
                         <ChevronRight className="h-4 w-4 shrink-0 text-ink-3" />
                       </button>
@@ -710,15 +710,15 @@ export function StagingPanel({
                           data-staging-loop={sc.loop ? 'yes' : 'no'}
                           data-staging-video-file={r?.video || undefined}
                           data-staging-selected={current?.sc.path === sc.path ? 'yes' : undefined}
-                          className="flex h-12 items-center"
+                          className="flex h-10 items-center"
                         >
-                          <button type="button" data-staging-open={sc.path} className="flex h-12 min-w-0 flex-1 items-center gap-3 pl-4 text-left active:bg-white/10" onClick={() => openReport(item, sc)}>
+                          <button type="button" data-staging-open={sc.path} className="flex h-10 min-w-0 flex-1 items-center gap-2.5 pl-3 text-left active:bg-white/10" onClick={() => openReport(item, sc)}>
                             <span data-staging-mark className="flex w-2.5 shrink-0 justify-center">
                               <span className={`h-2 w-2 rounded-full ${dotColor(sc)}`} />
                               <span className="sr-only">{mark(sc)}</span>
                             </span>
                             <span className="flex min-w-0 flex-1 flex-col">
-                              <span className="truncate text-[14px] leading-tight text-ink">{sc.label}</span>
+                              <span className="truncate text-[length:var(--ph-text)] leading-tight text-ink">{sc.label}</span>
                               <span className={`truncate text-[11px] leading-tight ${result.color}`}>
                                 {text || result.word}
                                 {sc.loop && !stagingRunning(sc) ? ' · loops' : ''}
@@ -731,7 +731,7 @@ export function StagingPanel({
                               <Square className="h-3.5 w-3.5 fill-current" />
                             </button>
                           ) : blocked ? (
-                            <span className="h-11 w-11 shrink-0" />
+                            <span className="h-[var(--ph-ctl)] w-[var(--ph-ctl)] shrink-0" />
                           ) : (
                             <button
                               type="button"
@@ -756,16 +756,16 @@ export function StagingPanel({
         {menu && (
           <FloatingMenu x={menu.x} y={menu.y} onDismiss={() => setMenu(null)} layer>
             {menu.item.prefab && (
-              <button className={`${menuItemClass} min-h-11`} data-staging-copy="prefab" onClick={copy(menu.item.prefab)}>
+              <button className={`${menuItemClass} min-h-[var(--ph-row)]`} data-staging-copy="prefab" onClick={copy(menu.item.prefab)}>
                 Copy Prefab Path
               </button>
             )}
-            <button className={`${menuItemClass} min-h-11`} data-staging-copy="path" onClick={copy(menu.item.path)}>
+            <button className={`${menuItemClass} min-h-[var(--ph-row)]`} data-staging-copy="path" onClick={copy(menu.item.path)}>
               Copy Hierarchy Path
             </button>
             {onFocusItem && (
               <button
-                className={`${menuItemClass} min-h-11`}
+                className={`${menuItemClass} min-h-[var(--ph-row)]`}
                 data-staging-frame
                 onClick={() => {
                   const path = menu.item.path

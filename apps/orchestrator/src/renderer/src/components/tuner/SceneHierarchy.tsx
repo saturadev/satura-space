@@ -37,13 +37,13 @@ import { scrollTopTo } from '../../lib/drift-driving'
 import { sameSticky, stickyDepth, stickyRows, stickyTree, type StickyRow, type StickyTree } from '../../lib/tuner/sticky'
 
 const ROW_HEIGHT = 24
-const PHONE_ROW_HEIGHT = 52
+const PHONE_ROW_HEIGHT = 33
 const LIST_PAD = 4
 const SEARCH_HEIGHT = 30
-const PHONE_SEARCH_HEIGHT = 52
+const PHONE_SEARCH_HEIGHT = 40
 const rowH = (): number => (isPhoneView() ? PHONE_ROW_HEIGHT : ROW_HEIGHT)
 const searchH = (): number => (isPhoneView() ? PHONE_SEARCH_HEIGHT : SEARCH_HEIGHT)
-const indentOf = (): number => (isPhoneView() ? 16 : 12)
+const indentOf = (): number => (isPhoneView() ? 12 : 12)
 
 const NAME_TAIL = /^(.+?)(\s*\(\d+\)|\s+\d+)$/
 

@@ -137,7 +137,7 @@
 }
 
 .remote-tuner [data-tuner-phone-scene] > [data-tuner-toolbar] {
-  --tool-hit: calc(44px / var(--remote-tuner-chrome));
+  --tool-hit: calc(var(--ph-head) / var(--remote-tuner-chrome));
   --tool-gap: calc(2px / var(--remote-tuner-chrome));
   --rail-pad: calc(5px / var(--remote-tuner-chrome));
   display: grid;
@@ -207,7 +207,7 @@
 
 @media (orientation: landscape) and (max-height: 500px) {
   .remote-tuner [data-tuner-phone-scene] > [data-tuner-toolbar] {
-    --tool-hit: calc(44px / var(--remote-tuner-chrome));
+    --tool-hit: calc(var(--ph-head) / var(--remote-tuner-chrome));
   }
 }
 
@@ -409,112 +409,86 @@
 }
 
 .remote-tuner [data-hierarchy-search-bar] {
-  height: calc(round(nearest, 44px * var(--remote-tuner-chrome), 1px) / var(--remote-tuner-chrome)) !important;
+  height: calc(round(nearest, var(--ph-head), 1px) / var(--remote-tuner-chrome)) !important;
 }
 
 .remote-tuner [data-scene-hierarchy] [data-row-key],
 .remote-tuner [data-hierarchy-sticky] [data-sticky-key] {
-  gap: 7px;
-  font-size: 18px;
+  gap: calc(5px / var(--remote-tuner-chrome));
+  font-size: calc(var(--ph-text) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-scene-hierarchy] [data-row-key] svg,
 .remote-tuner [data-hierarchy-sticky] [data-sticky-key] svg {
-  width: 18px;
-  height: 18px;
+  width: calc(var(--ph-icon) / var(--remote-tuner-chrome));
+  height: calc(var(--ph-icon) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-scene-hierarchy] [data-row-key] .text-\[10px\],
 .remote-tuner [data-hierarchy-sticky] [data-sticky-key] .text-\[10px\] {
-  font-size: 14px;
+  font-size: calc(var(--ph-text-sm) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-scene-hierarchy] [data-chevron],
 .remote-tuner [data-hierarchy-sticky] [data-chevron] {
-  width: 26px;
-  height: 44px;
+  width: calc(18px / var(--remote-tuner-chrome));
+  height: 100%;
 }
 
 .remote-tuner [data-scene-hierarchy] [data-chevron] svg,
 .remote-tuner [data-hierarchy-sticky] [data-chevron] svg {
-  width: 16px;
-  height: 16px;
+  width: calc(13px / var(--remote-tuner-chrome));
+  height: calc(13px / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-scene-hierarchy] [data-row-key] > span.h-4.w-4,
 .remote-tuner [data-hierarchy-sticky] [data-sticky-key] > span.h-4.w-4 {
-  width: 26px;
+  width: calc(18px / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-scene-hierarchy] [data-prefab-open],
 .remote-tuner [data-scene-hierarchy] [data-ghost-action] {
-  width: 48px;
-  height: 52px;
-  margin-right: -8px;
+  width: calc(36px / var(--remote-tuner-chrome));
+  height: 100%;
+  margin-right: calc(-6px / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-scene-hierarchy] [data-prefab-open] svg,
 .remote-tuner [data-scene-hierarchy] [data-ghost-action] svg {
-  width: 18px;
-  height: 18px;
+  width: calc(var(--ph-icon) / var(--remote-tuner-chrome));
+  height: calc(var(--ph-icon) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-scene-hierarchy] [data-row-key] input,
 .remote-tuner [data-hierarchy-sticky] [data-sticky-key] input {
-  height: 40px;
-  font-size: 19px;
+  height: calc(var(--ph-ctl) / var(--remote-tuner-chrome));
+  font-size: calc(var(--ph-text) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-hierarchy-search-bar] > label {
-  height: 42px;
-  gap: 8px;
-  padding: 0 10px;
+  height: calc(var(--ph-ctl) / var(--remote-tuner-chrome));
+  gap: calc(6px / var(--remote-tuner-chrome));
+  padding: 0 calc(8px / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-hierarchy-search-bar] > label svg {
-  width: 17px;
-  height: 17px;
+  width: calc(14px / var(--remote-tuner-chrome));
+  height: calc(14px / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-hierarchy-search-bar] input {
-  font-size: 19px;
+  font-size: calc(var(--ph-text) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-hierarchy-search-bar] > label > button {
-  width: 40px;
-  height: 40px;
-  margin-right: -8px;
+  width: calc(var(--ph-ctl) / var(--remote-tuner-chrome));
+  height: calc(var(--ph-ctl) / var(--remote-tuner-chrome));
+  margin-right: calc(-6px / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-hierarchy-search-bar] > button {
-  width: 48px;
-  height: 48px;
-}
-
-@media (orientation: landscape) {
-  .remote-tuner [data-scene-hierarchy] [data-row-key],
-  .remote-tuner [data-hierarchy-sticky] [data-sticky-key] {
-    gap: 5px;
-    font-size: 16px;
-  }
-
-  .remote-tuner [data-scene-hierarchy] [data-row-key] svg,
-  .remote-tuner [data-hierarchy-sticky] [data-sticky-key] svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  .remote-tuner [data-hierarchy-search-bar] input {
-    font-size: 17px;
-  }
-
-  .remote-tuner [data-hierarchy-search-bar] > label {
-    padding: 0 6px;
-  }
-
-  .remote-tuner [data-hierarchy-search-bar] > button {
-    width: 44px;
-  }
+  width: calc(var(--ph-head) / var(--remote-tuner-chrome));
+  height: calc(var(--ph-head) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-hierarchy-sticky] > div:not(:last-child)::before {
@@ -642,9 +616,9 @@
 [data-pierce-touch] [data-pierce-item] {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  min-height: 48px;
+  min-height: 40px;
   padding: 6px 10px;
   border-radius: 10px;
   text-align: left;
@@ -683,8 +657,8 @@
 }
 
 [data-pierce-touch] [data-pierce-name] {
-  font-size: 15px;
-  line-height: 20px;
+  font-size: var(--ph-text);
+  line-height: 18px;
 }
 
 [data-pierce-touch] [data-pierce-hint] {
@@ -706,7 +680,7 @@
 
 .remote-tuner [data-tuner-hierarchy-crumb],
 .remote-tuner [data-tuner-scene-crumb] {
-  min-height: calc(44px / var(--remote-tuner-chrome));
+  min-height: calc(var(--ph-head) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-tuner-phone-timeline] > [data-tuner-staging][data-staging-phone] {
@@ -720,16 +694,16 @@
 }
 
 .remote-tuner [data-phone-expand-strip] {
-  min-height: calc(44px / var(--remote-tuner-chrome));
+  min-height: calc(var(--ph-head) / var(--remote-tuner-chrome));
   padding-left: 0;
-  font-size: 12px;
+  font-size: calc(var(--ph-text-sm) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner [data-phone-expand-strip] > [data-phone-expand-btn],
 .remote-tuner [data-phone-expand-btn].phone-expand-inline,
 .remote-tuner .phone-fold-inline {
-  width: calc(44px / var(--remote-tuner-chrome));
-  height: calc(40px / var(--remote-tuner-chrome));
+  width: calc(40px / var(--remote-tuner-chrome));
+  height: calc(var(--ph-head) / var(--remote-tuner-chrome));
 }
 
 .remote-tuner .phone-fold-strip {
@@ -738,7 +712,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: calc(44px / var(--remote-tuner-chrome));
+  height: calc(var(--ph-head) / var(--remote-tuner-chrome));
   padding: 0 10px;
   border: 0;
   background: transparent;

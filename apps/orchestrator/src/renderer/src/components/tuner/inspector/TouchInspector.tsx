@@ -12,7 +12,8 @@ const RETRY_MS = 2500
 const SLOP_PX = 7
 const AXES = ['X', 'Y', 'Z', 'W']
 const AXIS_TINT = ['text-rose-300/90', 'text-emerald-300/90', 'text-sky-300/90', 'text-ink-3']
-const WIDE = new Set(['Vector2', 'Vector3', 'Vector4', 'Vector2Int', 'Vector3Int', 'Quaternion', 'Rect', 'RectInt', 'Bounds', 'BoundsInt'])
+const WIDE = new Set(['Vector4', 'Quaternion', 'Rect', 'RectInt', 'Bounds', 'BoundsInt'])
+const VEC = new Set(['Vector2', 'Vector3', 'Vector2Int', 'Vector3Int'])
 const INT_KINDS = new Set(['Integer', 'Vector2Int', 'Vector3Int', 'RectInt', 'BoundsInt', 'ArraySize', 'FixedBufferSize'])
 const AXIS_NAMES: Record<string, string[]> = {
   Rect: ['X', 'Y', 'W', 'H'],
@@ -205,10 +206,10 @@ function Switch({ on, onChange, disabled, label, busy }: { on: boolean; onChange
       disabled={disabled}
       data-touch-switch={on ? 'on' : 'off'}
       onClick={() => onChange(!on)}
-      className="flex h-11 w-12 shrink-0 items-center justify-center rounded-lg active:bg-white/10 disabled:opacity-40"
+      className="flex h-[var(--ph-ctl)] w-10 shrink-0 items-center justify-center rounded-md active:bg-white/10 disabled:opacity-40"
     >
-      <span className={'relative block h-[22px] w-[38px] rounded-full transition-colors ' + (on ? 'bg-accent' : 'bg-white/15') + (busy ? ' opacity-60' : '')}>
-        <span className={'absolute top-[2px] block h-[18px] w-[18px] rounded-full bg-white shadow transition-[left] ' + (on ? 'left-[18px]' : 'left-[2px]')} />
+      <span className={'relative block h-[18px] w-[30px] rounded-full transition-colors ' + (on ? 'bg-accent' : 'bg-white/15') + (busy ? ' opacity-60' : '')}>
+        <span className={'absolute top-[2px] block h-[14px] w-[14px] rounded-full bg-white shadow transition-[left] ' + (on ? 'left-[14px]' : 'left-[2px]')} />
       </span>
     </button>
   )
@@ -251,7 +252,7 @@ function NumberBox({
   }
   return (
     <label
-      className={'relative flex h-11 min-w-0 flex-1 items-center rounded-lg bg-sunken pl-2 pr-1 ' + (scrub !== null ? 'ring-1 ring-accent/70' : '') + (disabled ? ' opacity-50' : '')}
+      className={'relative flex h-[var(--ph-ctl)] min-w-0 flex-1 items-center rounded-md bg-sunken pl-2 pr-1 ' + (scrub !== null ? 'ring-1 ring-accent/70' : '') + (disabled ? ' opacity-50' : '')}
       data-touch-number={label}
       style={{ touchAction: 'pan-y' }}
       onPointerDown={(e) => {
@@ -290,7 +291,7 @@ function NumberBox({
         if (scrub !== null) e.preventDefault()
       }}
     >
-      {axis && <span className={'mr-1.5 w-3 shrink-0 text-center text-[13px] font-medium ' + (axisTint ?? 'text-ink-3')}>{axis}</span>}
+      {axis && <span className={'mr-1 w-3 shrink-0 text-center text-[length:var(--ph-text-sm)] font-medium ' + (axisTint ?? 'text-ink-3')}>{axis}</span>}
       <input
         ref={ref}
         type="text"
@@ -321,7 +322,7 @@ function NumberBox({
             requestAnimationFrame(() => ref.current?.blur())
           }
         }}
-        className="h-full min-w-0 flex-1 bg-transparent text-[16px] tabular-nums text-ink outline-none"
+        className="h-full min-w-0 flex-1 bg-transparent text-[length:var(--ph-text)] tabular-nums text-ink outline-none"
       />
     </label>
   )
@@ -349,7 +350,7 @@ function Slider({ value, range, int, disabled, label, onLive, onCommit }: { valu
       aria-valuemax={range[1]}
       aria-valuenow={shown}
       data-touch-slider={label}
-      className={'relative h-11 min-w-0 flex-1 ' + (disabled ? 'opacity-50' : '')}
+      className={'relative h-[var(--ph-ctl)] min-w-0 flex-1 ' + (disabled ? 'opacity-50' : '')}
       style={{ touchAction: 'pan-y' }}
       onPointerDown={(e) => {
         if (disabled) return
@@ -395,14 +396,14 @@ function Slider({ value, range, int, disabled, label, onLive, onCommit }: { valu
       <div className="absolute left-[10px] right-[10px] top-1/2 h-[4px] -translate-y-1/2 rounded-full bg-white/15">
         <div className="h-full rounded-full bg-accent/80" style={{ width: pct + '%' }} />
       </div>
-      <div className="absolute top-1/2 h-[22px] w-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" style={{ left: 'calc(10px + (100% - 20px) * ' + pct / 100 + ')' }} />
+      <div className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" style={{ left: 'calc(10px + (100% - 20px) * ' + pct / 100 + ')' }} />
     </div>
   )
 }
 
 function TextBox({ value, multi, disabled, label, onCommit }: { value: string; multi?: boolean; disabled?: boolean; label: string; onCommit: (v: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
-  const cls = 'w-full min-w-0 rounded-lg bg-sunken px-3 text-[16px] text-ink outline-none focus:ring-1 focus:ring-accent/60 disabled:opacity-50'
+  const cls = 'w-full min-w-0 rounded-md bg-sunken px-2 text-[length:var(--ph-text)] text-ink outline-none focus:ring-1 focus:ring-accent/60 disabled:opacity-50'
   const blur = (): void => {
     if (draft !== null && draft !== value) onCommit(draft)
     setDraft(null)
@@ -417,7 +418,7 @@ function TextBox({ value, multi, disabled, label, onCommit }: { value: string; m
         onFocus={() => setDraft(value)}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={blur}
-        className={cls + ' min-h-[88px] py-2.5 leading-snug'}
+        className={cls + ' min-h-[60px] py-1.5 leading-snug'}
       />
     )
   return (
@@ -433,7 +434,7 @@ function TextBox({ value, multi, disabled, label, onCommit }: { value: string; m
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur()
       }}
-      className={cls + ' h-11'}
+      className={cls + ' h-[var(--ph-ctl)]'}
     />
   )
 }
@@ -446,26 +447,26 @@ function PickButton({ text, sub, caption, onPick, disabled, label, mark }: { tex
       aria-haspopup="menu"
       disabled={disabled}
       onClick={(e) => onPick(e.currentTarget)}
-      className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg bg-sunken pl-3 pr-2 text-left active:bg-white/10 disabled:opacity-50"
+      className="flex h-[var(--ph-ctl)] min-w-0 flex-1 items-center gap-1.5 rounded-md bg-sunken pl-2 pr-1.5 text-left active:bg-white/10 disabled:opacity-50"
     >
       {mark}
       {caption ? (
-        <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="text-[11px] text-ink-3">{caption}</span>
-          <span className="truncate text-[15px] text-ink">{text}</span>
+        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <span className="shrink-0 text-[length:var(--ph-text-sm)] text-ink-3">{caption}</span>
+          <span className="truncate text-[length:var(--ph-text)] text-ink">{text}</span>
         </span>
       ) : (
-        <span className="min-w-0 flex-1 truncate text-[15px] text-ink">{text}</span>
+        <span className="min-w-0 flex-1 truncate text-[length:var(--ph-text)] text-ink">{text}</span>
       )}
-      {sub && <span className="shrink-0 truncate text-[12px] text-ink-3">{sub}</span>}
-      <ChevronDown className="h-4 w-4 shrink-0 text-ink-3" />
+      {sub && <span className="shrink-0 truncate text-[length:var(--ph-text-sm)] text-ink-3">{sub}</span>}
+      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-3" />
     </button>
   )
 }
 
 function FailLine({ text, pad = 12 }: { text: string; pad?: number }) {
   return (
-    <div data-touch-fail className="flex items-start gap-1.5 border-b border-rose-400/20 bg-rose-500/10 py-1.5 pr-3 text-[13px] leading-snug text-rose-200" style={{ paddingLeft: pad }}>
+    <div data-touch-fail className="flex items-start gap-1.5 border-b border-rose-400/20 bg-rose-500/10 py-1 pr-3 text-[length:var(--ph-text-sm)] leading-snug text-rose-200" style={{ paddingLeft: pad }}>
       <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
       <span className="min-w-0">{text}</span>
     </div>
@@ -827,15 +828,15 @@ export function TouchInspector({
     const active = typeof local['go|active'] === 'boolean' ? (local['go|active'] as boolean) : go.active
     const stat = typeof local['go|static'] === 'boolean' ? (local['go|static'] as boolean) : go.static
     return (
-      <div data-touch-go className="border-b border-white/[0.06] px-2 pb-2 pt-1.5">
-        <div className="flex items-center gap-1">
+      <div data-touch-go className="border-b border-white/[0.06] px-1.5 py-1">
+        <div className="flex items-center gap-0.5">
           <Switch on={active} label="Active" disabled={ro} busy={!!busy['go|active']} onChange={(v) => goEdit('active', String(v), (v ? 'activate ' : 'deactivate ') + go.name, v)} />
           <div className="min-w-0 flex-1">
             <TextBox value={go.name} label="Name" disabled={ro || !!go.multi} onCommit={(v) => goEdit('name', v, 'rename to ' + v)} />
           </div>
         </div>
-        {go.multi ? <div className="px-2 pt-1 text-[12px] text-ink-3">{go.multi} objects selected. Edits change all of them.</div> : null}
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-1 [&>*:not([data-touch-static])]:min-w-[118px] [&>*:not([data-touch-static])]:flex-1">
+        {go.multi ? <div className="px-2 pt-1 text-[length:var(--ph-text-sm)] text-ink-3">{go.multi} objects selected. Edits change all of them.</div> : null}
+        <div className="mt-1 flex items-center gap-1 pl-0.5 [&>*:not([data-touch-static])]:min-w-0 [&>*:not([data-touch-static])]:flex-1">
           <PickButton
             label="Tag"
             text={go.tag}
@@ -862,10 +863,10 @@ export function TouchInspector({
             disabled={ro}
             data-touch-static={stat ? 'on' : 'off'}
             onClick={() => goEdit('static', String(!stat), (stat ? 'clear' : 'set') + ' Static', !stat)}
-            className="flex h-11 shrink-0 items-center gap-2 rounded-lg bg-sunken px-3 text-[14px] text-ink-2 active:bg-white/10 disabled:opacity-50"
+            className="flex h-[var(--ph-ctl)] shrink-0 items-center gap-1.5 rounded-md bg-sunken px-2 text-[length:var(--ph-text)] text-ink-2 active:bg-white/10 disabled:opacity-50"
           >
-            <span className={'flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border ' + (stat ? 'border-accent bg-accent text-white' : 'border-white/30')}>
-              {stat && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+            <span className={'flex h-[15px] w-[15px] items-center justify-center rounded-[4px] border ' + (stat ? 'border-accent bg-accent text-white' : 'border-white/30')}>
+              {stat && <Check className="h-3 w-3" strokeWidth={3} />}
             </span>
             Static
           </button>
@@ -912,7 +913,7 @@ export function TouchInspector({
               onLive={(x, g) => liveValue(sec.key, row, String(x), g)}
               onCommit={(x, g) => void setValue(sec.key, row, String(x), x, 'slide ' + row.l, g)}
             />
-            <div className="flex w-[96px] shrink-0">{box}</div>
+            <div className="flex w-[72px] shrink-0">{box}</div>
           </div>
         )
       }
@@ -940,7 +941,7 @@ export function TouchInspector({
             text={colorHex(c)}
             label={row.l}
             disabled={ro}
-            mark={<span className="h-6 w-9 shrink-0 rounded-md border border-white/20" style={{ background: colorCss(c) }} />}
+            mark={<span className="h-4 w-7 shrink-0 rounded border border-white/20" style={{ background: colorCss(c) }} />}
             onPick={(el) => openEditor(sec.key, row, el)}
           />
         )
@@ -956,8 +957,8 @@ export function TouchInspector({
             disabled={ro || !c}
             mark={
               c ? (
-                <svg width="56" height="26" className="shrink-0 rounded-md bg-black/30">
-                  <path d={curvePath(c, 56, 26)} fill="none" stroke="#7dd3a0" strokeWidth="1.5" />
+                <svg width="44" height="18" className="shrink-0 rounded bg-black/30">
+                  <path d={curvePath(c, 44, 18)} fill="none" stroke="#7dd3a0" strokeWidth="1.5" />
                 </svg>
               ) : undefined
             }
@@ -972,13 +973,13 @@ export function TouchInspector({
             text={g ? g.colorKeys.length + ' colours' : 'Gradient'}
             label={row.l}
             disabled={ro || !g}
-            mark={g ? <span className="h-6 w-14 shrink-0 rounded-md border border-white/20" style={{ background: gradientCss(g) }} /> : undefined}
+            mark={g ? <span className="h-4 w-12 shrink-0 rounded border border-white/20" style={{ background: gradientCss(g) }} /> : undefined}
             onPick={(el) => openEditor(sec.key, row, el)}
           />
         )
       }
       default: {
-        if (WIDE.has(row.k) && Array.isArray(v)) {
+        if ((WIDE.has(row.k) || VEC.has(row.k)) && Array.isArray(v)) {
           const arr = v as number[]
           const names = AXIS_NAMES[row.k] ?? AXES
           const boxes = arr.map((x, i) => (
@@ -1002,16 +1003,16 @@ export function TouchInspector({
               }}
             />
           ))
-          if (arr.length <= 4) return <div className="flex w-full gap-1.5">{boxes}</div>
+          if (arr.length <= 4) return <div className="flex w-full gap-1">{boxes}</div>
           return (
-            <div className="flex w-full flex-col gap-1.5">
-              <div className="flex gap-1.5">{boxes.slice(0, 3)}</div>
-              <div className="flex gap-1.5">{boxes.slice(3)}</div>
+            <div className="flex w-full flex-col gap-1">
+              <div className="flex gap-1">{boxes.slice(0, 3)}</div>
+              <div className="flex gap-1">{boxes.slice(3)}</div>
             </div>
           )
         }
         if (v === undefined || v === null) return null
-        return <span className="truncate text-[15px] text-ink-3">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+        return <span className="truncate text-[length:var(--ph-text)] text-ink-3">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
       }
     }
   }
@@ -1031,10 +1032,10 @@ export function TouchInspector({
             data-touch-add-element={a.path}
             onClick={() => void run(k, { a: 'array', s: sec.key, p: a.path, v: 'insert', i: a.n }, 'add an element to ' + a.path)}
             disabled={!!sec.ro || !!busy[k]}
-            className="flex h-11 w-full items-center gap-2 border-b border-white/[0.04] text-[14px] text-accent active:bg-white/5 disabled:opacity-40"
+            className="flex h-[var(--ph-row)] w-full items-center gap-1.5 border-b border-white/[0.04] text-[length:var(--ph-text)] text-accent active:bg-white/5 disabled:opacity-40"
             style={{ paddingLeft: 16 + (a.depth + 1) * 14 }}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" />
             Add element
           </button>
         )
@@ -1054,13 +1055,14 @@ export function TouchInspector({
       const elementActions = parentArray !== null && !sec.ro
       if (row.h)
         out.push(
-          <div key={'h|' + row.p} className="pb-1 pr-3 pt-3 text-[12px] font-semibold uppercase tracking-wide text-ink-3" style={{ paddingLeft: pad }}>
+          <div key={'h|' + row.p} className="pb-0.5 pr-3 pt-2 text-[length:var(--ph-text-sm)] font-semibold uppercase tracking-wide text-ink-3" style={{ paddingLeft: pad }}>
             {row.h}
           </div>
         )
-      const wide = WIDE.has(row.k) || (row.k === 'String' && !!row.ml) || !!row.r
+      const vec = VEC.has(row.k) || (row.k === 'Quaternion' && Array.isArray(row.v) && row.v.length === 3)
+      const wide = (WIDE.has(row.k) && !vec) || (row.k === 'String' && !!row.ml) || !!row.r
       const label = (
-        <span className={'min-w-0 truncate text-[15px] ' + (row.po ? 'font-semibold text-ink' : 'text-ink-2')} title={row.t}>
+        <span className={'min-w-0 truncate text-[length:var(--ph-text)] ' + (row.po ? 'font-semibold text-ink' : 'text-ink-2')} title={row.t}>
           {row.l}
         </span>
       )
@@ -1081,9 +1083,9 @@ export function TouchInspector({
           aria-label={'Actions for ' + row.l}
           data-touch-element-menu={row.p}
           onClick={(e) => elementMenu(sec.key, parentArray!, row.ei!, parentCount, e.currentTarget)}
-          className="flex h-11 w-10 shrink-0 items-center justify-center text-ink-3 active:bg-white/10"
+          className="flex h-[var(--ph-ctl)] w-8 shrink-0 items-center justify-center rounded-md text-ink-3 active:bg-white/10"
         >
-          <MoreHorizontal className="h-4 w-4" />
+          <MoreHorizontal className="h-[var(--ph-icon)] w-[var(--ph-icon)]" />
         </button>
       )
       const ctx = elementActions
@@ -1097,19 +1099,19 @@ export function TouchInspector({
         : {}
       if (row.x) {
         out.push(
-          <div key={key} data-touch-row={row.p} data-touch-kind={row.k} className="relative flex min-h-[44px] items-center border-b border-white/[0.04]" {...ctx}>
+          <div key={key} data-touch-row={row.p} data-touch-kind={row.k} className="relative flex min-h-[var(--ph-row)] items-center border-b border-white/[0.04]" {...ctx}>
             {marks}
             <button
               type="button"
               aria-expanded={!!row.o}
               onClick={() => toggleFold(sec.key + '/' + row.p, !row.o)}
-              className="flex h-11 min-w-0 flex-1 items-center gap-1.5 pr-3 text-left active:bg-white/5"
+              className="flex h-[var(--ph-row)] min-w-0 flex-1 items-center gap-1 pr-3 text-left active:bg-white/5"
               style={{ paddingLeft: Math.max(4, pad - 6) }}
             >
-              <ChevronRight className={'h-4 w-4 shrink-0 text-ink-3 transition-transform ' + (row.o ? 'rotate-90' : '')} />
+              <ChevronRight className={'h-3.5 w-3.5 shrink-0 text-ink-3 transition-transform ' + (row.o ? 'rotate-90' : '')} />
               {label}
               {dot}
-              {row.n !== undefined && <span className="ml-auto shrink-0 pl-2 text-[13px] tabular-nums text-ink-3">{row.n === 1 ? '1 element' : row.n + ' elements'}</span>}
+              {row.n !== undefined && <span className="ml-auto shrink-0 pl-2 text-[length:var(--ph-text-sm)] tabular-nums text-ink-3">{row.n === 1 ? '1 element' : row.n + ' elements'}</span>}
             </button>
             {more}
           </div>
@@ -1122,12 +1124,12 @@ export function TouchInspector({
             data-touch-row={row.p}
             data-touch-kind={row.k}
             data-touch-failed={failed ? '' : undefined}
-            className={'relative border-b border-white/[0.04] ' + (wide ? 'flex flex-col gap-1.5 py-2 pr-2' : 'flex min-h-[52px] items-center gap-2 py-1 pr-2') + (failed ? ' bg-rose-500/[0.06]' : '')}
+            className={'relative border-b border-white/[0.04] ' + (wide ? 'flex flex-col gap-1 py-1 pr-1.5' : 'flex min-h-[var(--ph-row)] items-center gap-2 py-0.5 pr-1.5') + (failed ? ' bg-rose-500/[0.06]' : '')}
             style={{ paddingLeft: pad }}
             {...ctx}
           >
             {marks}
-            <div className={'flex min-w-0 items-center gap-1.5 ' + (wide ? 'h-6 pr-1' : 'flex-[0_1_40%]')}>
+            <div className={'flex min-w-0 items-center gap-1.5 ' + (wide ? 'h-5 pr-1' : vec ? 'w-[24%] shrink-0' : 'flex-[0_1_40%]')}>
               {label}
               {dot}
               {wide && <span className="ml-auto" />}
@@ -1141,7 +1143,7 @@ export function TouchInspector({
       if (failed) out.push(<FailLine key={'f|' + key} text={failed} pad={pad} />)
     }
     closeTo(0)
-    if (sec.more) out.push(<div key="more" className="px-3 py-2 text-[13px] text-ink-3">This component has more fields than the phone lists. Unity's layout shows all of them.</div>)
+    if (sec.more) out.push(<div key="more" className="px-3 py-1.5 text-[length:var(--ph-text-sm)] text-ink-3">This component has more fields than the phone lists. Unity's layout shows all of them.</div>)
     return out
   }
 
@@ -1153,12 +1155,12 @@ export function TouchInspector({
     if (sec.kind === 'material' && open && !sec.rows)
       return (
         <div key={sec.key} data-touch-section={sec.key} className="border-b border-white/[0.06]">
-          <div className="flex min-h-[48px] items-center gap-2 bg-white/[0.03] px-3">
+          <div className="flex min-h-[var(--ph-head)] items-center gap-2 bg-white/[0.03] px-3">
             <Icon className="h-4 w-4 shrink-0 text-ink-3" />
-            <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">{sec.title}</span>
+            <span className="min-w-0 flex-1 truncate text-[length:var(--ph-text)] font-medium text-ink">{sec.title}</span>
             {sec.shader && <span className="max-w-[45%] shrink-0 truncate text-[12px] text-ink-3">{sec.shader}</span>}
           </div>
-          <button type="button" onClick={() => onUnityLayout()} className="flex h-11 w-full items-center gap-2 px-3 text-left text-[14px] text-accent active:bg-white/5">
+          <button type="button" onClick={() => onUnityLayout()} className="flex h-[var(--ph-ctl)] w-full items-center gap-2 px-3 text-left text-[length:var(--ph-text)] text-accent active:bg-white/5">
             <LayoutTemplate className="h-4 w-4 shrink-0" />
             Edit the material in Unity's layout
           </button>
@@ -1166,16 +1168,16 @@ export function TouchInspector({
       )
     return (
       <div key={sec.key} data-touch-section={sec.key} data-touch-open={open ? 'true' : 'false'} className="border-b border-white/[0.06]">
-        <div className="sticky top-0 z-[2] flex min-h-[48px] items-center bg-[color-mix(in_srgb,var(--panel)_90%,white)]">
-          <button type="button" aria-expanded={open} onClick={() => toggleFold(sec.key, !open)} className="flex h-12 min-w-0 flex-1 items-center gap-2 pl-2 pr-1 text-left active:bg-white/5">
-            <ChevronRight className={'h-4 w-4 shrink-0 text-ink-3 transition-transform ' + (open ? 'rotate-90' : '')} />
-            <Icon className="h-[18px] w-[18px] shrink-0 text-ink-2" />
+        <div className="sticky top-0 z-[2] flex min-h-[var(--ph-head)] items-center bg-[color-mix(in_srgb,var(--panel)_90%,white)]">
+          <button type="button" aria-expanded={open} onClick={() => toggleFold(sec.key, !open)} className="flex min-h-[var(--ph-head)] min-w-0 flex-1 items-center gap-1.5 pl-1.5 pr-1 text-left active:bg-white/5">
+            <ChevronRight className={'h-3.5 w-3.5 shrink-0 text-ink-3 transition-transform ' + (open ? 'rotate-90' : '')} />
+            <Icon className="h-[var(--ph-icon)] w-[var(--ph-icon)] shrink-0 text-ink-2" />
             <span className="flex min-w-0 flex-col leading-tight">
-              <span className="truncate text-[15px] font-semibold text-ink">{sec.title}</span>
-              {sec.shader && <span className="truncate text-[12px] font-normal text-ink-3" data-touch-shader>{sec.shader}</span>}
+              <span className="truncate text-[length:var(--ph-text)] font-semibold text-ink">{sec.title}</span>
+              {sec.shader && <span className="truncate text-[length:var(--ph-text-sm)] font-normal text-ink-3" data-touch-shader>{sec.shader}</span>}
             </span>
             {sec.filter && sec.filter.shown < sec.filter.total && (
-              <span className="shrink-0 text-[12px] text-ink-3">
+              <span className="shrink-0 text-[length:var(--ph-text-sm)] text-ink-3">
                 {sec.filter.shown}/{sec.filter.total}
               </span>
             )}
@@ -1198,15 +1200,15 @@ export function TouchInspector({
               popupAnchor.current = e.currentTarget
               void run(menuKey, { a: 'menu', s: sec.key }, 'component menu of ' + sec.title)
             }}
-            className="flex h-12 w-12 shrink-0 items-center justify-center text-ink-2 active:bg-white/10 disabled:opacity-50"
+            className="flex h-[var(--ph-head)] w-9 shrink-0 items-center justify-center text-ink-2 active:bg-white/10 disabled:opacity-50"
           >
-            <MoreHorizontal className="h-5 w-5" />
+            <MoreHorizontal className="h-[var(--ph-icon)] w-[var(--ph-icon)]" />
           </button>
         </div>
         {fails[enKey] && <FailLine text={fails[enKey]} />}
         {fails[menuKey] && <FailLine text={fails[menuKey]} />}
         {open && sec.editor && sec.type !== 'Transform' && (
-          <button type="button" data-touch-custom-editor={sec.key} onClick={() => onUnityLayout(sec.key)} className="flex min-h-11 w-full items-center gap-2 border-b border-white/[0.04] px-3 py-2 text-left text-[13px] leading-snug text-ink-3 active:bg-white/5">
+          <button type="button" data-touch-custom-editor={sec.key} onClick={() => onUnityLayout(sec.key)} className="flex min-h-[var(--ph-row)] w-full items-center gap-2 border-b border-white/[0.04] px-2.5 py-1 text-left text-[length:var(--ph-text-sm)] leading-snug text-ink-3 active:bg-white/5">
             <span className="min-w-0 flex-1">{(sec.rows?.length ?? 0) === 0 ? 'Unity draws this component with its own editor.' : 'Unity draws this component with its own editor. This list shows every saved field.'}</span>
             <span className="shrink-0 text-accent">Unity's layout</span>
           </button>
@@ -1225,26 +1227,26 @@ export function TouchInspector({
           <div className="ws-bar pointer-events-none absolute inset-x-0 top-0 h-[3px] !rounded-none" data-indeterminate="" role="status" aria-label="Loading the inspector">
             <i />
           </div>
-          <div className="px-3 pt-4 text-[14px] text-ink-3">Loading the inspector…</div>
+          <div className="px-3 pt-3 text-[length:var(--ph-text)] text-ink-3">Loading the inspector…</div>
         </div>
       )}
       {error && (
-        <div data-touch-error className="m-2 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[14px] text-amber-200/90">
+        <div data-touch-error className="m-2 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[length:var(--ph-text)] text-amber-200/90">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <span className="min-w-0">{error}</span>
         </div>
       )}
       {old && (
-        <div className="m-2 rounded-lg border border-white/10 px-3 py-2 text-[14px] text-ink-2">
+        <div className="m-2 rounded-lg border border-white/10 px-3 py-2 text-[length:var(--ph-text)] text-ink-2">
           The desktop app is older than this phone app, so it only sends Unity's layout.
-          <button type="button" onClick={() => onUnityLayout()} className="mt-2 flex h-11 w-full items-center justify-center rounded-lg bg-white/10 text-ink active:bg-white/15">
+          <button type="button" onClick={() => onUnityLayout()} className="mt-2 flex h-[var(--ph-ctl)] w-full items-center justify-center rounded-lg bg-white/10 text-ink active:bg-white/15">
             Show Unity's layout
           </button>
         </div>
       )}
-      {model?.target.error && <div className="m-2 rounded-lg border border-white/10 px-3 py-2 text-[14px] text-ink-2">{model.target.error}</div>}
+      {model?.target.error && <div className="m-2 rounded-lg border border-white/10 px-3 py-2 text-[length:var(--ph-text)] text-ink-2">{model.target.error}</div>}
       {scope && (
-        <button type="button" data-touch-scope={scope.mode} onClick={scope.onToggle} className="flex h-11 w-full items-center justify-between gap-2 border-b border-white/[0.06] px-3 text-left text-[13px] text-ink-3 active:bg-white/5">
+        <button type="button" data-touch-scope={scope.mode} onClick={scope.onToggle} className="flex h-[var(--ph-row)] w-full items-center justify-between gap-2 border-b border-white/[0.06] px-2.5 text-left text-[length:var(--ph-text-sm)] text-ink-3 active:bg-white/5">
           <span className="truncate">{scope.mode === 'all' ? 'Showing every component' : 'Showing the filtered fields'}</span>
           <span className="shrink-0 text-accent">{scope.mode === 'all' ? 'Back to the filter' : 'Show all'}</span>
         </button>
@@ -1252,7 +1254,7 @@ export function TouchInspector({
       {t?.go && header(t.go)}
       {t?.secs.map(section)}
       {t && (
-        <div className="flex flex-col gap-2 px-3 pb-6 pt-3">
+        <div className="flex flex-col gap-1.5 px-2 pb-4 pt-2">
           {t.add && (
             <button
               type="button"
@@ -1262,15 +1264,15 @@ export function TouchInspector({
                 popupAnchor.current = e.currentTarget
                 void run('#add', { a: 'add' }, 'add component')
               }}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-[15px] text-ink active:bg-white/15 disabled:opacity-50"
+              className="flex h-[var(--ph-ctl)] w-full items-center justify-center gap-1.5 rounded-md bg-white/[0.08] text-[length:var(--ph-text)] text-ink active:bg-white/15 disabled:opacity-50"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" />
               Add Component
             </button>
           )}
           {fails['#add'] && <FailLine text={fails['#add']} />}
-          <button type="button" data-touch-unity-layout onClick={() => onUnityLayout()} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg text-[14px] text-ink-3 active:bg-white/10">
-            <LayoutTemplate className="h-4 w-4" />
+          <button type="button" data-touch-unity-layout onClick={() => onUnityLayout()} className="flex h-[var(--ph-ctl)] w-full items-center justify-center gap-1.5 rounded-md text-[length:var(--ph-text)] text-ink-3 active:bg-white/10">
+            <LayoutTemplate className="h-3.5 w-3.5" />
             Show Unity's layout
           </button>
         </div>

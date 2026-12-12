@@ -16,8 +16,8 @@ const FALLBACK = '#8a97a6'
 const chip = 'flex h-[22px] shrink-0 items-center gap-1 rounded px-2 transition-colors'
 const idle = 'bg-white/[0.07] text-ink hover:bg-white/[0.14]'
 const iconBtn = 'flex h-[22px] shrink-0 items-center gap-1 rounded px-1.5 text-ink-2 transition-colors hover:bg-white/10 hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-ink-2'
-const phoneChip = 'flex h-9 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors'
-const phoneIconBtn = 'flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-ink-2 transition-colors active:bg-white/15 disabled:opacity-35'
+const phoneChip = 'flex h-7 min-w-[var(--ph-ctl)] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors'
+const phoneIconBtn = 'flex h-[var(--ph-ctl)] min-w-[var(--ph-ctl)] shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-ink-2 transition-colors active:bg-white/15 disabled:opacity-35'
 
 function hex(color: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(color) ? color : FALLBACK
@@ -86,7 +86,7 @@ function NumberBox({ item, send, inline = false, label = true, phone = false }: 
       data-ti-tip={tip}
       data-pose-box-kind={inline ? 'move' : 'setting'}
       className={`group relative flex shrink-0 cursor-ew-resize select-none items-center gap-1 ${
-        phone ? `touch-pan-y rounded-lg ${inline ? 'h-9 min-w-11 justify-center px-2 active:bg-white/15' : 'h-9 min-w-11 bg-white/[0.06] px-3 text-[13px] active:bg-white/15'}` : `touch-none rounded ${inline ? 'h-5 px-1 hover:bg-white/10' : 'h-[22px] bg-white/[0.05] px-2 hover:bg-white/[0.12]'}`
+        phone ? `touch-pan-y rounded-lg ${inline ? 'h-7 min-w-[var(--ph-ctl)] justify-center px-2 active:bg-white/15' : 'h-7 min-w-[var(--ph-ctl)] bg-white/[0.06] px-3 text-[13px] active:bg-white/15'}` : `touch-none rounded ${inline ? 'h-5 px-1 hover:bg-white/10' : 'h-[22px] bg-white/[0.05] px-2 hover:bg-white/[0.12]'}`
       }`}
       onPointerDown={(e) => {
         if (e.button !== 0 || typing !== null) return
@@ -146,7 +146,7 @@ function NumberBox({ item, send, inline = false, label = true, phone = false }: 
           onPointerDown={(e) => e.stopPropagation()}
           inputMode="decimal"
           enterKeyHint="done"
-          className={phone ? 'h-8 w-20 cursor-text rounded-md bg-black/40 px-2 text-[16px] tabular-nums text-ink outline-none ring-1 ring-accent' : 'h-4 w-12 cursor-text rounded-sm bg-black/40 px-1 text-[11px] tabular-nums text-ink outline-none ring-1 ring-accent'}
+          className={phone ? 'h-7 w-16 cursor-text rounded-md bg-black/40 px-1.5 text-[length:var(--ph-text)] tabular-nums text-ink outline-none ring-1 ring-accent' : 'h-4 w-12 cursor-text rounded-sm bg-black/40 px-1 text-[11px] tabular-nums text-ink outline-none ring-1 ring-accent'}
         />
       ) : (
         <span className={`tabular-nums text-ink ${inline ? '' : 'font-medium'}`}>
@@ -174,7 +174,7 @@ function KeyPill({ board, k, end, send, phone = false }: { board: TunerPoseBoard
       aria-pressed={chosen}
       data-ti-tip={tip}
       onClick={() => void send({ op: 'key', key: k.id })}
-      className={`flex shrink-0 items-center gap-1.5 rounded-full border transition-colors ${phone ? (mid ? 'h-9 px-3 text-[12px]' : 'h-10 px-4 text-[14px]') : mid ? 'h-[20px] px-2 text-[10px]' : 'h-6 px-2.5'} ${
+      className={`flex shrink-0 items-center gap-1.5 rounded-full border transition-colors ${phone ? (mid ? 'h-7 px-2.5 text-[11px]' : 'h-8 px-3 text-[length:var(--ph-text)]') : mid ? 'h-[20px] px-2 text-[10px]' : 'h-6 px-2.5'} ${
         chosen ? 'border-transparent font-medium' : `${mid ? 'border-dashed border-white/20 text-ink-2' : 'border-white/10 bg-white/[0.07] text-ink'} hover:border-white/30 hover:bg-white/[0.14] hover:text-ink`
       } ${live && !chosen ? 'ring-1 ring-white/60' : ''} ${end ? 'opacity-50' : ''}`}
       style={chosen ? filled(k.color) : undefined}
@@ -278,12 +278,12 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
     >
       {phone ? (
         <>
-          <div className="flex h-12 shrink-0 items-center gap-1 pr-2">
+          <div className="flex h-[var(--ph-head)] shrink-0 items-center gap-1 pr-2">
             <button type="button" data-staging-back aria-label="Back to the staging list" className={phoneIconBtn} onClick={phone.onBack}>
-              <ChevronLeft className="h-5 w-5" />
+              <ChevronLeft className="h-4 w-4" />
             </button>
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[14px] font-medium leading-tight text-ink">Poses</span>
+              <span className="truncate text-[length:var(--ph-text)] font-medium leading-tight text-ink">Poses</span>
               <span className="truncate text-[11px] leading-tight text-ink-3">{board.title || phone.group}</span>
             </div>
             <button
@@ -297,7 +297,7 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
               <span>{board.dirty ? 'Save' : 'Saved'}</span>
             </button>
           </div>
-          <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-hairline px-1">
+          <div className="flex h-[var(--ph-ctl)] shrink-0 items-center gap-0.5 border-b border-hairline px-1">
             {onFrame && (
               <button type="button" data-pose-btn="frame" aria-label="Frame this staging in the scene view" className={phoneIconBtn} onClick={onFrame}>
                 <Crosshair className="h-4 w-4" />
@@ -457,7 +457,7 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
                       aria-pressed={on}
                       onClick={() => send({ op: 'speed', value: sp.v })}
                       data-ti-tip={sp.tip}
-                      className={`flex items-center transition-colors ${p ? 'h-9 min-w-11 justify-center px-2 text-[13px]' : 'h-[22px] px-2'} ${on ? 'bg-sky-400/25 text-sky-100' : 'text-ink-2 hover:bg-white/10 hover:text-ink'}`}
+                      className={`flex items-center transition-colors ${p ? 'h-7 min-w-[var(--ph-ctl)] justify-center px-2 text-[13px]' : 'h-[22px] px-2'} ${on ? 'bg-sky-400/25 text-sky-100' : 'text-ink-2 hover:bg-white/10 hover:text-ink'}`}
                     >
                       {sp.label}
                     </button>

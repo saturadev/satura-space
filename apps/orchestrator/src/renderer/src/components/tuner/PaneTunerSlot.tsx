@@ -2993,10 +2993,10 @@ export function PaneTunerSlot({
   const stackGrow = phoneScene ? 'scene' : bottomOpen ? 'bottom' : phoneHier ? 'hierarchy' : 'none'
   const timelineShown = !!timeline && (phoneTime || phoneInsp)
   const bottomFixed = timelineShown || (!timeline && !!inspectorTarget && bodyShown && phoneInsp)
-  let rowTop = phoneRows.top ?? Math.round(phoneStackH * (timelineShown ? 0.2 : 0.27))
-  let rowBottom = phoneRows.bottom ?? Math.round(phoneStackH * (timelineShown ? (phoneInsp && phoneTime ? 0.62 : 0.5) : 0.4))
+  let rowTop = phoneRows.top ?? Math.round(phoneStackH * (timelineShown ? 0.2 : 0.3))
+  let rowBottom = phoneRows.bottom ?? Math.round(phoneStackH * (timelineShown ? (phoneInsp && phoneTime ? 0.6 : 0.48) : 0.3))
   if (phoneStackH > 0) {
-    const room = phoneStackH - PHONE_SCENE_MIN - (phoneHier ? 0 : 40) - 12
+    const room = phoneStackH - PHONE_SCENE_MIN - (phoneHier ? 0 : 34) - 12
     let over = (phoneHier ? rowTop : 0) + (bottomFixed ? rowBottom : 0) - room
     if (over > 0 && phoneHier) {
       const cut = Math.min(over, Math.max(0, rowTop - PHONE_SNAP.hierMin))
