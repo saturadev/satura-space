@@ -4,7 +4,8 @@
   const HOST_ID = /^[a-z0-9]{6,32}$/
   const MACS_KEY = 'satura-remote-desktops'
   const HOME = '/h/all/'
-  const RESUME_MS = 1500
+  const LAUNCH_KEY = 'satura-remote-launch'
+  const RESUME_KEY = 'satura-remote-resume'
   const CODE = /^[a-z0-9]{6,32}:[0-9a-f]{16,64}(:[0-9a-f]{32})?$/
   const DECODER = '/m/vendor/jsqr-1.4.0.min.js'
   const CONFIG = '/phone-config.json'
@@ -130,12 +131,6 @@
         return null
       })
       .finally(() => clearTimeout(timer))
-  }
-
-  function relayHttp(path) {
-    const u = new URL(config.relay)
-    u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:'
-    return new URL(path, u).href
   }
 
   function safeNext(next) {
@@ -312,18 +307,13 @@
       location.replace(HOME)
       return
     }
-    const ctl = new AbortController()
-    const timer = setTimeout(() => ctl.abort(), RESUME_MS)
-    fetch(relayHttp(`presence?h=${last}`), { mode: 'cors', credentials: 'omit', cache: 'no-store', signal: ctl.signal, headers: ticket ? { authorization: `Bearer ${ticket.raw}` } : {} })
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null)
-      .then((body) => {
-        clearTimeout(timer)
-        const p = body?.hosts?.[last]
-        const ok = p?.state === 'up' && (p?.fit === 'ok' || p?.fit == null)
-        console.info(`[m] last desktop ${last} is ${p ? `${p.state}${p.fit ? `, ${p.fit}` : ''}` : 'unknown'}, ${ok ? 'resuming it' : 'opening your desktops'}`)
-        location.replace(ok ? `/h/${last}/` : HOME)
-      })
+    try {
+      sessionStorage.setItem(LAUNCH_KEY, String(Math.round(performance.timeOrigin)))
+      sessionStorage.setItem(RESUME_KEY, last)
+    } catch {
+    }
+    console.info(`[m] resuming last desktop ${last} at once, it opens your desktops if that one is offline`)
+    location.replace(`/h/${last}/`)
   }
 
   function hashCode(hash) {

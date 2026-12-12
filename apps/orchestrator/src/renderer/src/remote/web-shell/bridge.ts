@@ -3,11 +3,12 @@ import type { WireAction } from '../../lib/actions/action-tree'
 import type { InputBox } from '../claude-input'
 import { onShellMessage, shellFn } from '../shell-bus'
 import { pairTextInUrl } from '../pair-marker'
-import { getMac, hostKey, macLabel, pathHostId } from '../macs'
+import { HOME_PATH, getMac, hostKey, macLabel, pathHostId } from '../macs'
 import { readAllowance, type RemoteAllowance } from '@shared/remote-protocol'
 import type { ActivityEntry } from '@shared/remote-push'
-import { afterPaint, logTap, navigate, tapStartedAt } from '../motion'
+import { afterPaint, leavePage, logTap, navigate, tapStartedAt } from '../motion'
 import { accountReady, configNow, onAccountChange, ticketNow } from '../account'
+import { mark, timingSummary } from '../timing'
 
 export type Conn = 'connecting' | 'online' | 'offline' | 'unpaired' | 'busy' | 'replaced' | 'signin' | 'denied' | 'away'
 export type Outage = 'stuck' | 'offline' | 'relay'
@@ -675,6 +676,22 @@ function copyNow(text: string): void {
   else done(fallback())
 }
 
+const RESUME_KEY = 'satura-remote-resume'
+const DECIDED = new Set<Conn>(['online', 'unpaired', 'busy', 'replaced', 'signin', 'denied', 'away'])
+
+function settleResume(conn: Conn, outage: Outage | null, fit: boolean): void {
+  if (!DECIDED.has(conn) && !outage && !fit) return
+  let from: string | null = null
+  try {
+    from = window.sessionStorage.getItem(RESUME_KEY)
+    window.sessionStorage.removeItem(RESUME_KEY)
+  } catch {
+  }
+  if (!from || from !== pathHostId() || outage !== 'offline') return
+  console.info(`[web-shell] the Home Screen app reopened ${from}, which is offline, so it shows your desktops`)
+  leavePage(HOME_PATH)
+}
+
 let latest: Workspace | null = null
 const seenActivity = new Set<string>()
 let activityPrimed = false
@@ -718,6 +735,7 @@ function receive(m: Record<string, any>): void {
       else if (conn === 'unpaired') next.paired = false
       else if (s.paired === null) next.paired = !!m.paired
       useShell.setState(next)
+      settleResume(conn, outage, !!next.fit)
       return
     }
     case 'allowance': {
@@ -727,7 +745,12 @@ function receive(m: Record<string, any>): void {
     }
     case 'host':
       useShell.setState({ hostName: String(m.hostName ?? s.hostName), version: String(m.version ?? ''), fresh: s.fresh + 1 })
-      if (s.fresh === 0) afterPaint((at) => logTap(`desktop page ${location.pathname}`, { 'state from the desktop shown': at }))
+      if (s.fresh === 0)
+        afterPaint((at) => {
+          logTap(`desktop page ${location.pathname}`, { 'state from the desktop shown': at })
+          mark('state shown')
+          timingSummary('opened')
+        })
       return
     case 'projects':
       useShell.setState({ projects: Array.isArray(m.items) ? m.items : [], activeProjectId: m.activeId ?? null })
@@ -763,6 +786,7 @@ function receive(m: Record<string, any>): void {
       latest = m as Workspace
       if (latest.id !== s.openId) return
       useShell.setState({ workspace: latest })
+      if (latest.panel) afterPaint(() => mark('panel shown'))
       if (s.typing && latest.panel?.composer !== 'terminal') stopTyping()
       return
     }

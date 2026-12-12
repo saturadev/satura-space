@@ -1030,7 +1030,7 @@ function phoneLog(phone: Phone, args: unknown[]): void {
     debugLog(`[remote-phone] ${phone.device || phone.phoneId}: ${phoneLogDropped} lines dropped (rate limit)`)
     phoneLogDropped = 0
   }
-  if (level === 'error' || level === 'warn') console.log(`[remote-phone] ${level}: ${text}`)
+  if (level === 'error' || level === 'warn' || text.startsWith('[timing] opened')) console.log(`[remote-phone] ${level}: ${text}`)
   else debugLog(`[remote-phone] ${level}: ${text}`)
 }
 
@@ -1503,6 +1503,13 @@ function admitPhone(m: PhoneHello, phoneId: string, session: HostE2eSession): vo
   watchUsage(true)
   sendRelay({ t: 'phone-accept', cid: m.cid, phoneId })
   log(`phone ${phoneId} (${device}) connected as ${m.cid} (${phones.size} connected)`)
+  void remoteInvoke('remote:hello', []).then(
+    (hello) => {
+      const phone = phones.get(m.cid)
+      if (phone?.connected) phoneEvent(phone, 'remote:helloNow', [hello])
+    },
+    (e: Error) => log(`couldn't send phone ${phoneId} its first state with the welcome: ${e.message}`)
+  )
   notifyWindows()
   pushPanel(`phone ${phoneId} connected`)
 }

@@ -1,3 +1,9 @@
 import { framedForDesktop } from './wide-frame'
+import { mark } from './timing'
+import { openEarlySocket } from './early-socket'
 
-if (!framedForDesktop()) void import('./boot')
+mark('script')
+if (!framedForDesktop()) {
+  openEarlySocket()
+  void import('./boot')
+}

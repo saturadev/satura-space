@@ -6,6 +6,7 @@ import { applyPatch, type Operation } from 'fast-json-patch'
 import type { TunerFrameMeta } from '@shared/tuner'
 import { sameNetwork, type PhoneLinkDiag, type RtcPair } from '@shared/remote-link-diag'
 import { STEPS, type StreamPath, type StreamStep } from './steps'
+import { mark } from '../timing'
 
 export interface ReceiverStats {
   state: string
@@ -214,6 +215,7 @@ export class VideoReceiver {
   }
 
   private step(next: StreamStep): void {
+    mark(`webrtc ${next}`)
     const was = this.stats.step
     if (was === next) return
     const t = performance.now()

@@ -12,6 +12,8 @@ import { clearPairFromUrl, pairCodeInUrl, readMark, writeMark } from './pair-mar
 import { getMac, pathHostId, setLastPlace, updateMac, validHostId } from './macs'
 import { afterPaint, logTap, tapStartedAt } from './motion'
 import { dropTicket, goSignIn, loadConfig, loadTicket, ticketNow, type PhoneConfig } from './account'
+import { mark, timedCall } from './timing'
+import { rememberRoute, takeEarlySocket } from './early-socket'
 
 export type ConnectionState = 'connecting' | 'online' | 'offline' | 'unpaired' | 'busy' | 'replaced' | 'signin' | 'denied' | 'away'
 export type RemoteAccess = 'local' | 'any'
@@ -278,6 +280,7 @@ function bindLink(why: string): void {
       linkBoundAt = Date.now()
       linkRelayFrames = 0
       link.setDirect(true, `${why}, bound in ${Math.round(performance.now() - t0)} ms`)
+      mark('data channel')
     })
     .catch((e: Error) => {
       if (linkCh !== ch) return
@@ -336,6 +339,7 @@ function loadStore(): Promise<void> {
     }
   })().finally(() => {
     storeReady = true
+    mark('keys')
   })
   return storeLoad
 }
@@ -634,6 +638,7 @@ function call(kind: RpcKind, ch: string, args: unknown[]): Promise<unknown> {
   const id = nextId++
   const settle = el ? markPending(el) : null
   const tapAt = el ? tapStartedAt() ?? performance.now() : 0
+  const startedAt = performance.now()
   const promise = new Promise((resolve, reject) => {
     const deadline = DEADLINES[ch] ?? DEFAULT_DEADLINE_MS
     const timer = el
@@ -651,6 +656,7 @@ function call(kind: RpcKind, ch: string, args: unknown[]): Promise<unknown> {
       resolve: (v) => {
         if (timer) clearTimeout(timer)
         settle?.()
+        if (kind === 'invoke') timedCall(ch, startedAt, true)
         if (el) {
           const acked = performance.now()
           afterPaint((at) => logTap(`${ch} from "${labelOf(el)}"`, { desktop: acked - tapAt, shown: at - tapAt }))
@@ -660,6 +666,7 @@ function call(kind: RpcKind, ch: string, args: unknown[]): Promise<unknown> {
       reject: (e) => {
         if (timer) clearTimeout(timer)
         settle?.()
+        if (kind === 'invoke') timedCall(ch, startedAt, false)
         if (el) offerRetry(el, e instanceof Outaged ? didntGo(el, e.message) : e.message, !(e instanceof Outaged))
         reject(e)
       }
@@ -748,6 +755,8 @@ function welcome(m: Record<string, any>): void {
   heard.main = heard.window = pingSeq
   welcomePing = pingSeq
   resynced = false
+  mark('welcome')
+  if (pairing && phoneConfig) rememberRoute(pairing.hostId, phoneConfig.relay)
   console.info(`[remote] online: host ${hostName} phone ${m.phoneId}${outage ? `, resyncing after "${OUTAGE_TEXT[outage]}"` : ''}`)
   setState('online')
   sendPings(Date.now())
@@ -799,6 +808,7 @@ async function onHandshake(ws: WebSocket, m: Record<string, any>): Promise<void>
     hostName = r.hostName
     pendingPair = h.code ? { hostId: h.code.hostId, macPub: r.macPub, hostName: r.hostName } : null
     ws.send(encodeRemote({ t: 'hs', e2e: r.finish }))
+    mark('handshake')
     console.info(`[remote] e2e: verified ${r.hostName || 'the Mac'} (${h.mode === 'pair' ? `pairing code proven both ways${h.code?.commit ? ', key matches the QR code' : ''}` : 'pinned key'}), session keys set`)
   } catch (e) {
     const why = (e as Error).message
@@ -1193,6 +1203,7 @@ async function sendHello(ws: WebSocket, code: E2ePairCode | null): Promise<void>
       device: deviceLabel()
     })
   )
+  mark('hello sent')
 }
 
 export async function adoptSiblings(list: unknown): Promise<void> {
@@ -1281,6 +1292,7 @@ export function connect(): void {
     if (configWaiting) return
     configWaiting = true
     void loadConfig().then(async (c) => {
+      mark('config')
       if (c?.account) await loadTicket()
       configWaiting = false
       phoneConfig = c
@@ -1310,7 +1322,9 @@ export function connect(): void {
   }
   fit = null
   startWatch()
-  const ws = new WebSocket(phoneConfig.relay)
+  const early = takeEarlySocket(phoneConfig.relay)
+  if (!early) mark('socket start')
+  const ws = early?.ws ?? new WebSocket(phoneConfig.relay)
   socket = ws
   welcomedWs = null
   stale = ''
@@ -1325,6 +1339,7 @@ export function connect(): void {
   ws.onopen = () => {
     if (socket !== ws) return
     openedAt = Date.now()
+    mark('socket open')
     flushLogs()
     sendHello(ws, code).catch((e: Error) => {
       if (socket !== ws) return
@@ -1363,6 +1378,10 @@ export function connect(): void {
     fail(lostKind(), `the socket to the relay closed (${e.code})`)
   }
   ws.onerror = () => {}
+  if (!early) return
+  console.info(`[remote] using the socket this page opened at its start to ${phoneConfig.relay}, the last relay that worked (${ws.readyState === WebSocket.OPEN ? 'open' : 'still opening'})`)
+  if (ws.readyState === WebSocket.OPEN) ws.onopen?.call(ws, new Event('open'))
+  for (const data of early.queue) ws.onmessage?.call(ws, new MessageEvent('message', { data }))
 }
 
 export function socketAlive(): boolean {

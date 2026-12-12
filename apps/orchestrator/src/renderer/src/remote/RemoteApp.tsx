@@ -16,8 +16,27 @@ import { exposeToShell, postToShell } from './shell-bus'
 import { PhonePanels, resendPresence, shownTerminalPty } from './phone-panels'
 import { WebShell } from './web-shell/WebShell'
 import { FileVersionsSheet } from './FileVersionsSheet'
+import { mark } from './timing'
 
 let helloRun: Promise<unknown> = Promise.resolve()
+const HELLO_PUSH_MS = 300
+let pushedHello: ((hello: RemoteHello) => void) | null = null
+wsTransport.on('remote:helloNow', (hello: RemoteHello) => pushedHello?.(hello))
+
+function helloAfterWelcome(): Promise<RemoteHello> {
+  return new Promise<RemoteHello>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pushedHello = null
+      console.info(`[remote] the desktop sent no state with the welcome in ${HELLO_PUSH_MS} ms, asking for it`)
+      invokeRemote<RemoteHello>('remote:hello').then(resolve, reject)
+    }, HELLO_PUSH_MS)
+    pushedHello = (hello) => {
+      pushedHello = null
+      clearTimeout(timer)
+      resolve(hello)
+    }
+  })
+}
 
 function unityStates(): Record<string, { state: string; version: number }> {
   const out: Record<string, { state: string; version: number }> = {}
@@ -61,9 +80,9 @@ function keepKind(hello: RemoteHello): void {
   console.info(`[macs] ${host} is a ${kind?.os} ${kind?.form}, shown as ${hostKindLabel(kind) || 'a plain desktop'}`)
 }
 
-function pullHello(): Promise<RemoteHello> {
+function pullHello(afterWelcome = false): Promise<RemoteHello> {
   const worlds = Promise.all([pullWorlds(), pullLifecycles()])
-  const hello = invokeRemote<RemoteHello>('remote:hello').then((hello) => {
+  const hello = (afterWelcome ? helloAfterWelcome() : invokeRemote<RemoteHello>('remote:hello')).then((hello) => {
     setHostLogs(hello.phoneLogs)
     applyMirrorSession(hello.session)
     applyRestorePrompts(hello.restorePrompts ?? [])
@@ -221,14 +240,18 @@ export function RemoteApp() {
 
   useEffect(() => {
     const onOnline = (): void => {
-      helloRun = pullHello().then((hello) => {
+      helloRun = pullHello(true).then((hello) => {
+        mark('desktop state')
         resendPresence()
         console.info(`[remote] hello from ${hello.hostName} ${hello.version}: ${useAppStore.getState().workspaces.length} workspaces`)
         return useAppStore
           .getState()
           .loadSettings()
           .catch(() => {})
-          .then(() => setEpoch((e) => e + 1))
+          .then(() => {
+            mark('settings')
+            setEpoch((e) => e + 1)
+          })
       })
       helloRun.then(
         () => liveSynced(),

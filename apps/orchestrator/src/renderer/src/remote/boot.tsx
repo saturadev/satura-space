@@ -21,6 +21,9 @@ import { clickNotificationForTest, installPushClient, usePush } from './push'
 import { claimSessionFor, listMacs, pathHostId } from './macs'
 import { installMacSummary } from './mac-summary'
 import { installMotion } from './motion'
+import { mark } from './timing'
+
+mark('boot')
 
 if (!navigator.clipboard) {
   const none = (): Promise<never> => Promise.reject(new Error('The clipboard needs a secure connection'))
