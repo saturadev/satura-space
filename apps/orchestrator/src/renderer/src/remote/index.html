@@ -14,13 +14,33 @@
     <title>Satura Remote</title>
     <style>
       html,body{margin:0;height:100%;background:#000;color:#e5e7eb}
-      .boot{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font:600 17px -apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-      .boot i{width:28px;height:28px;border-radius:50%;border:2.5px solid rgb(255 255 255/.12);border-top-color:#8196ff;animation:boot .9s linear infinite}
-      @keyframes boot{to{transform:rotate(360deg)}}
+      .boot{position:fixed;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);font:15px -apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+      .boot .col{max-width:980px;margin:0 auto}
+      .boot .bar{display:flex;align-items:center;height:46px;padding:4px 12px 0;box-sizing:border-box}
+      .boot .pill{display:flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 6px;border-radius:999px;background:rgb(255 255 255/.08)}
+      .boot h1{margin:0;padding:4px 20px 8px;font-size:34px;font-weight:700;letter-spacing:-.02em}
+      .boot .load{display:flex;flex-direction:column;gap:8px;padding:0 20px 12px;color:rgb(235 235 245/.62);font-size:13.5px}
+      .boot .track{position:relative;overflow:hidden;height:3px;border-radius:999px;background:rgb(255 255 255/.08)}
+      .boot .track i{position:absolute;top:0;bottom:0;left:0;width:38%;border-radius:inherit;background:#8196ff;animation:boot-sweep 1.3s cubic-bezier(.45,0,.55,1) infinite}
+      .boot .btns{display:flex;gap:8px;padding:0 16px 12px}
+      .boot .btns span{flex:1;height:40px;border-radius:999px}
+      .boot .cards{display:grid;gap:12px;padding:0 16px;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))}
+      .boot .card{overflow:hidden;border-radius:24px;background:#1c1c1e}
+      .boot .card div{display:flex;flex-direction:column;gap:10px;padding:12px 16px 16px}
+      .boot .sk{display:block;background:rgb(255 255 255/.07);animation:boot-pulse 1.6s ease-in-out infinite}
+      .boot .tabs{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;border-top:1px solid rgb(255 255 255/.08);background:#1a1c20;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+      .boot .tabs span{flex:1;max-width:186px;height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;font-weight:600;color:rgb(235 235 245/.62)}
+      .boot .tabs b{width:22px;height:22px;border-radius:6px;background:rgb(255 255 255/.1)}
+      .boot .tabs span:first-child{color:#8196ff}
+      .boot .tabs span:first-child b{background:#8196ff;opacity:.55}
+      @media (orientation:landscape) and (max-height:500px){.boot .tabs span{height:38px;flex-direction:row;gap:6px;font-size:12px}.boot .tabs b{width:18px;height:18px}}
+      @keyframes boot-sweep{from{transform:translateX(-100%)}to{transform:translateX(270%)}}
+      @keyframes boot-pulse{50%{opacity:.45}}
+      @media (prefers-reduced-motion:reduce){.boot .sk,.boot .track i{animation:none}}
     </style>
   </head>
   <body>
-    <div id="root"><div class="boot" data-boot><i></i><span>Loading Satura Remote</span></div></div>
+    <div id="root"><div class="boot" data-boot aria-busy="true"><div class="col"><div class="bar"><span class="pill"><span class="sk" style="width:28px;height:28px;border-radius:7px"></span><span class="sk" style="width:96px;height:13px;border-radius:999px"></span></span></div><h1>Projects</h1><div class="load"><div class="track" role="progressbar" aria-label="Loading"><i></i></div><span>Loading Satura Remote…</span></div><div class="btns"><span class="sk"></span><span class="sk"></span></div><div class="cards"><section class="card"><span class="sk" style="height:118px"></span><div><span class="sk" style="height:17px;width:46%;border-radius:999px"></span><span class="sk" style="height:13px;width:30%;border-radius:999px"></span></div></section><section class="card"><span class="sk" style="height:118px"></span><div><span class="sk" style="height:17px;width:46%;border-radius:999px"></span><span class="sk" style="height:13px;width:30%;border-radius:999px"></span></div></section></div></div><nav class="tabs"><span><b></b>Projects</span><span><b></b>Activity</span><span><b></b>Settings</span></nav></div></div>
     <script type="module" src="./main.tsx"></script>
   </body>
 </html>

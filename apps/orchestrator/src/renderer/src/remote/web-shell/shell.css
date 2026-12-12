@@ -153,6 +153,24 @@ html[data-web-shell] {
     transform: rotate(360deg);
   }
 }
+.ws-skel {
+  display: block;
+  background: rgb(255 255 255 / 0.07);
+  animation: ws-skel 1.6s ease-in-out infinite;
+}
+
+@keyframes ws-skel {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-skel {
+    animation: none;
+  }
+}
+
 
 .ws-field {
   font-size: 16px;

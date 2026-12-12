@@ -412,6 +412,7 @@ function StatusScreen(): ReactNode {
     )
   if (s.fit) return <FitScreen fit={s.fit} />
   if (s.outage) return <OutageScreen s={s as ShellState & { outage: Outage }} />
+  if (loading && !s.halted && !s.openId) return null
   if (loading) return <ConnectScreen s={s} data="loading" title={`${s.halted ? 'Not connected to' : 'Connecting to'} ${pairedName() || 'your desktop'}`} host={false} />
   if (reconnecting || s.halted) return <ConnectScreen s={s} data="reconnecting" z={880} title={s.halted ? `Not connected to ${pairedName() || 'your desktop'}` : s.resuming && s.conn === 'online' ? 'Checking connection' : 'Reconnecting'} />
   return null

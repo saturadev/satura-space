@@ -27,8 +27,11 @@ body{min-height:100vh;min-height:100dvh;background:radial-gradient(circle 520px 
 .screen{display:none;min-height:100vh;min-height:100dvh;flex-direction:column;align-items:center;padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px,env(safe-area-inset-left))}
 html[data-screen=loading] #loading,html[data-screen=signin] #signin,html[data-screen=claim] #claim,html[data-screen=error] #error,html[data-screen=pair] #pair{display:flex}
 #loading{justify-content:center}
-.spinner{width:28px;height:28px;border-radius:50%;border:2.5px solid rgba(255,255,255,.14);border-top-color:var(--accent);animation:spin .9s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
+#loading{gap:12px}
+.bar{position:relative;overflow:hidden;width:180px;height:3px;border-radius:999px;background:rgba(255,255,255,.08)}
+.bar i{position:absolute;top:0;bottom:0;left:0;width:38%;border-radius:inherit;background:var(--accent);animation:sweep 1.3s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(270%)}}
+#loading p{margin:0;color:var(--label2);font-size:14px}
 .notice{justify-content:center;text-align:center}
 .notice .icon{width:64px;height:64px;border-radius:15px;margin-bottom:22px}
 .notice h1{margin:0;font-size:24px;font-weight:700;letter-spacing:-.2px}
@@ -126,7 +129,7 @@ html.install-first #signin-go{height:50px;background:none;color:var(--blue);font
 </style>
 </head>
 <body>
-<section class="screen" id="loading" aria-busy="true"><div class="spinner" role="progressbar" aria-label="Loading"></div></section>
+<section class="screen" id="loading" aria-busy="true"><div class="bar" role="progressbar" aria-label="Loading"><i></i></div><p>Opening Satura Remote…</p></section>
 
 <section class="screen notice" id="signin">
   <img class="icon" src="/m/icon-192.png" alt="">

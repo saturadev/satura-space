@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Bell, Check, ChevronDown, ChevronRight, CircleUser, FileText, Folder, House, LogOut, Pencil, Settings, SquarePlus, SquareTerminal, Trash2, TriangleAlert, Wifi, X } from 'lucide-react'
 import type { RemoteAllowance } from '@shared/remote-protocol'
-import { answer, openWorkspace, setNotify, setTab, useShell, type ActivityItem, type Dot, type NotifyKind, type Project, type Tab } from './bridge'
+import { answer, call, openWorkspace, setNotify, setTab, useShell, type ActivityItem, type Dot, type NotifyKind, type Project, type ShellState, type Tab } from './bridge'
 import { standalone, useView } from './viewport'
 import { MacScreen, MacStrip } from './mac'
 import { UsageScreen, UsageStrip, useAgentUsage, type UsageState } from './usage'
@@ -16,7 +16,7 @@ import { forgetMacOnPhone } from '../mac-forget'
 import { DesktopTile } from '../desktop-art'
 import { hostKindLabel } from '@shared/remote-host-kind'
 import { invokeRemote } from '../ws-transport'
-import { Presence } from '../motion'
+import { Presence, ProgressBar, useStageProgress } from '../motion'
 import { Group, RowIcon } from './group'
 import { accountUrl, relayHost, signOutHere } from '../account'
 import { StorageGroup } from './storage'
@@ -120,14 +120,82 @@ export function connectionLine(s: { conn: string; hostName: string; detail: stri
   return { dot: 'err', text: s.detail || 'Offline' }
 }
 
+function loadingStep(s: ShellState, name: string): string {
+  if (s.conn === 'online') return 'Getting your projects'
+  if (s.detail) return s.detail
+  return s.paired === false ? 'Pairing with your desktop' : `Reaching ${name}`
+}
+
+function LoadingLine() {
+  const s = useShell()
+  const mac = useThisMac()
+  const step = loadingStep(s, (mac && macLabel(mac)) || s.hostName || 'your desktop')
+  const value = useStageProgress(s.conn, s.conn === 'online' ? 0.6 : 0.05, 0.95, -1, 2500)
+  const cancel = (): void => {
+    console.info(`[web-shell] Cancel on the loading list (${s.conn})`)
+    call('stopConnecting', 'Cancel on the loading list')
+  }
+  return (
+    <div className="flex flex-col gap-2 px-5 pb-3" data-ws-loading={s.conn}>
+      <ProgressBar value={value} className="h-[3px] w-full" />
+      <div className="flex items-center gap-3 text-[13.5px] text-[var(--ws-label2)]">
+        <span className="min-w-0 flex-1 truncate" data-ws-step>{`${step}…`}</span>
+        <button type="button" onClick={cancel} className="ws-press -my-2 h-9 shrink-0 px-1 text-[14px] font-semibold text-[var(--ws-accent)]" data-ws-loading-cancel>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function SkeletonCards() {
+  const mac = useThisMac()
+  const titles = (mac?.summary?.projects ?? []).map((p) => p.title).filter(Boolean).slice(0, 6)
+  const cards = titles.length ? titles : ['', '']
+  return (
+    <div data-ws-skeleton={titles.length ? 'cached' : 'blank'}>
+      {titles.length > 0 && <p className="px-5 pb-2 text-[13px] text-[var(--ws-label3)]">From your last visit, not live yet</p>}
+      <div className="grid gap-3 px-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))' }} aria-hidden>
+        {cards.map((title, i) => (
+          <div key={`${i}:${title}`} className="flex flex-col overflow-hidden rounded-[24px] bg-[var(--ws-card)]">
+            <div className="ws-skel h-[118px] w-full" />
+            <div className="flex flex-col gap-2.5 px-4 pb-4 pt-3">
+              {title ? <span className="truncate text-[17px] font-semibold text-[var(--ws-label3)]">{title}</span> : <span className="ws-skel h-[17px] w-[46%] rounded-full" />}
+              <span className="ws-skel h-[13px] w-[30%] rounded-full" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function SkeletonRows() {
+  return (
+    <div className="flex flex-col gap-2.5 px-4 pt-3" data-ws-skeleton="blank" aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="flex items-center gap-3 rounded-[18px] bg-[var(--ws-card)] px-4 py-3.5">
+          <span className="ws-skel h-8 w-8 shrink-0 rounded-full" />
+          <span className="flex flex-1 flex-col gap-2">
+            <span className="ws-skel h-[14px] w-[55%] rounded-full" />
+            <span className="ws-skel h-[12px] w-[35%] rounded-full" />
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function Page({ title, children, max }: { title: string; children: ReactNode; max: number }) {
   const view = useView()
+  const loading = useShell((s) => s.fresh === 0 && !s.halted && !s.outage)
   const onSwitch = useCallback(() => useShell.setState({ switcher: true }), [])
   return (
     <div className="ws-scroll fixed inset-0 z-[5] bg-black" style={{ paddingTop: view.safe.t, paddingLeft: view.safe.l, paddingRight: view.safe.r }} data-ws-page={title}>
       <div className="mx-auto w-full" style={{ maxWidth: max, paddingBottom: tabBarHeight(view) + view.safe.b + 16 }}>
         <MacBar onSwitch={onSwitch} />
         <h1 className="px-5 pb-2 pt-1 text-[34px] font-bold tracking-tight">{title}</h1>
+        {loading && <LoadingLine />}
         {children}
       </div>
     </div>
@@ -233,9 +301,10 @@ function ProjectsTab({ load, onMac, usage, onUsage, onSheet }: { load: SystemLoa
   const s = useShell()
   const line = connectionLine(s)
   const online = s.conn === 'online'
+  const fresh = s.fresh > 0
   return (
     <Page title="Projects" max={980}>
-      <div className="flex items-center gap-2 px-5 pb-3 text-[13.5px] text-[var(--ws-label2)]" data-ws-connection={s.conn}>
+      <div className={`flex items-center gap-2 px-5 pb-3 text-[13.5px] text-[var(--ws-label2)] ${fresh ? '' : 'hidden'}`} data-ws-connection={s.conn}>
         <StatusDot dot={line.dot} />
         <span className="truncate">{online ? (s.projects.length === 1 ? '1 project open on this desktop' : `${s.projects.length} projects open on this desktop`) : line.text}</span>
         {online && s.access === 'local' && (
@@ -260,7 +329,9 @@ function ProjectsTab({ load, onMac, usage, onUsage, onSheet }: { load: SystemLoa
         <MacStrip load={load} onOpen={onMac} />
         <UsageStrip usage={usage} onOpen={onUsage} />
       </div>
-      {s.projects.length === 0 ? (
+      {!fresh ? (
+        <SkeletonCards />
+      ) : s.projects.length === 0 ? (
         <p className="px-5 pt-5 text-[15px] text-[var(--ws-label2)]">{s.conn === 'online' ? 'No projects are open on your desktop. Open one or make a new one above.' : 'Your projects show up here once the desktop answers.'}</p>
       ) : (
         <div className="grid gap-3 px-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))' }}>
@@ -336,6 +407,7 @@ function ActivityCard({ item, now, i }: { item: ActivityItem; now: number; i: nu
 
 function ActivityTab() {
   const items = useShell((s) => s.activity)
+  const fresh = useShell((s) => s.fresh)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000)
@@ -353,7 +425,9 @@ function ActivityTab() {
   const sections = [...(asks.length ? [{ label: 'Needs you', items: asks }] : []), ...days]
   return (
     <Page title="Activity" max={680}>
-      {sections.length === 0 ? (
+      {sections.length === 0 && fresh === 0 ? (
+        <SkeletonRows />
+      ) : sections.length === 0 ? (
         <p className="px-5 pt-3 text-[15px] leading-snug text-[var(--ws-label2)]">Agent questions, finished runs, Tuner hand-offs, compile errors, dashboard alerts and new reports from this desktop show up here.</p>
       ) : (
         sections.map((sec) => (
