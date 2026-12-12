@@ -224,6 +224,7 @@ public static partial class MCPTestBridge
     {
         if (a == null || string.IsNullOrEmpty(a.op)) return "an input op is required";
         TiEnsureBuilt(s);
+        if (a.op == "touch") return TiTouchApply(s, a.value);
         TiLayout(s);
         TiRefreshContainers(s);
         var dirtyBefore = TiAssetDirtyCounts(s);

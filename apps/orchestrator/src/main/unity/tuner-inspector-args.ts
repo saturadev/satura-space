@@ -39,6 +39,7 @@ export function tunerInspectorTargetArgs(t: TunerInspectTarget): Record<string, 
   else out.exclude = t.exclude ?? []
   if (t.at?.length) out.at = t.at
   if (t.targets?.length) out.targets = t.targets.map((x) => ({ path: x.path, scene: x.scene ?? '', at: x.at ?? [] }))
+  if (t.touch) out.touch = true
   return out
 }
 
@@ -112,6 +113,20 @@ export function tunerInspectorInputArgs(input: TunerInspectorInput): Record<stri
         action: input.action,
         value: input.value === undefined ? '' : JSON.stringify(input.value).slice(0, MAX_TEXT)
       }
+    case 'touch': {
+      const d = input.data
+      if (!d || typeof d !== 'object' || !['fold', 'set', 'array', 'go', 'menu', 'add'].includes(d.a)) return 'Invalid touch input'
+      const value = JSON.stringify({
+        a: d.a,
+        s: typeof d.s === 'string' ? d.s.slice(0, 256) : '',
+        p: typeof d.p === 'string' ? d.p.slice(0, 512) : '',
+        v: typeof d.v === 'string' ? d.v.slice(0, MAX_TEXT) : '',
+        i: Number.isInteger(d.i) ? d.i : -1,
+        j: Number.isInteger(d.j) ? d.j : -1,
+        g: typeof d.g === 'string' ? d.g.slice(0, 64) : ''
+      })
+      return { op: 'touch', value }
+    }
     default:
       return 'Unknown input'
   }

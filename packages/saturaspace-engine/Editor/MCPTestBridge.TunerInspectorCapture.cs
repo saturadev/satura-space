@@ -1761,6 +1761,7 @@ public static partial class MCPTestBridge
 
     static string TiCaptureJson(TiSession s, bool force, bool onlyIfChanged, bool asEvent = false)
     {
+        if (s.Touch) return TiTouchCaptureJson(s, force, onlyIfChanged, asEvent);
         if (s.Reset)
         {
             s.StyleIds.Clear();

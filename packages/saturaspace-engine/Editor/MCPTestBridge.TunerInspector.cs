@@ -66,6 +66,7 @@ public static partial class MCPTestBridge
         public string[] fields;
         public int[] at;
         public TunerInspectorExtraTarget[] targets;
+        public bool touch;
     }
 
     [Serializable]
@@ -218,6 +219,11 @@ public static partial class MCPTestBridge
         public readonly Dictionary<Object, SerializedObject> LiveObjects = new Dictionary<Object, SerializedObject>();
         public ulong LiveSig;
         public bool LivePartial;
+        public bool Touch;
+        public readonly Dictionary<string, bool> TouchFold = new Dictionary<string, bool>();
+        public ulong TouchSent;
+        public string TouchGesture;
+        public int TouchGroup;
     }
 
     static readonly Dictionary<string, TiSession> s_TiSessions = new Dictionary<string, TiSession>();
@@ -362,6 +368,7 @@ public static partial class MCPTestBridge
                 if (c.hasFields && c.fields != null) sb.Append(':').Append(string.Join(",", c.fields));
             }
         sb.Append(TunerFilterSpecKey(t));
+        if (t.touch) sb.Append("|touch");
         return sb.ToString();
     }
 
@@ -392,6 +399,7 @@ public static partial class MCPTestBridge
             }
         }
         if (s.Spec == null) return "the inspector session has no target";
+        s.Touch = s.Spec.touch;
         if (a.width > 0)
         {
             int w = Mathf.Clamp(a.width, TI_MIN_WIDTH, TI_MAX_WIDTH);

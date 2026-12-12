@@ -22,6 +22,7 @@ export type TunerInspectTarget =
       exclude?: string[]
       at?: number[]
       targets?: TunerInspectExtra[]
+      touch?: boolean
     }
   | { kind: 'asset'; path: string; fields?: string[]; exclude?: string[] }
 
@@ -300,6 +301,79 @@ export interface TiCapture {
   opens?: TunerInspectOpen[]
   pings?: TunerInspectTarget[]
   hot?: boolean
+  touch?: TiTouch
+}
+
+export interface TiTouchRow {
+  p: string
+  l: string
+  k: string
+  d?: number
+  ei?: number
+  ro?: true
+  po?: true
+  t?: string
+  h?: string
+  v?: unknown
+  e?: string[]
+  f?: true
+  fv?: number[]
+  r?: [number, number]
+  mn?: number
+  ml?: true
+  hdr?: true
+  na?: true
+  on?: string
+  oc?: string
+  ot?: string
+  otn?: string
+  sc?: true
+  x?: true
+  o?: boolean
+  n?: number
+}
+
+export interface TiTouchSection {
+  key: string
+  kind: string
+  title: string
+  type?: string
+  shader?: string
+  enabled?: boolean
+  ro?: true
+  filter?: TiCount
+  editor?: string
+  open?: boolean
+  rows?: TiTouchRow[]
+  more?: true
+}
+
+export interface TiTouchGo {
+  name: string
+  active: boolean
+  multi?: number
+  static: boolean
+  tag: string
+  layer: number
+  tags: string[]
+  layers: [number, string][]
+  ro?: true
+}
+
+export interface TiTouch {
+  go?: TiTouchGo
+  secs: TiTouchSection[]
+  add?: true
+}
+
+export interface TiTouchOp {
+  a: 'fold' | 'set' | 'array' | 'go' | 'menu' | 'add'
+  s?: string
+  p?: string
+  v?: string
+  i?: number
+  j?: number
+  g?: string
 }
 
 export interface TiMods {
@@ -325,6 +399,7 @@ export type TunerInspectorInput =
   | { op: 'uitk'; section: string; data: unknown }
   | { op: 'psCurves'; section: string; data: TiPsCurvesCommand }
   | { op: 'popupFit'; section: string; h: number }
+  | { op: 'touch'; data: TiTouchOp }
 
 export type TiPsCurvesCommand =
   | { cmd: 'select'; front?: number; hasSel?: boolean; sel?: number[] }
@@ -419,6 +494,7 @@ export function cleanTunerInspectTarget(t: unknown): TunerInspectTarget | null {
     if (exclude?.length) out.exclude = exclude
   }
   if (validAt(o.at)) out.at = o.at
+  if (o.touch === true) out.touch = true
   if (Array.isArray(o.targets)) {
     const targets: TunerInspectExtra[] = []
     for (const x of o.targets.slice(0, TUNER_INSPECT_MAX_TARGETS)) {
