@@ -10,6 +10,7 @@ import { resolvePath, revealFolder } from '../lib/editor/open-path'
 import { defineHandle, workspaceByPath } from '../handles/registry'
 import { debugLog } from '@shared/debug-log'
 import { remoteLink } from '../lib/remote-link'
+import { deskShownTab, pickInUnit } from '../remote/merged-units'
 import { projectPluginKey } from '@shared/project-plugins'
 import type { AgentCardRow, PanelDef, PluginManifest, RendererPlugin, RendererPluginSetup } from './api'
 
@@ -367,8 +368,9 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       if (!wt) return null
       if (s.activeWorkspaceId !== ws) s.setActiveWorkspace(ws)
       const group = s.activeGroupIdByWorkspace[ws] ?? s.ensureWorkbench(ws)
-      return useAppStore.getState().openTabBeside(ws, group, wt.id, { label, contentType: 'plugin', plugin: key }).id
+      return useAppStore.getState().openTabBeside(ws, group, wt.id, { label, contentType: 'plugin', plugin: key })?.id ?? null
     },
+    hasProject: (projectRoot) => !!workspaceByPath(useAppStore.getState(), projectRoot),
     resumeAgent: (session, projectRoot) => {
       const s = useAppStore.getState()
       const ws = workspaceByPath(s, projectRoot) ?? s.activeWorkspaceId
@@ -381,6 +383,7 @@ function pluginFor(name: string, manifest: PluginManifest): RendererPlugin {
       const tab = agentTab(s, agent.ptyId, agent.session)
       if (!tab) return false
       const ws = Object.entries(s.tabsByWorkspace).find(([, list]) => list.some((t) => t.id === tab.id))?.[0]
+      if (ws && remoteLink() && pickInUnit(s, ws, deskShownTab(s, ws), tab.id)) return true
       if (ws && s.activeWorkspaceId !== ws) s.setActiveWorkspace(ws)
       useAppStore.getState().activateTab(tab.id)
       return true

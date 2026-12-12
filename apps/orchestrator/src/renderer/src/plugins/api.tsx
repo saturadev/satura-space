@@ -74,6 +74,7 @@ export interface RendererPlugin {
   focusAgent(agent: { ptyId?: string | null; session?: string | null }): boolean
   openWithAgent(file: string, projectRoot: string, agent: { ptyId?: string | null; session?: string | null }): boolean
   resumeAgent(session: string, projectRoot: string): boolean
+  hasProject(projectRoot: string): boolean
   useSessionExists(session: string | null, projectRoot: string): boolean | null
   openDetached(panelId: string, projectRoot: string, label: string): string | null
   useAgentMedia(agent: { ptyId?: string | null; session?: string | null }, projectRoot: string, active: boolean): AgentMedia[] | null
