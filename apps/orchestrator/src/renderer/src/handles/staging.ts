@@ -315,6 +315,12 @@ function readPoses(root: Element): unknown {
       groups: [...b.querySelectorAll('[data-pose-group-chip]')].map((x) => ({ id: attr(x, 'data-pose-group-chip'), title: (x.textContent ?? '').trim(), chosen: x.getAttribute('aria-pressed') === 'true' })),
       buttons: [...b.querySelectorAll('[data-pose-btn]')].map((x) => ({ name: attr(x, 'data-pose-btn'), enabled: !(x as HTMLButtonElement).disabled, text: (x.textContent ?? '').trim() })),
       boxes,
+      sliders: [...b.querySelectorAll('[data-pose-slider-group]')].map((g) => ({
+        group: attr(g, 'data-pose-slider-group'),
+        color: attr(g, 'data-pose-slider-color'),
+        rows: [...g.querySelectorAll('[data-pose-slider]')].map((x) => ({ id: attr(x, 'data-pose-slider'), value: Number(attr(x, 'data-value')), text: (x.textContent ?? '').replace(/\s+/g, ' ').trim() }))
+      })),
+      crowd: attr(b, 'data-pose-crowd-list') ? attr(b, 'data-pose-crowd-list').split('\n') : [],
       status: (b.querySelector('[data-pose-status]')?.textContent ?? '').trim(),
       hint: (b.querySelector('[data-pose-hint]')?.textContent ?? '').trim()
     }
@@ -327,7 +333,7 @@ defineHandle({
   name: 'staging.poses',
   side: 'renderer',
   description:
-    'Reads the pose board of the Staging panel in the shown Tuner: the Poses rows (one per staging prefab that declares poses) and, when one is selected, its board: the staging, the chosen key pose and group, the pose it holds on, running and Play Mode, unsaved changes, undo and redo counts, speed, the variants, the key pose pills with their state (held, going, live), the groups, which buttons show and are enabled, the timing boxes with their values, the status and the hint line. Returns { open, rows, board }.',
+    'Reads the pose board of the Staging panel in the shown Tuner: the Poses rows (one per staging prefab that declares poses) and, when one is selected, its board: the staging, the chosen key pose and group, the pose it holds on, running and Play Mode, unsaved changes, undo and redo counts, speed, the variants, the key pose pills with their state (held, going, live), the groups, which buttons show and are enabled, the timing boxes with their values, the slider rows by group with the group colour (sliders), the handles that crowd one another in the scene view (crowd), the status and the hint line. Returns { open, rows, board }.',
   params: {},
   run() {
     return readPoses(shownTuner())
@@ -365,17 +371,19 @@ defineHandle({
   name: 'staging.poseSet',
   side: 'renderer',
   description:
-    'Types a value into a timing box of the pose board, the way a double-click and Enter do. id is the box id from staging.poses (boxes[].id); value is the number as shown (seconds, or the unit of the box). Returns the pose board state after it.',
+    'Types a value into a timing box or a slider row of the pose board, the way a double-click (box) or a click on the value (slider) and Enter do. id is a box id (boxes[].id) or a slider id (sliders[].rows[].id) from staging.poses; value is the number as shown (seconds, or the unit of the row). Returns the pose board state after it.',
   params: { id: '', value: 0 },
   async run(p) {
     const root = shownTuner()
     const id = String(p.id)
-    const box = panelOf(root)?.querySelector(`[data-pose-box="${CSS.escape(id)}"]`) as HTMLElement | null
+    const box = (panelOf(root)?.querySelector(`[data-pose-box="${CSS.escape(id)}"]`) ?? panelOf(root)?.querySelector(`[data-pose-slider="${CSS.escape(id)}"]`)) as HTMLElement | null
     if (!box) {
-      const known = [...(panelOf(root)?.querySelectorAll('[data-pose-box]') ?? [])].map((e) => e.getAttribute('data-pose-box'))
-      throw new Error(`No box '${id}' on the pose board. Boxes: ${known.join(', ') || 'none'}`)
+      const known = [...(panelOf(root)?.querySelectorAll('[data-pose-box], [data-pose-slider]') ?? [])].map((e) => e.getAttribute('data-pose-box') ?? e.getAttribute('data-pose-slider'))
+      throw new Error(`No box or slider '${id}' on the pose board. There: ${known.join(', ') || 'none'}`)
     }
-    box.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    const valueBtn = box.querySelector('[data-pose-slider-value]') as HTMLElement | null
+    if (valueBtn) valueBtn.click()
+    else box.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     const input = (await waitFor(() => box.querySelector('input') as HTMLInputElement | null)) as HTMLInputElement | null
     if (!input) throw new Error('The box did not open for typing.')
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set

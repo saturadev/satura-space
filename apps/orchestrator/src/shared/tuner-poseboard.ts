@@ -18,6 +18,8 @@ export interface TunerPoseGroup {
   color: string
   action: string
   count: number
+  spatial: number
+  sliders: TunerPoseNumber[]
 }
 
 export interface TunerPoseKey {
@@ -57,6 +59,7 @@ export interface TunerPoseBoard {
   hint: string
   error: string
   speed: number
+  crowd: string[]
   scenario: string
   running: boolean
   canReplay: boolean
@@ -129,6 +132,7 @@ export function parseTunerPoseBoard(v: unknown): TunerPoseBoard | null {
     hint: s(r.hint),
     error: s(r.error),
     speed: typeof r.speed === 'number' ? n(r.speed) : 1,
+    crowd: arr(r.crowd).map(s).filter((x) => x.length > 0),
     scenario: s(r.scenario),
     running: r.running === true,
     canReplay: r.canReplay === true,
@@ -156,7 +160,7 @@ export function parseTunerPoseBoard(v: unknown): TunerPoseBoard | null {
         times: arr(x.times).map(parseNumber),
         groups: arr(x.groups).map((g) => {
           const y = rec(g)
-          return { id: s(y.id), title: s(y.title), about: s(y.about), color: s(y.color), action: s(y.action), count: n(y.count) }
+          return { id: s(y.id), title: s(y.title), about: s(y.about), color: s(y.color), action: s(y.action), count: n(y.count), spatial: n(y.spatial), sliders: arr(y.sliders).map(parseNumber) }
         })
       }
     })

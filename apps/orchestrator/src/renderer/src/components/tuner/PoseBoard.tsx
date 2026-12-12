@@ -158,6 +158,172 @@ function NumberBox({ item, send, inline = false, label = true, phone = false }: 
   )
 }
 
+function SliderRow({ item, color, send, phone = false }: { item: TunerPoseNumber; color: string; send: Send; phone?: boolean }) {
+  const [local, setLocal] = useState<number | null>(null)
+  const [typing, setTyping] = useState<string | null>(null)
+  const drag = useRef<{ x: number; touch: boolean; moved: boolean; gesture: string; last: number; sentAt: number } | null>(null)
+  const settle = useRef(0)
+  const value = local ?? item.value
+  useEffect(() => {
+    if (local === null || drag.current) return
+    if (Math.abs(item.value - local) < 1e-6) {
+      setLocal(null)
+      return
+    }
+    clearTimeout(settle.current)
+    settle.current = window.setTimeout(() => setLocal(null), 600)
+    return () => clearTimeout(settle.current)
+  }, [item.value, local])
+  const span = item.max - item.min
+  const share = span > 0 ? Math.min(1, Math.max(0, (value - item.min) / span)) : 0
+  const tip = `${item.label}${item.hint ? `. ${item.hint[0].toUpperCase()}${item.hint.slice(1)}` : ''}`
+  if (item.kind === 'toggle') {
+    const on = value > 0.5
+    return (
+      <div data-pose-slider={item.id} data-value={value} className={`flex items-center gap-2 ${phone ? 'h-[var(--ph-row)] text-[length:var(--ph-text)]' : 'h-6'}`}>
+        <span className="min-w-0 flex-1 truncate text-ink-2" data-ti-tip={tip}>
+          {item.label}
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={item.label}
+          data-pose-slider-switch={item.id}
+          onClick={() => {
+            setLocal(on ? 0 : 1)
+            void send({ op: 'set', id: item.id, value: on ? 0 : 1, flag: true })
+          }}
+          className={`relative shrink-0 rounded-full transition-colors ${phone ? 'h-[22px] w-[40px]' : 'h-[14px] w-[26px]'}`}
+          style={{ backgroundColor: on ? hex(color) : 'rgba(255,255,255,0.18)' }}
+        >
+          <span className={`absolute top-[2px] rounded-full bg-white transition-all ${phone ? 'h-[18px] w-[18px]' : 'h-[10px] w-[10px]'}`} style={{ left: on ? (phone ? 20 : 14) : 2 }} />
+        </button>
+      </div>
+    )
+  }
+  const at = (el: HTMLElement, x: number): number => {
+    const r = el.getBoundingClientRect()
+    return clampTo(item, item.min + Math.min(1, Math.max(0, (x - r.left) / Math.max(1, r.width))) * span)
+  }
+  const commit = (text: string): void => {
+    setTyping(null)
+    const typed = Number(text.replace(',', '.'))
+    if (!Number.isFinite(typed)) return
+    const next = Math.min(item.max, Math.max(item.min, typed / item.scale))
+    setLocal(next)
+    void send({ op: 'set', id: item.id, value: next, flag: true })
+  }
+  const move = (el: HTMLElement, x: number, final: boolean): void => {
+    const d = drag.current
+    if (!d) return
+    const next = at(el, x)
+    const now = performance.now()
+    if (!final && (next === d.last || now - d.sentAt < 40)) {
+      if (next !== d.last) setLocal(next)
+      d.last = next
+      return
+    }
+    d.last = next
+    d.sentAt = now
+    setLocal(next)
+    void send({ op: 'set', id: item.id, value: next, gesture: d.gesture, flag: final })
+  }
+  return (
+    <div data-pose-slider={item.id} data-value={value} className={`grid items-center gap-2 ${phone ? 'h-[var(--ph-row)] grid-cols-[minmax(0,30%)_minmax(0,1fr)_7.75rem] text-[length:var(--ph-text)]' : 'h-6 grid-cols-[minmax(0,9rem)_minmax(0,1fr)_7.5rem]'}`}>
+      <span className="min-w-0 truncate text-ink-2" data-ti-tip={tip}>
+        {item.label}
+      </span>
+      <div
+        data-pose-slider-track={item.id}
+        data-ti-tip={`${tip}. ${phone ? 'Drag or tap to set it.' : 'Drag or click to set it.'}`}
+        className={`relative h-full cursor-pointer select-none ${phone ? 'touch-pan-y mx-[9px]' : 'touch-none mx-[6px]'}`}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || typing !== null) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          const touch = e.pointerType === 'touch'
+          drag.current = { x: e.clientX, touch, moved: !touch, gesture: `s${Date.now().toString(36)}`, last: value, sentAt: 0 }
+          if (!touch) move(e.currentTarget, e.clientX, false)
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current
+          if (!d) return
+          if (!d.moved && Math.abs(e.clientX - d.x) < 6) return
+          d.moved = true
+          move(e.currentTarget, e.clientX, false)
+        }}
+        onPointerUp={(e) => {
+          if (!drag.current) return
+          move(e.currentTarget, e.clientX, true)
+          drag.current = null
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+        }}
+        onPointerCancel={() => {
+          const d = drag.current
+          drag.current = null
+          if (d?.moved) void send({ op: 'set', id: item.id, value: d.last, gesture: d.gesture, flag: true })
+        }}
+      >
+        <span className={`absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-full bg-white/15 ${phone ? 'h-1' : 'h-[3px]'}`} />
+        <span className={`absolute left-0 top-1/2 -translate-y-1/2 rounded-full ${phone ? 'h-1' : 'h-[3px]'}`} style={{ width: `${share * 100}%`, backgroundColor: hex(color) }} />
+        <span
+          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.45)] ${phone ? 'h-[18px] w-[18px]' : 'h-3 w-3'}`}
+          style={{ left: `${share * 100}%` }}
+        />
+      </div>
+      {typing !== null ? (
+        <input
+          autoFocus
+          data-pose-slider-input={item.id}
+          value={typing}
+          onChange={(e) => setTyping(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={(e) => commit(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit(e.currentTarget.value)
+            else if (e.key === 'Escape') setTyping(null)
+            e.stopPropagation()
+          }}
+          inputMode="decimal"
+          enterKeyHint="done"
+          className={phone ? 'h-7 w-16 rounded-md bg-black/40 px-1.5 text-right text-[length:var(--ph-text)] tabular-nums text-ink outline-none ring-1 ring-accent' : 'h-5 w-14 rounded-sm bg-black/40 px-1 text-right text-[11px] tabular-nums text-ink outline-none ring-1 ring-accent'}
+        />
+      ) : (
+        <button
+          type="button"
+          data-pose-slider-value={item.id}
+          data-ti-tip={phone ? 'Tap to type a value' : 'Click to type a value'}
+          onClick={() => setTyping(show(item, value))}
+          className={`flex w-full min-w-0 items-center justify-end rounded tabular-nums text-ink ${phone ? 'h-7 px-1.5 active:bg-white/15' : 'h-5 px-1 hover:bg-white/10'}`}
+        >
+          <span className="shrink-0 font-medium">{show(item, value)}</span>
+          {item.unit && <span className="ml-1 min-w-0 truncate text-ink-3">{item.unit}</span>}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Sliders({ k, send, phone = false }: { k: TunerPoseKey; send: Send; phone?: boolean }) {
+  const groups = k.groups.filter((g) => g.sliders.length > 0)
+  if (groups.length === 0) return null
+  return (
+    <div data-pose-sliders={k.id} className={`flex flex-col ${phone ? 'gap-2.5' : 'gap-2'}`}>
+      {groups.map((g) => (
+        <div key={g.id} data-pose-slider-group={g.id} data-pose-slider-color={hex(g.color)} className={`flex flex-col border-l-2 ${phone ? 'pl-2.5' : 'pl-2'}`} style={{ borderColor: hex(g.color) }}>
+          <div className={`flex items-center gap-1.5 font-medium ${phone ? 'h-6 text-[length:var(--ph-text-sm)]' : 'h-5 text-[10px]'}`} style={{ color: hex(g.color) }} data-ti-tip={`${g.title}${g.about ? `. ${g.about}` : ''} Its numbers show as ${hex(g.color)} dots on the subject in the scene view.`}>
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: hex(g.color) }} />
+            <span className="truncate">{g.title}</span>
+          </div>
+          {g.sliders.map((item) => (
+            <SliderRow key={item.id} item={item} color={g.color} send={send} phone={phone} />
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function KeyPill({ board, k, end, send, phone = false }: { board: TunerPoseBoard; k: TunerPoseKey; end: boolean; send: Send; phone?: boolean }) {
   const chosen = board.key === k.id && !end
   const held = board.hold === k.id
@@ -257,7 +423,7 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
             ? `Going to “${title(board.hold)}”…`
             : `Looping${board.status ? ` · ${board.status}` : ''}`
   const extras = key?.times.filter((t) => t.extra) ?? []
-  const hint = board.error || board.hint || (board.keys.length === 0 ? '' : playable ? 'Pick a key pose: the subject goes there and holds. Then drag the handles in the scene view; the pose follows at once.' : 'Pick a key pose, then drag the handles in the scene view.')
+  const hint = board.error || board.hint || (board.keys.length === 0 ? '' : playable ? 'Pick a key pose: the subject goes there and holds. Then drag the handles in the scene view and the sliders below; the pose follows at once.' : 'Pick a key pose, then drag the handles in the scene view and the sliders below.')
   return (
     <div
       data-pose-board={board.name}
@@ -274,6 +440,7 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
       data-pose-speed={board.speed}
       data-pose-variant={board.variant}
       data-pose-error={board.error}
+      data-pose-crowd-list={board.crowd.join('\n')}
       className={`flex min-h-0 min-w-0 flex-col ${p ? 'flex-1 text-[13px]' : ''}`}
     >
       {phone ? (
@@ -477,7 +644,7 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
               {key.title}
             </span>
             {key.groups.length === 0 && <span className="text-ink-3">This pose comes out by itself: only its timing is tuned.</span>}
-            {key.groups.map((g) => {
+            {key.groups.filter((g) => g.spatial > 0 || g.action).map((g) => {
               const on = g.id === board.group
               return (
                 <button
@@ -485,11 +652,12 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
                   type="button"
                   data-pose-group-chip={g.id}
                   aria-pressed={on}
-                  data-ti-tip={`Handle group · ${g.title}${g.about ? `. ${g.about}` : ''} Its handles show on the subject in the scene view.`}
+                  data-ti-tip={`Handle group · ${g.title}${g.about ? `. ${g.about}` : ''} Its handles show on the subject in the scene view, one group at a time.`}
                   onClick={() => send({ op: 'group', group: g.id })}
                   className={`${ch} ${on ? 'font-medium' : idle}`}
                   style={on ? filled(g.color) : undefined}
                 >
+                  {!on && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: hex(g.color) }} />}
                   {g.title}
                 </button>
               )
@@ -503,6 +671,12 @@ export function PoseBoard({ board, send, onFrame, phone = null }: { board: Tuner
             {extras.map((t) => (
               <NumberBox key={t.id} item={t} send={send} phone={p} />
             ))}
+          </div>
+        )}
+        {key && <Sliders k={key} send={send} phone={p} />}
+        {board.crowd.length > 0 && (
+          <div data-pose-crowd={board.crowd.join('\n')} className={`text-amber-300/90 ${p ? 'text-[12px] leading-snug' : 'leading-[14px]'}`}>
+            On top of each other in the scene view: {board.crowd.join(', ')}. Handles this close belong in separate groups.
           </div>
         )}
         {hint && (
