@@ -32,6 +32,7 @@ export interface InputBox {
   bg: string
   caret: string
   rows: [number, number]
+  text: string
 }
 
 const RULE_RE = /^\s*[╭╰]?─{8,}[╮╯]?\s*$/u
@@ -89,6 +90,28 @@ export function findClaudeInput(term: Terminal): InputRows | null {
     }
   }
   return null
+}
+
+function inputText(term: Terminal, rows: InputRows): string {
+  const buf = term.buffer.active
+  const out: string[] = []
+  for (let y = rows.first; y <= rows.last; y++) {
+    const line = buf.getLine(y)
+    let s = ''
+    for (let x = rows.col; line && x < rows.end; x++) {
+      const c = line.getCell(x)
+      if (!c || c.getWidth() === 0) continue
+      s += c.isDim() ? ' ' : c.getChars() || ' '
+    }
+    s = s.trimEnd()
+    const at = y === rows.caretY ? rows.caretX - rows.col : -1
+    if (at >= 0 && !(line?.getCell(rows.caretX)?.getChars() ?? '').trim()) {
+      out.push(s.slice(0, at).padEnd(at))
+      break
+    }
+    out.push(s)
+  }
+  return out.join('\n').replace(/\n+$/, '')
 }
 
 function imagesInInput(term: Terminal): number {
@@ -166,7 +189,8 @@ export function inputBoxOf(term: Terminal, rows: InputRows): InputBox | null {
     fg: theme.foreground ?? '#d9dce1',
     bg: theme.background ?? '#1a1c20',
     caret: theme.cursor ?? theme.foreground ?? '#e5e7eb',
-    rows: [rows.first - vy, rows.last - vy]
+    rows: [rows.first - vy, rows.last - vy],
+    text: inputText(term, rows)
   }
 }
 

@@ -477,6 +477,11 @@ function pasteIntoTerminal(): void {
   )
 }
 
+function railKey(name: string): void {
+  adoptUntil = performance.now() + ADOPT_MS
+  sendKey(name)
+}
+
 function pressKey(name: string): void {
   if (name === 'paste') return pasteIntoTerminal()
   if (name === 'ctrl') {
@@ -485,7 +490,7 @@ function pressKey(name: string): void {
     useShell.setState({ ctrl: on })
     return
   }
-  sendKey(name)
+  railKey(name)
 }
 
 function KeyChip({ spec, wide, cell }: { spec: KeySpec; wide?: boolean; cell?: boolean }) {
@@ -550,6 +555,8 @@ const DETACHED_RULE = 'rgb(136 136 136 / 0.7)'
 const MIN_ROWS = 4
 const PAD_SHARE = 0.6
 const CAP_SETTLE_MS = 700
+const ADOPT_MS = 1500
+const SLASH_LINE = /^\/[^\n]*$/
 
 interface Placement {
   left: number
@@ -577,8 +584,36 @@ function placeOver(box: InputBox, lines: number, fit = 0): Placement {
 }
 
 function anchored(box: InputBox | null): InputBox | null {
-  if (!box || !anchor) return box
-  return { ...box, caretX: box.x + anchor.dx, caretY: box.y + anchor.row * box.ch }
+  const a = anchor ?? (mirrored ? slashAnchor : null)
+  if (!box || !a) return box
+  return { ...box, caretX: box.x + a.dx, caretY: box.y + a.row * box.ch }
+}
+
+function claudeBox(pty: string | null): InputBox | null {
+  const ib = useShell.getState().inputBox
+  return pty && ib?.ptyId === pty ? ib.box : null
+}
+
+function mirrorDraft(next: string): void {
+  const pty = useShell.getState().workspace?.panel?.ptyId ?? null
+  if (mirrored && pty !== mirrorPty) {
+    console.info(`[web-shell] ${JSON.stringify(mirrored)} stays in Claude's input of ${mirrorPty}, the composer now types into ${pty ?? 'no terminal'}`)
+    mirrored = ''
+    mirrorPty = null
+  }
+  const box = claudeBox(pty)
+  const slash = SLASH_LINE.test(next)
+  const want = slash && (mirrored || (box?.text === '' && !padded)) ? next : ''
+  if (want === mirrored) return
+  let p = 0
+  while (p < mirrored.length && p < want.length && mirrored[p] === want[p]) p++
+  const back = mirrored.length - p
+  if (call('type', '\x7f'.repeat(back) + want.slice(p)) !== true) return
+  if (!mirrored && box) slashAnchor = { row: Math.max(0, Math.round((box.caretY - box.y) / box.ch)), dx: Math.max(0, box.caretX - box.x), h: box.h }
+  console.info(want ? `[web-shell] composer mirrors ${JSON.stringify(want)} into Claude's input of ${pty}, ${back} back and ${want.length - p} typed` : `[web-shell] composer stops mirroring, ${back} chars taken back out of Claude's input of ${pty}`)
+  mirrored = want
+  mirrorPty = want ? pty : null
+  mirrorSeen = false
 }
 
 function padTo(want: number, why: string): void {
@@ -610,6 +645,11 @@ let draft = ''
 let padded = 0
 let padPty: string | null = null
 let anchor: { row: number; dx: number; h: number } | null = null
+let mirrored = ''
+let mirrorPty: string | null = null
+let mirrorSeen = false
+let slashAnchor: { row: number; dx: number; h: number } | null = null
+let adoptUntil = 0
 let sendNow = (): void => {}
 let addDraft = (_value: string): boolean => false
 
@@ -626,13 +666,36 @@ function Composer({ landscape }: { landscape: boolean }) {
   rawRef.current = raw
   const all = raw ? Math.max(1, Math.floor((raw.clipBottom - raw.clipTop + 0.5) / raw.ch)) : 0
   const room = box ? Math.floor((box.clipBottom - box.caretY + 0.5) / box.ch) - 2 : 0
-  const padWant = raw ? Math.max(0, Math.min(lines - 1, Math.floor(all * PAD_SHARE), cap - 1, room)) : 0
+  const padWant = raw && !mirrored ? Math.max(0, Math.min(lines - 1, Math.floor(all * PAD_SHARE), cap - 1, room)) : 0
   const fit = anchor ? padWant + 1 : 0
   const place = box ? placeOver(box, lines, fit) : null
   const setText = (value: string): void => {
     draft = value
     setTextState(value)
+    mirrorDraft(value)
   }
+  const pty = useShell((s) => s.workspace?.panel?.ptyId ?? null)
+  const claude = useShell((s) => (s.inputBox && s.inputBox.ptyId === s.workspace?.panel?.ptyId ? s.inputBox.box.text : null))
+  useEffect(() => {
+    if (claude === null || padded) return
+    const take = (value: string, why: string): void => {
+      console.info(`[web-shell] the composer takes ${JSON.stringify(value)} from Claude's input, ${why}`)
+      mirrored = value
+      mirrorPty = value ? pty : null
+      mirrorSeen = !!value
+      draft = value
+      setTextState(value)
+    }
+    if (mirrored && mirrorPty === pty) {
+      if (claude === mirrored) mirrorSeen = true
+      else if (mirrorSeen) take(SLASH_LINE.test(claude) ? claude : '', 'which changed outside the composer')
+      return
+    }
+    if (!mirrored && !draft && claude && SLASH_LINE.test(claude) && performance.now() < adoptUntil) {
+      slashAnchor = { row: 0, dx: 0, h: claudeBox(pty)?.h ?? 0 }
+      take(claude, 'after a key from the key rail')
+    }
+  }, [claude, pty])
   useLayoutEffect(() => {
     const el = ref.current
     setComposer(el)
@@ -691,6 +754,15 @@ function Composer({ landscape }: { landscape: boolean }) {
   }, [typing, where])
   const send = (): void => {
     const value = text
+    if (mirrored && (hasShots() || value !== mirrored || mirrorPty !== pty)) mirrorDraft('')
+    if (mirrored) {
+      console.info(`[web-shell] composer sends Enter, ${JSON.stringify(mirrored)} is already in Claude's input`)
+      mirrored = ''
+      mirrorPty = null
+      setText('')
+      sendKey('enter', 'composer')
+      return
+    }
     if (value || hasShots()) padTo(0, 'the composer sends')
     if (hasShots()) {
       setText('')
@@ -756,6 +828,12 @@ function Composer({ landscape }: { landscape: boolean }) {
             onFocus={() => useShell.setState({ typing: true })}
             onBlur={() => useShell.setState({ typing: false, ctrl: false })}
             onBeforeInput={(e) => {
+              const it = (e.nativeEvent as InputEvent).inputType
+              if (mirrored && (it === 'insertLineBreak' || it === 'insertParagraph')) {
+                e.preventDefault()
+                send()
+                return
+              }
               const data = (e.nativeEvent as InputEvent).data
               if (!useShell.getState().ctrl || !data || data.length !== 1) return
               const seq = ctrlChar(data)
@@ -779,6 +857,16 @@ function Composer({ landscape }: { landscape: boolean }) {
               if (k === 'Escape' || k === 'Tab') {
                 e.preventDefault()
                 sendKey(k === 'Escape' ? 'esc' : e.shiftKey ? 'shift-tab' : 'tab')
+                return
+              }
+              if (mirrored && k === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                send()
+                return
+              }
+              if (mirrored && (k === 'ArrowUp' || k === 'ArrowDown')) {
+                e.preventDefault()
+                sendKey(k === 'ArrowUp' ? 'up' : 'down')
                 return
               }
               if (text) return
@@ -1021,7 +1109,7 @@ function Landscape({ ws, view }: { ws: Workspace | null; view: View }) {
         ['ctrl-c', 'stop.circle', 'Control C'],
         ['slash', 'slash.circle', 'Slash']
       ])
-        keys.push({ id: name, icon, label, run: () => sendKey(name), control: `key:${name}` })
+        keys.push({ id: name, icon, label, run: () => railKey(name), control: `key:${name}` })
     if (!panel.menu.length) keys.push({ id: 'attach', icon: 'paperclip', label: 'Attach images', run: openAttach, control: 'attach' })
   }
   const prim = terminal ? [] : primaryActions(panel)
